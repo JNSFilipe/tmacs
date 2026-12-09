@@ -74,6 +74,23 @@ buggy, you can customize 'tty-use-kitty-kbd-proto' to nil to disable
 this feature.
 
 ---
+** Images can be displayed in text-mode frames.
+If your terminal emulator implements the kitty graphics protocol with
+Unicode placeholders, as kitty does, text-mode frames now display
+images, for instance those shown by 'insert-image' and 'image-mode',
+and 'display-images-p' returns non-nil.  Emacs detects support for
+the protocol when it initializes the terminal, and records it by
+setting the terminal parameter 'tty-graphics-protocol' to 'kitty'.  You can set
+that parameter yourself, or include 'kittyGraphicsProtocol' in
+'xterm-extra-capabilities', to use the protocol without detection.
+
+On a text-mode frame, sizes of images in pixels are measured in
+character cells: an image is as many cells wide and high as it takes
+to show it at its natural size, given the size of the cells reported
+by the terminal.  For example, ':max-width 40' limits an image to 40
+columns.
+
+---
 ** File- and directory-local variables respect user option setters.
 Values of variables that are user options mentioned in file-local
 variable sections and directory-locals via ".dir-locals.el" are now

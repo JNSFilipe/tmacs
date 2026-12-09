@@ -80,6 +80,15 @@ struct tty_display_info
      or zero if unknown.  */
   int cell_pixel_width, cell_pixel_height;
 
+  /* The id to give to the next image sent with the kitty graphics
+     protocol.  */
+  unsigned int graphics_next_id;
+
+  /* Incremented each time the terminal may have forgotten the images
+     it was sent, for instance after switching screens.  Images record
+     the generation in which they were sent.  Never zero.  */
+  unsigned int graphics_generation;
+
   /* Redisplay. */
 
   Lisp_Object top_frame;        /* The topmost frame on this tty. */

@@ -4053,8 +4053,6 @@ static signed char const base64_char_to_value[2][UCHAR_MAX] =
    base64 characters.  */
 
 
-static ptrdiff_t base64_encode_1 (const char *, char *, ptrdiff_t, bool, bool,
-				  bool, bool);
 static ptrdiff_t base64_decode_1 (const char *, char *, ptrdiff_t, bool,
 				  bool, bool, ptrdiff_t *);
 
@@ -4215,7 +4213,7 @@ base64_encode_string_1 (Lisp_Object string, bool line_break,
   return encoded_string;
 }
 
-static ptrdiff_t
+ptrdiff_t
 base64_encode_1 (const char *from, char *to, ptrdiff_t length,
 		 bool line_break, bool pad, bool base64url,
 		 bool multibyte)

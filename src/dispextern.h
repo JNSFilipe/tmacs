@@ -2838,6 +2838,17 @@ struct image
      image has not been sent to the terminal.  */
   unsigned int tty_graphics_id;
 
+  /* The value of the terminal's graphics_generation when the image's
+     pixels were last sent to it, or 0 if they must be sent (again).  */
+  unsigned int tty_graphics_generation;
+
+  /* Size in cells of the image's placement on the terminal.  */
+  int tty_graphics_cols, tty_graphics_rows;
+
+  /* String of placeholder characters laying out the image on a
+     terminal frame, or nil.  See tty_image_layout_string.  */
+  Lisp_Object tty_layout;
+
   /* Colors allocated for this image, if any.  Allocated via xmalloc.  */
   unsigned long *colors;
   int ncolors;
@@ -3415,6 +3426,14 @@ extern struct terminal *init_tty (const char *, const char *, bool);
 extern void tty_update_cell_pixel_size (struct tty_display_info *);
 extern void frame_cell_pixel_size (struct frame *, int *, int *);
 extern void tty_append_glyph (struct it *);
+
+/* The character that terminals implementing the kitty graphics
+   protocol replace with a cell of an image.  */
+#define TTY_IMAGE_PLACEHOLDER 0x10EEEE
+
+extern int tty_image_max_cells (void);
+extern bool tty_graphics_p (struct frame *);
+extern void tty_free_image_graphics (struct frame *, struct image *);
 
 /* All scrolling costs measured in characters.
    So no cost can exceed the area of a frame, measured in characters.

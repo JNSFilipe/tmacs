@@ -2718,8 +2718,15 @@ frame's display)."
   "Return non-nil if DISPLAY can display images.
 
 DISPLAY can be a display name, a frame, or nil (meaning the selected
-frame's display)."
-  (and (display-graphic-p display)
+frame's display).
+
+A text terminal can display images if it implements the kitty graphics
+protocol; Emacs detects this when it initializes the terminal, and
+records it in the `tty-graphics-protocol' terminal parameter."
+  (and (or (display-graphic-p display)
+           (eq (terminal-parameter (get-device-terminal display)
+                                   'tty-graphics-protocol)
+               'kitty))
        (fboundp 'image-mask-p)
        (fboundp 'image-size)))
 

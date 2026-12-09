@@ -36,6 +36,7 @@
   ;; `terminal-init-xterm' as well.
   '(set (const :tag "modifyOtherKeys support" modifyOtherKeys)
         (const :tag "Kitty Keyboard Protocol support" kittyKeyboardProtocol)
+        (const :tag "Kitty graphics protocol support" kittyGraphicsProtocol)
         (const :tag "report background" reportBackground)
         (const :tag "get X selection" getSelection)
         (const :tag "set X selection" setSelection)))
@@ -49,6 +50,7 @@ If a list, assume that the listed features are supported, without checking.
 The relevant features are:
   modifyOtherKeys  -- if supported, more key bindings work (e.g., \"\\C-,\")
   kittyKeyboardProtocol  -- if supported, even more key bindings work
+  kittyGraphicsProtocol  -- if supported, images are displayed
   reportBackground -- if supported, Xterm reports its background color
   getSelection     -- if supported, Xterm yanks text from the X selection
   setSelection     -- if supported, Xterm saves killed text to the X selection
@@ -858,6 +860,30 @@ Return the pasted text as a string."
           ;;(xterm--init-activate-get-selection)
           (xterm--init-activate-set-selection))))))
 
+(defconst xterm--kitty-graphics-query
+  "\e_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\e\\"
+  "Query asking the terminal to check a one-pixel image without storing it.
+A terminal implementing the kitty graphics protocol replies with
+\\e_Gi=31;OK\\e\\\\.  See
+<https://sw.kovidgoyal.net/kitty/graphics-protocol/#querying-support-and-available-transmission-mediums>.")
+
+(defun xterm--init-kitty-graphics ()
+  "Display images with the kitty graphics protocol."
+  (set-terminal-parameter nil 'tty-graphics-protocol 'kitty))
+
+(defun xterm--kitty-graphics-handler ()
+  "Handle the reply to `xterm--kitty-graphics-query'.
+The reply to the primary DA query sent after it follows."
+  ;; The reply is \e _ G i = 3 1 ; OK \e \\ when the protocol is
+  ;; supported, and an error message instead of OK otherwise.
+  ;; `xterm--query' chops the leading \e_G.
+  (when (string-suffix-p ";OK" (xterm--read-string ?\e ?\\))
+    (xterm--init-kitty-graphics))
+  (when (and (eq (xterm--read-event-for-query) ?\e)
+             (eq (xterm--read-event-for-query) ?\[)
+             (eq (xterm--read-event-for-query) ??))
+    (xterm--primary-da-handler)))
+
 (defun xterm--primary-da-handler ()
   (let ((str (xterm--read-string ?c)))
     ;; With a KKP-supporting terminal the reply should be:
@@ -1021,22 +1047,30 @@ We run the first FUNCTION whose STRING matches the input events."
   (tty-set-up-initial-frame-faces)
 
   (if (eq xterm-extra-capabilities 'check)
-      ;; Send three control sequences: try to activate the Kitty
-      ;; Keyboard Protocol; query for what KKP progressive enhancements
-      ;; are enabled; query the primary DA.  Making two queries is the
-      ;; documented way to detect KKP support, and we also need the
-      ;; primary DA to see whether there is OSC-52 support.
+      ;; Send four control sequences: query for kitty graphics
+      ;; protocol support; try to activate the Kitty Keyboard Protocol;
+      ;; query for what KKP progressive enhancements are enabled; query
+      ;; the primary DA.  Following a query with the primary DA is the
+      ;; documented way to detect support for these protocols, and we
+      ;; also need the primary DA to see whether there is OSC-52
+      ;; support.  Terminals ignoring the graphics query reply only to
+      ;; the other ones.
       ;; See <https://sw.kovidgoyal.net/kitty/keyboard-protocol/>.
-      (xterm--query (concat (and tty-use-kitty-kbd-proto
+      (xterm--query (concat xterm--kitty-graphics-query
+                            (and tty-use-kitty-kbd-proto
                                  kitty-kbd-proto-query)
                             "\e[c")
-                    '(("\e[?" . xterm--primary-da-handler)))
+                    '(("\e_G" . xterm--kitty-graphics-handler)
+                      ("\e[?" . xterm--primary-da-handler)))
 
     (when (memq 'reportBackground xterm-extra-capabilities)
       (xterm--query "\e]11;?\e\\"
                     '(("\e]11;" . xterm--report-background-handler)))
       (xterm--query "\e]10;?\e\\"
                     '(("\e]10;" . xterm--report-foreground-handler))))
+
+    (when (memq 'kittyGraphicsProtocol xterm-extra-capabilities)
+      (xterm--init-kitty-graphics))
 
     (cond ((and tty-use-kitty-kbd-proto
                 (memq 'kittyKeyboardProtocol xterm-extra-capabilities))

@@ -2879,7 +2879,7 @@ init_iterator (struct it *it, struct window *w,
 	  else
 	    it->paragraph_embedding = NEUTRAL_DIR;
 	  bidi_unshelve_cache (NULL, false);
-	  bidi_init_it (charpos, IT_BYTEPOS (*it), FRAME_WINDOW_P (it->f),
+	  bidi_init_it (charpos, IT_BYTEPOS (*it), tty_graphics_p (it->f),
 			&it->bidi_it);
 	}
 
@@ -3340,7 +3340,7 @@ init_from_display_pos (struct it *it, struct window *w, struct display_pos *pos)
 	  it->bidi_it.string.unibyte = !it->multibyte_p;
 	  it->bidi_it.w = it->w;
 	  bidi_init_it (IT_STRING_CHARPOS (*it), IT_STRING_BYTEPOS (*it),
-			FRAME_WINDOW_P (it->f), &it->bidi_it);
+			tty_graphics_p (it->f), &it->bidi_it);
 
 	  /* Synchronize the state of the bidi iterator with
 	     pos->string_pos.  For any string position other than
@@ -3374,7 +3374,7 @@ init_from_display_pos (struct it *it, struct window *w, struct display_pos *pos)
       eassert (STRINGP (it->string));
       if (it->bidi_p)
 	bidi_init_it (IT_STRING_CHARPOS (*it), IT_STRING_BYTEPOS (*it),
-		      FRAME_WINDOW_P (it->f), &it->bidi_it);
+		      tty_graphics_p (it->f), &it->bidi_it);
     }
 
   /* Restore position in display vector translations, control
@@ -4307,7 +4307,7 @@ face_before_or_after_it_pos (struct it *it, bool before_p)
 	     string's text.  */
 	  SAVE_IT (it_copy, *it, it_copy_data);
 	  IT_STRING_CHARPOS (it_copy) = 0;
-	  bidi_init_it (0, 0, FRAME_WINDOW_P (it_copy.f), &it_copy.bidi_it);
+	  bidi_init_it (0, 0, tty_graphics_p (it_copy.f), &it_copy.bidi_it);
 	  it_copy.bidi_it.scan_dir = 0;
 
 	  do
@@ -5338,6 +5338,115 @@ display_prop_end (struct it *it, Lisp_Object object, struct text_pos start_pos)
 }
 
 
+/* Return the number of cells corresponding to the image slice
+   parameter VALUE, for an image covering TOTAL cells.  VALUE is in
+   pixels, which on a terminal frame are cells, or is a float giving a
+   fraction of the image.  Value is DFLT if VALUE is neither.  */
+
+static int
+tty_image_slice_cells (Lisp_Object value, int total, int dflt)
+{
+  if (FIXNUMP (value))
+    return clip_to_bounds (0, XFIXNUM (value), total);
+  if (FLOATP (value))
+    return clip_to_bounds (0, XFLOAT_DATA (value) * total, total);
+  return dflt;
+}
+
+/* Return a string laying out the image SPEC on the terminal frame of
+   IT, to be displayed from the current position of IT instead of the
+   image.  The string has a line of TTY_IMAGE_PLACEHOLDER characters
+   for each row of cells covered by the image, or by the part of it
+   selected by IT->slice.  Lines after the first are indented to the
+   column of the first, so that the image is not skewed by what precedes
+   it on its line.
+
+   The placeholders of each line have a `tty--image' property whose
+   value is [IMAGE-ID ROW FIRST-COLUMN START]: the id of the image in
+   the frame's image cache, the row of the image they display, the
+   column displayed by the first of them, and the position of the first
+   of them in the string.  produce_glyphs uses it to produce the glyphs
+   of the image's cells.
+
+   The string is cached on the image, so that it need not be made
+   anew at each redisplay.  */
+
+static Lisp_Object
+tty_image_layout_string (struct it *it, Lisp_Object spec)
+{
+  /* Don't allow quitting from lookup_image, for when we are
+     displaying a non-selected window, and the buffer's point was
+     temporarily moved to the window-point.  */
+  specpdl_ref count = SPECPDL_INDEX ();
+  specbind (Qinhibit_quit, Qt);
+  ptrdiff_t id = lookup_image (it->f, spec, it->face_id);
+  unbind_to (count, Qnil);
+  struct image *img = IMAGE_FROM_ID (it->f, id);
+
+  int cols = min (image_tty_columns (it->f, img), tty_image_max_cells ());
+  int rows = min (image_tty_rows (it->f, img), tty_image_max_cells ());
+  int x0 = tty_image_slice_cells (it->slice.x, cols, 0);
+  int y0 = tty_image_slice_cells (it->slice.y, rows, 0);
+  int ncols = min (tty_image_slice_cells (it->slice.width, cols, cols),
+		   cols - x0);
+  int nrows = min (tty_image_slice_cells (it->slice.height, rows, rows),
+		   rows - y0);
+
+  /* The lines of the string must not be continued: show only the
+     columns that fit.  */
+  int indent = max (0, it->current_x - it->lnum_pixel_width);
+  if (it->line_wrap != TRUNCATE)
+    ncols = min (ncols, it->last_visible_x - it->current_x - 1);
+  ncols = max (1, ncols);
+  nrows = max (1, nrows);
+
+  /* Reuse the cached string if it has the same layout.  */
+  Lisp_Object key = list5 (make_fixnum (x0), make_fixnum (y0),
+			   make_fixnum (ncols), make_fixnum (nrows),
+			   make_fixnum (indent));
+  if (CONSP (img->tty_layout) && !NILP (Fequal (XCAR (img->tty_layout), key)))
+    return XCDR (img->tty_layout);
+
+  unsigned char placeholder[MAX_MULTIBYTE_LENGTH];
+  int placeholder_len = CHAR_STRING (TTY_IMAGE_PLACEHOLDER, placeholder);
+  ptrdiff_t line_chars = indent + ncols;
+  ptrdiff_t nchars = nrows * (line_chars + 1) - 1 - indent;
+  ptrdiff_t nbytes = (nrows * ((ptrdiff_t) ncols * placeholder_len
+			       + indent + 1)
+		      - 1 - indent);
+  Lisp_Object string = make_uninit_multibyte_string (nchars, nbytes);
+  unsigned char *p = SDATA (string);
+
+  for (int row = 0; row < nrows; row++)
+    {
+      if (row > 0)
+	{
+	  *p++ = '\n';
+	  memset (p, ' ', indent);
+	  p += indent;
+	}
+      for (int col = 0; col < ncols; col++)
+	{
+	  memcpy (p, placeholder, placeholder_len);
+	  p += placeholder_len;
+	}
+    }
+
+  for (int row = 0; row < nrows; row++)
+    {
+      ptrdiff_t start = row * (line_chars + 1);
+      Fput_text_property (make_fixnum (start), make_fixnum (start + ncols),
+			  Qtty__image,
+			  CALLN (Fvector, make_fixnum (id),
+				 make_fixnum (y0 + row), make_fixnum (x0),
+				 make_fixnum (start)),
+			  string);
+    }
+
+  img->tty_layout = Fcons (key, string);
+  return string;
+}
+
 /* Set up IT from a single `display' property specification SPEC.  OBJECT
    is the object in which the `display' property was found.  *POSITION
    is the position in OBJECT at which the `display' property was found.
@@ -5355,8 +5464,8 @@ display_prop_end (struct it *it, Lisp_Object object, struct text_pos start_pos)
    property ends.
 
    If IT is NULL, only examine the property specification in SPEC, but
-   don't set up IT.  In that case, FRAME_WINDOW_P means SPEC
-   is intended to be displayed in a window on a GUI frame.
+   don't set up IT.  In that case, FRAME_WINDOW_P means SPEC is
+   intended to be displayed on a frame that can display images.
 
    Enable evaluation of Lisp forms only if ENABLE_EVAL_P is true.
 
@@ -5682,10 +5791,11 @@ handle_single_display_spec (struct it *it, Lisp_Object spec, Lisp_Object object,
      LOCATION specifies where to display: `left-margin',
      `right-margin' or nil.  */
 
+  bool image_p = ((it ? tty_graphics_p (it->f) : frame_window_p)
+		  && valid_image_p (value));
   bool valid_p = (STRINGP (value)
              || (CONSP (value) && EQ (XCAR (value), Qspace))
-             || ((it ? FRAME_WINDOW_P (it->f) : frame_window_p)
-		 && valid_xwidget_spec_p (value)));
+             || image_p);
 
   if (valid_p && display_replaced == 0)
     {
@@ -5729,6 +5839,11 @@ handle_single_display_spec (struct it *it, Lisp_Object spec, Lisp_Object object,
 	    : lookup_basic_face (it->w, it->f, MARGIN_FACE_ID);
 	}
 
+      /* A terminal displays an image as a string of placeholders for
+	 its cells.  */
+      if (image_p)
+	value = tty_image_layout_string (it, value);
+
       if (STRINGP (value))
 	{
 	  it->string = value;
@@ -5767,7 +5882,7 @@ handle_single_display_spec (struct it *it, Lisp_Object spec, Lisp_Object object,
 	      it->bidi_it.string.from_disp_str = true;
 	      it->bidi_it.string.unibyte = !it->multibyte_p;
 	      it->bidi_it.w = it->w;
-	      bidi_init_it (0, 0, FRAME_WINDOW_P (it->f), &it->bidi_it);
+	      bidi_init_it (0, 0, tty_graphics_p (it->f), &it->bidi_it);
 	    }
 	}
       else if (CONSP (value) && EQ (XCAR (value), Qspace))
@@ -5805,7 +5920,7 @@ bool
 display_prop_intangible_p (Lisp_Object prop, Lisp_Object overlay,
 			   ptrdiff_t charpos, ptrdiff_t bytepos)
 {
-  bool frame_window_p = FRAME_WINDOW_P (XFRAME (selected_frame));
+  bool frame_window_p = tty_graphics_p (XFRAME (selected_frame));
   struct text_pos position;
 
   SET_TEXT_POS (position, charpos, bytepos);
@@ -6167,7 +6282,7 @@ next_overlay_string (struct it *it)
 	  it->bidi_it.string.from_disp_str = it->string_from_display_prop_p;
 	  it->bidi_it.string.unibyte = !it->multibyte_p;
 	  it->bidi_it.w = it->w;
-	  bidi_init_it (0, 0, FRAME_WINDOW_P (it->f), &it->bidi_it);
+	  bidi_init_it (0, 0, tty_graphics_p (it->f), &it->bidi_it);
 	}
     }
 
@@ -6435,7 +6550,7 @@ get_overlay_strings_1 (struct it *it, ptrdiff_t charpos, bool compute_stop_p)
 	  it->bidi_it.string.from_disp_str = it->string_from_display_prop_p;
 	  it->bidi_it.string.unibyte = !it->multibyte_p;
 	  it->bidi_it.w = it->w;
-	  bidi_init_it (0, 0, FRAME_WINDOW_P (it->f), &it->bidi_it);
+	  bidi_init_it (0, 0, tty_graphics_p (it->f), &it->bidi_it);
 	}
       return true;
     }
@@ -7243,7 +7358,7 @@ reseat_1 (struct it *it, struct text_pos pos, bool set_stop_p)
   it->face_before_selective_p = false;
   if (it->bidi_p)
     {
-      bidi_init_it (IT_CHARPOS (*it), IT_BYTEPOS (*it), FRAME_WINDOW_P (it->f),
+      bidi_init_it (IT_CHARPOS (*it), IT_BYTEPOS (*it), tty_graphics_p (it->f),
 		    &it->bidi_it);
       bidi_unshelve_cache (NULL, false);
       it->bidi_it.paragraph_dir = NEUTRAL_DIR;
@@ -7330,7 +7445,7 @@ reseat_to_string (struct it *it, const char *s, Lisp_Object string,
 	  it->bidi_it.string.unibyte = !it->multibyte_p;
 	  it->bidi_it.w = it->w;
 	  bidi_init_it (charpos, IT_STRING_BYTEPOS (*it),
-			FRAME_WINDOW_P (it->f), &it->bidi_it);
+			tty_graphics_p (it->f), &it->bidi_it);
 	}
     }
   else
@@ -7361,7 +7476,7 @@ reseat_to_string (struct it *it, const char *s, Lisp_Object string,
 	  it->bidi_it.string.from_disp_str = false;
 	  it->bidi_it.string.unibyte = !it->multibyte_p;
 	  it->bidi_it.w = it->w;
-	  bidi_init_it (charpos, IT_BYTEPOS (*it), FRAME_WINDOW_P (it->f),
+	  bidi_init_it (charpos, IT_BYTEPOS (*it), tty_graphics_p (it->f),
 			&it->bidi_it);
 	}
       it->method = GET_FROM_C_STRING;
@@ -21732,7 +21847,7 @@ push_prefix_prop (struct it *it, Lisp_Object prop, int from_buffer)
 	  it->bidi_it.string.from_disp_str = it->string_from_display_prop_p;
 	  it->bidi_it.string.unibyte = !it->multibyte_p;
 	  it->bidi_it.w = it->w;
-	  bidi_init_it (0, 0, FRAME_WINDOW_P (it->f), &it->bidi_it);
+	  bidi_init_it (0, 0, tty_graphics_p (it->f), &it->bidi_it);
 	}
     }
   else if (CONSP (prop) && EQ (XCAR (prop), Qspace))
@@ -23574,7 +23689,7 @@ See also `bidi-paragraph-direction'.  */)
 	  while (!CHAR_HEAD_P (FETCH_BYTE (bytepos)))
 	    bytepos--;
 	}
-      bidi_init_it (pos, bytepos, FRAME_WINDOW_P (SELECTED_FRAME ()), &itb);
+      bidi_init_it (pos, bytepos, tty_graphics_p (SELECTED_FRAME ()), &itb);
       itb.paragraph_dir = NEUTRAL_DIR;
       itb.string.s = NULL;
       itb.string.lstring = Qnil;
@@ -23648,7 +23763,7 @@ useful in similar circumstances as this function.  */)
   struct buffer *buf = current_buffer;
   struct buffer *old = buf;
   struct window *w = NULL;
-  bool frame_window_p = FRAME_WINDOW_P (SELECTED_FRAME ());
+  bool frame_window_p = tty_graphics_p (SELECTED_FRAME ());
   struct bidi_it itb;
   ptrdiff_t from_pos, to_pos, from_bpos;
   void *itb_data;
@@ -23661,7 +23776,7 @@ useful in similar circumstances as this function.  */)
 	{
 	  w = decode_live_window (object);
 	  buf = XBUFFER (w->contents);
-	  frame_window_p = FRAME_WINDOW_P (XFRAME (w->frame));
+	  frame_window_p = tty_graphics_p (XFRAME (w->frame));
 	}
       else
 	CHECK_STRING (object);

@@ -60,6 +60,7 @@ static void clear_tty_hooks (struct terminal *terminal);
 static void set_tty_hooks (struct terminal *terminal);
 static void dissociate_if_controlling_tty (int fd);
 static void delete_tty (struct terminal *);
+static void tty_send_images (struct frame *, struct glyph *, int);
 
 static AVOID maybe_fatal (bool, struct terminal *, const char *, const char *,
 			  ...)
@@ -193,6 +194,10 @@ tty_set_terminal_modes (struct terminal *terminal)
       OUTPUT_IF (tty, visible_cursor ? tty->TS_cursor_visible : tty->TS_cursor_normal);
       OUTPUT_IF (tty, tty->TS_keypad_mode);
       losecursor (tty);
+      /* The terminal may have discarded the images it had, for
+	 instance when switching to the alternate screen.  */
+      if (++tty->graphics_generation == 0)
+	tty->graphics_generation = 1;
       tty_send_additional_strings (terminal, Qtty_mode_set_strings);
       fflush (tty->output);
     }
@@ -500,6 +505,57 @@ static unsigned char *encode_terminal_dst;
 static ptrdiff_t encode_terminal_src_size;
 static ptrdiff_t encode_terminal_dst_size;
 
+/* Combining characters that encode the numbers 0, 1, 2... as the row
+   or column of an image placeholder (see "Images and the kitty
+   graphics protocol" below).  From kitty's rowcolumn-diacritics.txt.  */
+static const int tty_image_diacritics[] = {
+  0x0305, 0x030D, 0x030E, 0x0310, 0x0312, 0x033D, 0x033E, 0x033F,
+  0x0346, 0x034A, 0x034B, 0x034C, 0x0350, 0x0351, 0x0352, 0x0357,
+  0x035B, 0x0363, 0x0364, 0x0365, 0x0366, 0x0367, 0x0368, 0x0369,
+  0x036A, 0x036B, 0x036C, 0x036D, 0x036E, 0x036F, 0x0483, 0x0484,
+  0x0485, 0x0486, 0x0487, 0x0592, 0x0593, 0x0594, 0x0595, 0x0597,
+  0x0598, 0x0599, 0x059C, 0x059D, 0x059E, 0x059F, 0x05A0, 0x05A1,
+  0x05A8, 0x05A9, 0x05AB, 0x05AC, 0x05AF, 0x05C4, 0x0610, 0x0611,
+  0x0612, 0x0613, 0x0614, 0x0615, 0x0616, 0x0617, 0x0657, 0x0658,
+  0x0659, 0x065A, 0x065B, 0x065D, 0x065E, 0x06D6, 0x06D7, 0x06D8,
+  0x06D9, 0x06DA, 0x06DB, 0x06DC, 0x06DF, 0x06E0, 0x06E1, 0x06E2,
+  0x06E4, 0x06E7, 0x06E8, 0x06EB, 0x06EC, 0x0730, 0x0732, 0x0733,
+  0x0735, 0x0736, 0x073A, 0x073D, 0x073F, 0x0740, 0x0741, 0x0743,
+  0x0745, 0x0747, 0x0749, 0x074A, 0x07EB, 0x07EC, 0x07ED, 0x07EE,
+  0x07EF, 0x07F0, 0x07F1, 0x07F3, 0x0816, 0x0817, 0x0818, 0x0819,
+  0x081B, 0x081C, 0x081D, 0x081E, 0x081F, 0x0820, 0x0821, 0x0822,
+  0x0823, 0x0825, 0x0826, 0x0827, 0x0829, 0x082A, 0x082B, 0x082C,
+  0x082D, 0x0951, 0x0953, 0x0954, 0x0F82, 0x0F83, 0x0F86, 0x0F87,
+  0x135D, 0x135E, 0x135F, 0x17DD, 0x193A, 0x1A17, 0x1A75, 0x1A76,
+  0x1A77, 0x1A78, 0x1A79, 0x1A7A, 0x1A7B, 0x1A7C, 0x1B6B, 0x1B6D,
+  0x1B6E, 0x1B6F, 0x1B70, 0x1B71, 0x1B72, 0x1B73, 0x1CD0, 0x1CD1,
+  0x1CD2, 0x1CDA, 0x1CDB, 0x1CE0, 0x1DC0, 0x1DC1, 0x1DC3, 0x1DC4,
+  0x1DC5, 0x1DC6, 0x1DC7, 0x1DC8, 0x1DC9, 0x1DCB, 0x1DCC, 0x1DD1,
+  0x1DD2, 0x1DD3, 0x1DD4, 0x1DD5, 0x1DD6, 0x1DD7, 0x1DD8, 0x1DD9,
+  0x1DDA, 0x1DDB, 0x1DDC, 0x1DDD, 0x1DDE, 0x1DDF, 0x1DE0, 0x1DE1,
+  0x1DE2, 0x1DE3, 0x1DE4, 0x1DE5, 0x1DE6, 0x1DFE, 0x20D0, 0x20D1,
+  0x20D4, 0x20D5, 0x20D6, 0x20D7, 0x20DB, 0x20DC, 0x20E1, 0x20E7,
+  0x20E9, 0x20F0, 0x2CEF, 0x2CF0, 0x2CF1, 0x2DE0, 0x2DE1, 0x2DE2,
+  0x2DE3, 0x2DE4, 0x2DE5, 0x2DE6, 0x2DE7, 0x2DE8, 0x2DE9, 0x2DEA,
+  0x2DEB, 0x2DEC, 0x2DED, 0x2DEE, 0x2DEF, 0x2DF0, 0x2DF1, 0x2DF2,
+  0x2DF3, 0x2DF4, 0x2DF5, 0x2DF6, 0x2DF7, 0x2DF8, 0x2DF9, 0x2DFA,
+  0x2DFB, 0x2DFC, 0x2DFD, 0x2DFE, 0x2DFF, 0xA66F, 0xA67C, 0xA67D,
+  0xA6F0, 0xA6F1, 0xA8E0, 0xA8E1, 0xA8E2, 0xA8E3, 0xA8E4, 0xA8E5,
+  0xA8E6, 0xA8E7, 0xA8E8, 0xA8E9, 0xA8EA, 0xA8EB, 0xA8EC, 0xA8ED,
+  0xA8EE, 0xA8EF, 0xA8F0, 0xA8F1, 0xAAB0, 0xAAB2, 0xAAB3, 0xAAB7,
+  0xAAB8, 0xAABE, 0xAABF, 0xAAC1, 0xFE20, 0xFE21, 0xFE22, 0xFE23,
+  0xFE24, 0xFE25, 0xFE26, 0x10A0F, 0x10A38, 0x1D185, 0x1D186, 0x1D187,
+  0x1D188, 0x1D189, 0x1D1AA, 0x1D1AB, 0x1D1AC, 0x1D1AD, 0x1D242, 0x1D243,
+  0x1D244,
+};
+
+/* The maximum number of rows or columns of an image on a terminal.  */
+int
+tty_image_max_cells (void)
+{
+  return countof (tty_image_diacritics);
+}
+
 /* Encode SRC_LEN glyphs starting at SRC to terminal output codes.
    Set CODING->produced to the byte-length of the resulting byte
    sequence, and return a pointer to that byte sequence.  */
@@ -533,7 +589,61 @@ encode_terminal_code (struct glyph *src, int src_len,
   nchars = 0;
   while (src < src_end)
     {
-      if (src->type == COMPOSITE_GLYPH && ! CHAR_GLYPH_PADDING_P (*src))
+      if (src->type == IMAGE_GLYPH)
+	{
+	  struct image *img = IMAGE_OPT_FROM_ID (src->frame, src->u.img_id);
+	  struct glyph *prev = src > src_end - src_len ? src - 1 : NULL;
+	  struct glyph *next = src + 1 < src_end ? src + 1 : NULL;
+	  unsigned int id = img ? img->tty_graphics_id : 0;
+	  /* Room for a color escape sequence, the placeholder and two
+	     diacritics, and the sequence resetting the color.  */
+	  char seq[80];
+	  int n = 0;
+
+	  if (!id || !char_charset (TTY_IMAGE_PLACEHOLDER, charset_list, NULL))
+	    /* The image can't be displayed, show a blank cell.  */
+	    n = sprintf (seq, " ");
+	  else
+	    {
+	      /* A placeholder continuing the placeholder to its left needs
+		 no color and no diacritics.  */
+	      bool same_image = (prev && prev->type == IMAGE_GLYPH
+				 && prev->u.img_id == src->u.img_id
+				 && prev->frame == src->frame);
+	      if (!same_image)
+		n += sprintf (seq + n, "\033[38;2;%u;%u;%um",
+			      (id >> 16) & 0xff, (id >> 8) & 0xff, id & 0xff);
+	      n += CHAR_STRING (TTY_IMAGE_PLACEHOLDER, (unsigned char *) seq + n);
+	      if (!(same_image
+		    && prev->slice.img.y == src->slice.img.y
+		    && prev->slice.img.x + 1 == src->slice.img.x))
+		{
+		  int row = min (src->slice.img.y, tty_image_max_cells () - 1);
+		  int col = min (src->slice.img.x, tty_image_max_cells () - 1);
+		  n += CHAR_STRING (tty_image_diacritics[row],
+				    (unsigned char *) seq + n);
+		  n += CHAR_STRING (tty_image_diacritics[col],
+				    (unsigned char *) seq + n);
+		}
+	      if (!(next && next->type == IMAGE_GLYPH
+		    && next->u.img_id == src->u.img_id
+		    && next->frame == src->frame))
+		n += sprintf (seq + n, "\033[39m");
+	    }
+
+	  nbytes = buf - encode_terminal_src;
+	  if (encode_terminal_src_size - nbytes < n)
+	    {
+	      encode_terminal_src =
+		xpalloc (encode_terminal_src, &encode_terminal_src_size,
+			 n - (encode_terminal_src_size - nbytes), -1, 1);
+	      buf = encode_terminal_src + nbytes;
+	    }
+	  memcpy (buf, seq, n);
+	  buf += n;
+	  nchars += multibyte_chars_in_text ((unsigned char *) seq, n);
+	}
+      else if (src->type == COMPOSITE_GLYPH && ! CHAR_GLYPH_PADDING_P (*src))
 	{
 	  struct composition *cmp;
 	  Lisp_Object gstring UNINIT;
@@ -731,13 +841,20 @@ tty_write_glyphs_1 (struct frame *f, struct glyph *string, int len)
 
   for (int stringlen = len, n; stringlen; stringlen -= n, string += n)
     {
-      /* Identify a run of glyphs with the same face.  */
+      /* Identify a run of glyphs with the same face.  Images get runs
+	 of their own, since they change the foreground color.  */
       int face_id = string->face_id;
       struct frame *face_id_frame = string->frame;
+      bool image_p = string->type == IMAGE_GLYPH;
 
       for (n = 1; n < stringlen; ++n)
-	if (string[n].face_id != face_id || string[n].frame != face_id_frame)
+	if (string[n].face_id != face_id || string[n].frame != face_id_frame
+	    || (string[n].type == IMAGE_GLYPH) != image_p)
 	  break;
+
+      /* The terminal must have the images before displaying them.  */
+      if (image_p)
+	tty_send_images (f, string, n);
 
       /* Turn appearance modes of the face of the run on.  */
       tty_highlight_if_desired (tty);
@@ -880,6 +997,8 @@ tty_insert_glyphs (struct frame *f, struct glyph *start, int len)
 	  turn_on_face (f, face);
 	  glyph = start;
 	  ++start;
+	  if (glyph->type == IMAGE_GLYPH)
+	    tty_send_images (f, glyph, 1);
 	  /* We must open sufficient space for a character which
 	     occupies more than one column.  */
 	  while (len && CHAR_GLYPH_PADDING_P (*start))
@@ -1550,6 +1669,50 @@ tty_append_glyph (struct it *it)
   append_glyph (it);
 }
 
+/* If IT is at a placeholder of an image layout string (see
+   tty_image_layout_string in xdisp.c), produce the glyph of the image
+   cell the placeholder stands for, and return true.  Otherwise return
+   false.  */
+
+static bool
+produce_image_cell_glyph (struct it *it)
+{
+  if (!STRINGP (it->string))
+    return false;
+
+  ptrdiff_t charpos = IT_STRING_CHARPOS (*it);
+  Lisp_Object layout = Fget_text_property (make_fixnum (charpos),
+					   Qtty__image, it->string);
+  /* LAYOUT is [IMAGE-ID ROW FIRST-COLUMN START].  */
+  if (!VECTORP (layout) || ASIZE (layout) != 4
+      || !FIXNATP (AREF (layout, 0)) || !FIXNATP (AREF (layout, 1))
+      || !FIXNATP (AREF (layout, 2)) || !FIXNATP (AREF (layout, 3))
+      || !IMAGE_OPT_FROM_ID (it->f, XFIXNAT (AREF (layout, 0))))
+    return false;
+
+  it->pixel_width = it->nglyphs = 1;
+  if (it->glyph_row)
+    {
+      int used = it->glyph_row->used[it->area];
+      append_glyph (it);
+      if (it->glyph_row->used[it->area] > used)
+	{
+	  /* A reversed row has the new glyph at its start.  */
+	  struct glyph *glyph
+	    = (it->glyph_row->reversed_p && it->area == TEXT_AREA
+	       ? it->glyph_row->glyphs[it->area]
+	       : it->glyph_row->glyphs[it->area] + used);
+	  glyph->type = IMAGE_GLYPH;
+	  glyph->u.img_id = XFIXNAT (AREF (layout, 0));
+	  glyph->slice.img.x = (XFIXNAT (AREF (layout, 2))
+				+ charpos - XFIXNAT (AREF (layout, 3)));
+	  glyph->slice.img.y = XFIXNAT (AREF (layout, 1));
+	  glyph->slice.img.width = glyph->slice.img.height = 1;
+	}
+    }
+  return true;
+}
+
 /* Produce glyphs for the display element described by IT.  *IT
    specifies what we want to produce a glyph for (character, image, ...),
    and where in the glyph matrix we currently are (glyph row and hpos).
@@ -1597,6 +1760,10 @@ produce_glyphs (struct it *it)
       produce_glyphless_glyph (it, Qnil);
       goto done;
     }
+
+  if (it->char_to_display == TTY_IMAGE_PLACEHOLDER
+      && produce_image_cell_glyph (it))
+    goto done;
 
   if (it->char_to_display >= 040 && it->char_to_display < 0177)
     {
@@ -4236,6 +4403,158 @@ frame_cell_pixel_size (struct frame *f, int *width, int *height)
     }
 }
 
+/***********************************************************************
+		  Images and the kitty graphics protocol
+ ***********************************************************************/
+
+/* Terminals implementing the kitty graphics protocol
+   (https://sw.kovidgoyal.net/kitty/graphics-protocol/) display an
+   image in the cells holding TTY_IMAGE_PLACEHOLDER drawn with a
+   foreground color whose RGB value is the id of the image.  Combining
+   characters after a placeholder give the row and the column of the
+   cell in the image; a placeholder without them continues the
+   placeholder to its left.
+
+   Redisplay lays out an image on a terminal frame as a display string
+   with a row of placeholders per row of cells covered by the image
+   (see tty_image_layout_string in xdisp.c).  produce_glyphs turns
+   these placeholders into IMAGE_GLYPHs, whose slice records the
+   cell's position in the image.  When such glyphs are written,
+   tty_send_image first sends the image to the terminal, and
+   encode_terminal_code outputs the placeholders.  */
+
+/* Return true if images can be displayed on frame F.  */
+bool
+tty_graphics_p (struct frame *f)
+{
+  return (FRAME_TERMCAP_P (f)
+	  && EQ (Fcdr (Fassq (Qtty_graphics_protocol,
+			      FRAME_TERMINAL (f)->param_alist)),
+		 Qkitty));
+}
+
+/* Write the N bytes at BUF to the terminal TTY.  */
+static void
+tty_write_bytes (struct tty_display_info *tty, const char *buf, ptrdiff_t n)
+{
+  block_input ();
+  fwrite (buf, 1, n, tty->output);
+  clearerr (tty->output);
+  if (tty->termscript)
+    fwrite (buf, 1, n, tty->termscript);
+  unblock_input ();
+}
+
+/* Make sure that the terminal of frame F has the pixels of image IMG,
+   and a virtual placement for displaying them in as many cells as the
+   image covers on F.  */
+static void
+tty_send_image (struct frame *f, struct image *img)
+{
+  struct tty_display_info *tty = FRAME_TTY (f);
+  int cols = min (image_tty_columns (f, img), tty_image_max_cells ());
+  int rows = min (image_tty_rows (f, img), tty_image_max_cells ());
+  char buf[200];
+
+  if (img->tty_graphics_id
+      && img->tty_graphics_generation == tty->graphics_generation)
+    {
+      /* The terminal has the pixels, but the size of the cells may
+	 have changed since the placement was made.  A new placement
+	 replaces the old one.  */
+      if (cols != img->tty_graphics_cols || rows != img->tty_graphics_rows)
+	{
+	  int n = sprintf (buf, "\033_Ga=p,U=1,i=%u,c=%d,r=%d,C=1,q=2\033\\",
+			   img->tty_graphics_id, cols, rows);
+	  tty_write_bytes (tty, buf, n);
+	  img->tty_graphics_cols = cols;
+	  img->tty_graphics_rows = rows;
+	}
+      return;
+    }
+
+  int width, height;
+  unsigned char *data = image_rgba_data (img, &width, &height);
+  if (!data)
+    return;
+
+  if (img->tty_graphics_id)
+    {
+      /* Discard the old pixels before sending new ones with the same
+	 id.  */
+      int n = sprintf (buf, "\033_Ga=d,d=I,i=%u,q=2\033\\",
+		       img->tty_graphics_id);
+      tty_write_bytes (tty, buf, n);
+    }
+  else
+    {
+      /* The id is the 24-bit color of the placeholders, and must not be
+	 zero.  */
+      tty->graphics_next_id = (tty->graphics_next_id + 1) & 0xffffff;
+      if (!tty->graphics_next_id)
+	tty->graphics_next_id = 1;
+      img->tty_graphics_id = tty->graphics_next_id;
+    }
+
+  /* Send the pixels as base64 in chunks of at most 4096 bytes, each
+     encoding 3072 bytes of pixels.  */
+  ptrdiff_t size = 4 * (ptrdiff_t) width * height;
+  enum { CHUNK = 3072 };
+  char encoded[4 * CHUNK / 3];
+  for (ptrdiff_t start = 0; start < size; start += CHUNK)
+    {
+      ptrdiff_t len = min (CHUNK, size - start);
+      bool more = start + len < size;
+      int n = (start == 0
+	       ? sprintf (buf, "\033_Ga=T,U=1,f=32,s=%d,v=%d,i=%u,c=%d,r=%d,"
+			  "C=1,q=2,m=%d;",
+			  width, height, img->tty_graphics_id, cols, rows, more)
+	       : sprintf (buf, "\033_Gm=%d;", more));
+      tty_write_bytes (tty, buf, n);
+      tty_write_bytes (tty, encoded,
+		       base64_encode_1 ((char *) data + start, encoded, len,
+					false, true, false, false));
+      tty_write_bytes (tty, "\033\\", 2);
+    }
+
+  img->tty_graphics_generation = tty->graphics_generation;
+  img->tty_graphics_cols = cols;
+  img->tty_graphics_rows = rows;
+}
+
+/* Send the images of the image glyphs among the N glyphs at GLYPHS to
+   the terminal of frame F.  */
+static void
+tty_send_images (struct frame *f, struct glyph *glyphs, int n)
+{
+  struct image *last = NULL;
+
+  for (int i = 0; i < n; i++)
+    if (glyphs[i].type == IMAGE_GLYPH)
+      {
+	struct image *img = IMAGE_OPT_FROM_ID (glyphs[i].frame,
+					       glyphs[i].u.img_id);
+	if (img && img != last)
+	  tty_send_image (f, img);
+	last = img;
+      }
+}
+
+/* Tell the terminal of frame F to forget image IMG, which is being
+   freed.  */
+void
+tty_free_image_graphics (struct frame *f, struct image *img)
+{
+  if (img->tty_graphics_id && FRAME_LIVE_P (f) && FRAME_TERMCAP_P (f)
+      && FRAME_TTY (f)->output)
+    {
+      char buf[64];
+      int n = sprintf (buf, "\033_Ga=d,d=I,i=%u,q=2\033\\",
+		       img->tty_graphics_id);
+      tty_write_bytes (FRAME_TTY (f), buf, n);
+    }
+}
+
 /* Delete frame F's face cache, and its tty-dependent part.  This is
    installed as a delete_frame_hook.  */
 
@@ -5248,4 +5567,7 @@ terminal emulators.  */);
   DEFSYM (Qtty_menu_disabled_face, "tty-menu-disabled-face");
   DEFSYM (Qtty_menu_enabled_face, "tty-menu-enabled-face");
   DEFSYM (Qtty_kitty_kbd_proto, "tty-kitty-kbd-proto");
+  DEFSYM (Qtty_graphics_protocol, "tty-graphics-protocol");
+  DEFSYM (Qkitty, "kitty");
+  DEFSYM (Qtty__image, "tty--image");
 }

@@ -741,6 +741,7 @@ make_image (Lisp_Object spec, EMACS_UINT hash)
   eassert (img->type != NULL);
   img->spec = spec;
   img->lisp_data = Qnil;
+  img->tty_layout = Qnil;
   img->ascent = DEFAULT_IMAGE_ASCENT;
   img->hash = hash;
   img->corners[BOT_CORNER] = -1;  /* Full image */
@@ -768,8 +769,9 @@ free_image (struct frame *f, struct image *img)
 
       c->images[img->id] = NULL;
 
-	/* Free resources, then free IMG.  */
-	img->type->free_img (f, img);
+      /* Free resources, then free IMG.  */
+      tty_free_image_graphics (f, img);
+      img->type->free_img (f, img);
 
       xfree (img->face_font_family);
       xfree (img);
@@ -1054,6 +1056,8 @@ image_clear_image_1 (struct frame *f, struct image *img, int flags)
     {
       xfree (img->rgba);
       img->rgba = NULL;
+      /* The terminal must be sent the new pixels.  */
+      img->tty_graphics_generation = 0;
     }
 }
 
@@ -2167,6 +2171,8 @@ mark_image (struct image *img)
 
   if (!NILP (img->lisp_data))
     mark_object (img->lisp_data);
+  if (!NILP (img->tty_layout))
+    mark_object (img->tty_layout);
 }
 
 /* Mark every image in image cache C, as well as the global animation
