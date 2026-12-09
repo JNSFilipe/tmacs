@@ -119,15 +119,6 @@ static struct rlimit nofile_limit;
 #include "gnutls.h"
 #endif
 
-#ifdef HAVE_ANDROID
-#include "android.h"
-#include "androidterm.h"
-#endif
-
-#ifdef HAVE_WINDOW_SYSTEM
-#include TERM_HEADER
-#endif /* HAVE_WINDOW_SYSTEM */
-
 #ifdef HAVE_GLIB
 #include "xgselect.h"
 #ifndef WINDOWSNT
@@ -4170,13 +4161,6 @@ usage: (make-network-process &rest ARGS)  */)
   /* Slow down polling to every ten seconds.
      Some kernels have a bug which causes retrying connect to fail
      after a connect.  Polling can interfere with gethostbyname too.  */
-#ifdef POLL_FOR_INPUT
-  if (socktype != SOCK_DGRAM)
-    {
-      record_unwind_protect_void (run_all_atimers);
-      bind_polling_period (10);
-    }
-#endif
 
   if (!NILP (host))
     {
@@ -4483,12 +4467,7 @@ static const struct ifflag_def ifflag_table[] = {
   { IFF_PROMISC,	"promisc" },
 #endif
 #ifdef IFF_NOTRAILERS
-#ifdef NS_IMPL_COCOA
-  /* Really means smart, notrailers is obsolete.  */
-  { IFF_NOTRAILERS,	"smart" },
-#else
   { IFF_NOTRAILERS,	"notrailers" },
-#endif
 #endif
 #ifdef IFF_ALLMULTI
   { IFF_ALLMULTI,	"allmulti" },
@@ -5315,27 +5294,6 @@ wait_reading_process_output_1 (void)
 {
 }
 
-#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY	\
-  && defined THREADS_ENABLED
-
-/* Wrapper around `android_select' that exposes a calling interface with
-   an extra argument for compatibility with `thread_pselect'.  */
-
-static int
-android_select_wrapper (int nfds, fd_set *readfds, fd_set *writefds,
-			fd_set *exceptfds, const struct timespec *timeout,
-			const sigset_t *sigmask)
-{
-  /* sigmask is not supported.  */
-  if (sigmask)
-    emacs_abort ();
-
-  return android_select (nfds, readfds, writefds, exceptfds,
-			 (struct timespec *) timeout);
-}
-
-#endif /* HAVE_ANDROID && !ANDROID_STUBIFY && THREADS_ENABLED */
-
 /* Read and dispose of subprocess output while waiting for timeout to
    elapse and/or keyboard input to be available.
 
@@ -5829,28 +5787,11 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 
 	  /* Android requires using a replacement for pselect in
 	     android.c to poll for events.  */
-#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
-#ifndef THREADS_ENABLED
-	  nfds = android_select (max_desc + 1,
-				 &Available, (check_write ? &Writeok : 0),
-				 NULL, &timeout);
-#else /* THREADS_ENABLED */
-	  nfds = thread_select (android_select_wrapper,
-				max_desc + 1,
-				&Available, (check_write ? &Writeok : 0),
-				NULL, &timeout, NULL);
-#endif /* THREADS_ENABLED */
-#else
 
 	  /* Non-macOS HAVE_GLIB builds call thread_select in
 	     xgselect.c.  */
-#if defined HAVE_GLIB && !defined HAVE_NS
+#ifdef HAVE_GLIB
 	  nfds = xg_select (max_desc + 1,
-			    &Available, (check_write ? &Writeok : 0),
-			    NULL, &timeout, NULL);
-#elif defined HAVE_NS
-          /* And NS builds call thread_select in ns_select. */
-          nfds = ns_select (max_desc + 1,
 			    &Available, (check_write ? &Writeok : 0),
 			    NULL, &timeout, NULL);
 #else  /* !HAVE_GLIB */
@@ -5859,7 +5800,6 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 				(check_write ? &Writeok : 0),
 				NULL, &timeout, NULL);
 #endif	/* !HAVE_GLIB */
-#endif /* HAVE_ANDROID && !ANDROID_STUBIFY */
 
 #ifdef HAVE_GNUTLS
 	  /* Merge tls_available into Available. */
@@ -7807,11 +7747,6 @@ handle_child_signal (int sig)
     child_signal_notify ();
 
   lib_child_handler (sig);
-#ifdef NS_IMPL_GNUSTEP
-  /* NSTask in GNUstep sets its child handler each time it is called.
-     So we must re-set ours.  */
-  catch_child_signal ();
-#endif
 }
 
 static void

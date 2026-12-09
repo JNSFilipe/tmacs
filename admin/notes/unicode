@@ -13,7 +13,6 @@ Emacs uses the following files from the Unicode Character Database
   . Blocks.txt
   . BidiBrackets.txt
   . BidiMirroring.txt
-  . IVD_Sequences.txt
   . NormalizationTest.txt
   . PropertyValueAliases.txt
   . ScriptExtensions.txt

@@ -45,14 +45,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "disptab.h"
 #include "cm.h"
 
-#ifdef HAVE_ANDROID
-#include "android.h"
-#endif
-
-#ifdef HAVE_WINDOW_SYSTEM
-#include TERM_HEADER
-#endif /* HAVE_WINDOW_SYSTEM */
-
 #include <errno.h>
 
 #include <fpending.h>
@@ -794,26 +786,6 @@ clear_current_matrices (register struct frame *f)
   if (f->current_matrix)
     clear_glyph_matrix (f->current_matrix);
 
-#if defined HAVE_WINDOW_SYSTEM && !defined HAVE_EXT_MENU_BAR
-  /* Clear the matrix of the menu bar window, if such a window exists.
-     The menu bar window is currently used to display menus on X when
-     no toolkit support is compiled in.  */
-  if (WINDOWP (f->menu_bar_window))
-    clear_glyph_matrix (XWINDOW (f->menu_bar_window)->current_matrix);
-#endif
-
-#if defined (HAVE_WINDOW_SYSTEM)
-  /* Clear the matrix of the tab-bar window, if any.  */
-  if (WINDOWP (f->tab_bar_window))
-    clear_glyph_matrix (XWINDOW (f->tab_bar_window)->current_matrix);
-#endif
-
-#if defined (HAVE_WINDOW_SYSTEM) && ! defined (HAVE_EXT_TOOL_BAR)
-  /* Clear the matrix of the tool-bar window, if any.  */
-  if (WINDOWP (f->tool_bar_window))
-    clear_glyph_matrix (XWINDOW (f->tool_bar_window)->current_matrix);
-#endif
-
   /* Clear current window matrices.  */
   eassert (WINDOWP (FRAME_ROOT_WINDOW (f)));
   clear_window_matrices (XWINDOW (FRAME_ROOT_WINDOW (f)), 0);
@@ -827,21 +799,6 @@ clear_desired_matrices (register struct frame *f)
 {
   if (f->desired_matrix)
     clear_glyph_matrix (f->desired_matrix);
-
-#if defined HAVE_WINDOW_SYSTEM && !defined HAVE_EXT_MENU_BAR
-  if (WINDOWP (f->menu_bar_window))
-    clear_glyph_matrix (XWINDOW (f->menu_bar_window)->desired_matrix);
-#endif
-
-#if defined (HAVE_WINDOW_SYSTEM)
-  if (WINDOWP (f->tab_bar_window))
-    clear_glyph_matrix (XWINDOW (f->tab_bar_window)->desired_matrix);
-#endif
-
-#if defined (HAVE_WINDOW_SYSTEM) && ! defined (HAVE_EXT_TOOL_BAR)
-  if (WINDOWP (f->tool_bar_window))
-    clear_glyph_matrix (XWINDOW (f->tool_bar_window)->desired_matrix);
-#endif
 
   /* Do it for window matrices.  */
   eassert (WINDOWP (FRAME_ROOT_WINDOW (f)));
@@ -1155,8 +1112,6 @@ prepare_desired_row (struct window *w, struct glyph_row *row, bool mode_line_p)
     }
 }
 
-#ifndef HAVE_ANDROID
-
 /* Return a hash code for glyph row ROW, which may
    be from current or desired matrix of frame F.  */
 
@@ -1255,8 +1210,6 @@ line_draw_cost (struct frame *f, struct glyph_matrix *matrix, int vpos)
 
   return len;
 }
-
-#endif
 
 /* Return true if the glyph rows A and B have equal contents.
    MOUSE_FACE_P means compare the mouse_face_p flags of A and B, too.  */
@@ -1750,24 +1703,6 @@ allocate_matrices_for_frame_redisplay (Lisp_Object window, int x, int y,
 static int
 required_matrix_height (struct window *w)
 {
-#ifdef HAVE_WINDOW_SYSTEM
-  struct frame *f = XFRAME (w->frame);
-
-  if (FRAME_WINDOW_P (f))
-    {
-      /* https://lists.gnu.org/r/emacs-devel/2015-11/msg00194.html  */
-      int ch_height = max (FRAME_SMALLEST_FONT_HEIGHT (f), 1);
-      int window_pixel_height = window_box_height (w) + eabs (w->vscroll);
-
-      return (((window_pixel_height + ch_height - 1)
-	       / ch_height) * w->nrows_scale_factor
-	      /* One partially visible line at the top and
-		 bottom of the window.  */
-	      + 2
-	      /* 3 for tab, header and mode line.  */
-	      + 3);
-    }
-#endif /* HAVE_WINDOW_SYSTEM */
 
   return WINDOW_TOTAL_LINES (w);
 }
@@ -1778,23 +1713,6 @@ required_matrix_height (struct window *w)
 static int
 required_matrix_width (struct window *w)
 {
-#ifdef HAVE_WINDOW_SYSTEM
-  struct frame *f = XFRAME (w->frame);
-  if (FRAME_WINDOW_P (f))
-    {
-      /* https://lists.gnu.org/r/emacs-devel/2015-11/msg00194.html  */
-      int ch_width = max (FRAME_SMALLEST_CHAR_WIDTH (f), 1);
-
-      /* Compute number of glyphs needed in a glyph row.  */
-      return (((WINDOW_PIXEL_WIDTH (w) + ch_width - 1)
-	       / ch_width) * w->ncols_scale_factor
-	      /* 2 partially visible columns in the text area.  */
-	      + 2
-	      /* One partially visible column at the right
-		 edge of each marginal area.  */
-	      + 1 + 1);
-    }
-#endif /* HAVE_WINDOW_SYSTEM */
 
   return w->total_cols;
 }
@@ -2174,127 +2092,6 @@ adjust_frame_glyphs_for_window_redisplay (struct frame *f)
   /* Allocate/reallocate window matrices.  */
   allocate_matrices_for_window_redisplay (XWINDOW (FRAME_ROOT_WINDOW (f)));
 
-#if defined HAVE_WINDOW_SYSTEM && !defined HAVE_EXT_MENU_BAR
-  /* Allocate/ reallocate matrices of the dummy window used to display
-     the menu bar under X when no X toolkit support is available.  */
-  {
-    /* Allocate a dummy window if not already done.  */
-    struct window *w;
-    if (NILP (f->menu_bar_window))
-      {
-	Lisp_Object frame;
-	fset_menu_bar_window (f, make_window ());
-	w = XWINDOW (f->menu_bar_window);
-	XSETFRAME (frame, f);
-	wset_frame (w, frame);
-	w->pseudo_window_p = 1;
-      }
-    else
-      w = XWINDOW (f->menu_bar_window);
-
-    /* Set window dimensions to frame dimensions and allocate or
-       adjust glyph matrices of W.  */
-    w->pixel_left = 0;
-    w->left_col = 0;
-    w->pixel_top = 0;
-    w->top_line = 0;
-    w->pixel_width = (FRAME_PIXEL_WIDTH (f)
-		      - 2 * FRAME_INTERNAL_BORDER_WIDTH (f));
-    w->total_cols = FRAME_TOTAL_COLS (f);
-    w->pixel_height = FRAME_MENU_BAR_HEIGHT (f);
-    w->total_lines = FRAME_MENU_BAR_LINES (f);
-    allocate_matrices_for_window_redisplay (w);
-  }
-#endif
-
-#if defined (HAVE_WINDOW_SYSTEM)
-  {
-    /* Allocate/ reallocate matrices of the tab bar window.  If we
-       don't have a tab bar window yet, make one.  */
-    struct window *w;
-    if (NILP (f->tab_bar_window))
-      {
-	Lisp_Object frame;
-	fset_tab_bar_window (f, make_window ());
-	w = XWINDOW (f->tab_bar_window);
-	XSETFRAME (frame, f);
-	wset_frame (w, frame);
-	w->pseudo_window_p = 1;
-      }
-    else
-      w = XWINDOW (f->tab_bar_window);
-
-    w->pixel_left = 0;
-    w->left_col = 0;
-
-    /* Note that tab and tool bar windows appear above the internal
-       border, as enforced by WINDOW_TOP_EDGE_Y.  */
-
-    w->pixel_top = (FRAME_MENU_BAR_HEIGHT (f)
-		    + (!NILP (Vtab_bar_position)
-		       ? FRAME_TOOL_BAR_TOP_HEIGHT (f) : 0));
-    w->top_line = (FRAME_MENU_BAR_LINES (f)
-		   + (!NILP (Vtab_bar_position)
-		      ? FRAME_TOOL_BAR_TOP_LINES (f) : 0));
-    w->total_cols = FRAME_TOTAL_COLS (f);
-    w->pixel_width = (FRAME_PIXEL_WIDTH (f)
-		       - 2 * FRAME_INTERNAL_BORDER_WIDTH (f));
-    w->total_lines = FRAME_TAB_BAR_LINES (f);
-    w->pixel_height = FRAME_TAB_BAR_HEIGHT (f);
-    allocate_matrices_for_window_redisplay (w);
-  }
-#endif
-
-#if defined (HAVE_WINDOW_SYSTEM) && ! defined (HAVE_EXT_TOOL_BAR)
-  {
-    /* Allocate/ reallocate matrices of the tool bar window.  If we
-       don't have a tool bar window yet, make one.  */
-    struct window *w;
-    if (NILP (f->tool_bar_window))
-      {
-	Lisp_Object frame;
-	fset_tool_bar_window (f, make_window ());
-	w = XWINDOW (f->tool_bar_window);
-	XSETFRAME (frame, f);
-	wset_frame (w, frame);
-	w->pseudo_window_p = 1;
-      }
-    else
-      w = XWINDOW (f->tool_bar_window);
-
-    w->pixel_left = 0;
-    w->left_col = 0;
-
-    /* If the tool bar should be placed at the bottom of the frame,
-       place it there instead, outside the internal border.  */
-
-    if (EQ (FRAME_TOOL_BAR_POSITION (f), Qbottom))
-      {
-	w->pixel_top = (FRAME_PIXEL_HEIGHT (f)
-			- FRAME_TOOL_BAR_HEIGHT (f));
-	w->top_line = (FRAME_LINES (f)
-		       - FRAME_TOOL_BAR_LINES (f));
-      }
-    else
-      {
-	/* Otherwise, place the window at the top of the frame.  */
-
-	w->pixel_top = (FRAME_MENU_BAR_HEIGHT (f)
-			+ (NILP (Vtab_bar_position)
-			   ? FRAME_TAB_BAR_HEIGHT (f) : 0));
-	w->top_line = (FRAME_MENU_BAR_LINES (f)
-		       + (NILP (Vtab_bar_position)
-			  ? FRAME_TAB_BAR_LINES (f) : 0));
-      }
-
-    w->total_cols = FRAME_TOTAL_COLS (f);
-    w->pixel_width = (FRAME_PIXEL_WIDTH (f)
-		       - 2 * FRAME_INTERNAL_BORDER_WIDTH (f));
-    w->total_lines = FRAME_TOOL_BAR_LINES (f);
-    w->pixel_height = FRAME_TOOL_BAR_HEIGHT (f);
-    allocate_matrices_for_window_redisplay (w);
-  }
-#endif
 }
 
 
@@ -2334,43 +2131,6 @@ free_glyphs (struct frame *f)
       /* Release window sub-matrices.  */
       if (!NILP (f->root_window))
         free_window_matrices (XWINDOW (f->root_window));
-
-#if defined HAVE_WINDOW_SYSTEM && !defined HAVE_EXT_MENU_BAR
-      /* Free the dummy window for menu bars without X toolkit and its
-	 glyph matrices.  */
-      if (!NILP (f->menu_bar_window))
-	{
-	  struct window *w = XWINDOW (f->menu_bar_window);
-	  free_glyph_matrix (w->desired_matrix);
-	  free_glyph_matrix (w->current_matrix);
-	  w->desired_matrix = w->current_matrix = NULL;
-	  fset_menu_bar_window (f, Qnil);
-	}
-#endif
-
-#if defined (HAVE_WINDOW_SYSTEM)
-      /* Free the tab bar window and its glyph matrices.  */
-      if (!NILP (f->tab_bar_window))
-	{
-	  struct window *w = XWINDOW (f->tab_bar_window);
-	  free_glyph_matrix (w->desired_matrix);
-	  free_glyph_matrix (w->current_matrix);
-	  w->desired_matrix = w->current_matrix = NULL;
-	  fset_tab_bar_window (f, Qnil);
-	}
-#endif
-
-#if defined (HAVE_WINDOW_SYSTEM) && ! defined (HAVE_EXT_TOOL_BAR)
-      /* Free the tool bar window and its glyph matrices.  */
-      if (!NILP (f->tool_bar_window))
-	{
-	  struct window *w = XWINDOW (f->tool_bar_window);
-	  free_glyph_matrix (w->desired_matrix);
-	  free_glyph_matrix (w->current_matrix);
-	  w->desired_matrix = w->current_matrix = NULL;
-	  fset_tool_bar_window (f, Qnil);
-	}
-#endif
 
       /* Release frame glyph matrices.  Reset fields to zero in
 	 case we are called a second time.  */
@@ -3289,8 +3049,6 @@ struct rect
   int x, y, w, h;
 };
 
-#ifndef HAVE_ANDROID
-
 /* Compute the intersection of R1 and R2 in R.  Value is true if R1 and
    R2 intersect, false otherwise.  */
 
@@ -3345,8 +3103,6 @@ frame_rect_abs (struct frame *f)
   root_xy (f, 0, 0, &x, &y);
   return (struct rect) { x, y, f->total_cols, f->total_lines };
 }
-
-#endif /* !HAVE_ANDROID */
 
 int
 max_child_z_order (struct frame *parent)
@@ -3537,8 +3293,6 @@ make_matrix_current (struct frame *f)
       if (MATRIX_ROW_ENABLED_P (f->desired_matrix, i))
 	make_current (f, NULL, i);
 }
-
-#ifndef HAVE_ANDROID
 
 /* Prepare ROOT's desired row at index Y for copying child frame
    contents to it.  Value is the prepared desired row or NULL if we
@@ -3817,7 +3571,6 @@ copy_child_glyphs (struct frame *root, struct frame *child)
     }
 }
 
-#endif /* !HAVE_ANDROID */
 
 /***********************************************************************
 			     Frame Update
@@ -3829,50 +3582,18 @@ copy_child_glyphs (struct frame *root, struct frame *child)
 static void
 update_menu_bar (struct frame *f)
 {
-#if defined HAVE_WINDOW_SYSTEM && !defined HAVE_EXT_MENU_BAR
-  if (WINDOWP (f->menu_bar_window))
-    update_window (XWINDOW (f->menu_bar_window));
-#endif
 }
-
-#ifdef HAVE_WINDOW_SYSTEM
-static void
-update_bar_window (Lisp_Object window, Lisp_Object *current,
-		       Lisp_Object *desired)
-{
-  if (WINDOWP (window))
-    {
-      struct window *w = XWINDOW (window);
-      if (w->must_be_updated_p)
-	{
-	  update_window (w);
-	  w->must_be_updated_p = false;
-	  Lisp_Object tem = *current;
-	  *current = *desired;
-	  *desired = tem;
-	}
-    }
-}
-#endif
 
 /* Update the tab-bar window of frame F, if present.  */
 
 static void
 update_tab_bar (struct frame *f)
 {
-#if defined(HAVE_WINDOW_SYSTEM)
-  update_bar_window (f->tab_bar_window, &f->current_tab_bar_string,
-		     &f->desired_tab_bar_string);
-#endif
 }
 
 static void
 update_tool_bar (struct frame *f)
 {
-#if defined(HAVE_WINDOW_SYSTEM) && !defined(HAVE_EXT_TOOL_BAR)
-  update_bar_window (f->tool_bar_window, &f->current_tool_bar_string,
-		     &f->desired_tool_bar_string);
-#endif
 }
 
 static void
@@ -3910,8 +3631,6 @@ update_tty_frame (struct frame *f)
 {
   build_frame_matrix (f);
 }
-
-#ifndef HAVE_ANDROID
 
 /* Return the cursor position of the selected window of frame F, in
    absolute coordinates in *X and *Y.  Note that if F is a child frame,
@@ -4108,13 +3827,6 @@ combine_updates_for_frame (struct frame *f, bool inhibit_scrolling)
     }
 }
 
-#else /* HAVE_ANDROID */
-void
-combine_updates_for_frame (struct frame *f, bool inhibit_scrolling)
-{
-}
-#endif /* HAVE_ANDROID */
-
 /* Update on the screen all root frames ROOTS.  Called from
    redisplay_internal as the last step of redisplaying.  */
 
@@ -4278,147 +3990,12 @@ update_single_window (struct window *w)
     }
 }
 
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* Redraw lines from the current matrix of window W that are
-   overlapped by other rows.  YB is bottom-most y-position in W.  */
-
-static void
-redraw_overlapped_rows (struct window *w, int yb)
-{
-  int i;
-  struct frame *f = XFRAME (WINDOW_FRAME (w));
-
-  /* If rows overlapping others have been changed, the rows being
-     overlapped have to be redrawn.  This won't draw lines that have
-     already been drawn in update_window_line because overlapped_p in
-     desired rows is 0, so after row assignment overlapped_p in
-     current rows is 0.  */
-  for (i = 0; i < w->current_matrix->nrows; ++i)
-    {
-      struct glyph_row *row = w->current_matrix->rows + i;
-
-      if (!row->enabled_p)
-	break;
-      else if (row->mode_line_p)
-	continue;
-
-      if (row->overlapped_p)
-	{
-	  enum glyph_row_area area;
-
-	  for (area = LEFT_MARGIN_AREA; area < LAST_AREA; ++area)
-	    {
-	      output_cursor_to (w, i, 0, row->y,
-				area == TEXT_AREA ? row->x : 0);
-	      if (row->used[area])
-		FRAME_RIF (f)->write_glyphs (w, row, row->glyphs[area],
-                                             area, row->used[area]);
-	      FRAME_RIF (f)->clear_end_of_line (w, row, area, -1);
-	    }
-
-	  row->overlapped_p = 0;
-	}
-
-      if (MATRIX_ROW_BOTTOM_Y (row) >= yb)
-	break;
-    }
-}
-
-
-/* Redraw lines from the current matrix of window W that overlap
-   others.  YB is bottom-most y-position in W.  */
-
-static void
-redraw_overlapping_rows (struct window *w, int yb)
-{
-  int i, bottom_y;
-  struct glyph_row *row;
-  struct redisplay_interface *rif = FRAME_RIF (XFRAME (WINDOW_FRAME (w)));
-
-  for (i = 0; i < w->current_matrix->nrows; ++i)
-    {
-      row = w->current_matrix->rows + i;
-
-      if (!row->enabled_p)
-	break;
-      else if (row->mode_line_p)
-	continue;
-
-      bottom_y = MATRIX_ROW_BOTTOM_Y (row);
-
-      if (row->overlapping_p)
-	{
-	  int overlaps = 0;
-
-	  if (MATRIX_ROW_OVERLAPS_PRED_P (row) && i > 0
-	      && !MATRIX_ROW (w->current_matrix, i - 1)->overlapped_p)
-	    overlaps |= OVERLAPS_PRED;
-	  if (MATRIX_ROW_OVERLAPS_SUCC_P (row) && bottom_y < yb
-	      && !MATRIX_ROW (w->current_matrix, i + 1)->overlapped_p)
-	    overlaps |= OVERLAPS_SUCC;
-
-	  if (overlaps)
-	    {
-	      if (row->used[LEFT_MARGIN_AREA])
-		rif->fix_overlapping_area (w, row, LEFT_MARGIN_AREA, overlaps);
-
-	      if (row->used[TEXT_AREA])
-		rif->fix_overlapping_area (w, row, TEXT_AREA, overlaps);
-
-	      if (row->used[RIGHT_MARGIN_AREA])
-		rif->fix_overlapping_area (w, row, RIGHT_MARGIN_AREA, overlaps);
-
-	      /* Record in neighbor rows that ROW overwrites part of
-		 their display.  */
-	      if (overlaps & OVERLAPS_PRED)
-		MATRIX_ROW (w->current_matrix, i - 1)->overlapped_p = 1;
-	      if (overlaps & OVERLAPS_SUCC)
-		MATRIX_ROW (w->current_matrix, i + 1)->overlapped_p = 1;
-	    }
-	}
-
-      if (bottom_y >= yb)
-	break;
-    }
-}
-
-#endif /* HAVE_WINDOW_SYSTEM */
-
-
-#if defined GLYPH_DEBUG && 0
-
-/* Check that no row in the current matrix of window W is enabled
-   which is below what's displayed in the window.  */
-
-static void
-check_current_matrix_flags (struct window *w)
-{
-  bool last_seen_p = 0;
-  int i, yb = window_text_bottom_y (w);
-
-  for (i = 0; i < w->current_matrix->nrows - 1; ++i)
-    {
-      struct glyph_row *row = MATRIX_ROW (w->current_matrix, i);
-      if (!last_seen_p && MATRIX_ROW_BOTTOM_Y (row) >= yb)
-	last_seen_p = 1;
-      else if (last_seen_p && row->enabled_p)
-	emacs_abort ();
-    }
-}
-
-#endif /* GLYPH_DEBUG */
-
-
 /* Update display of window W.  */
 
 static void
 update_window (struct window *w)
 {
   struct glyph_matrix *desired_matrix = w->desired_matrix;
-#ifdef HAVE_WINDOW_SYSTEM
-  struct redisplay_interface *rif = FRAME_RIF (XFRAME (WINDOW_FRAME (w)));
-#endif
 #ifdef GLYPH_DEBUG
   /* Check that W's frame doesn't have glyph matrices.  */
   eassert (FRAME_WINDOW_P (XFRAME (WINDOW_FRAME (w))));
@@ -4434,11 +4011,7 @@ update_window (struct window *w)
   bool changed_p = 0, mouse_face_overwritten_p = 0;
   bool invisible_rows_marked = false;
 
-#ifdef HAVE_WINDOW_SYSTEM
-  gui_update_window_begin (w);
-#else
   (void) changed_p;
-#endif
   yb = window_text_bottom_y (w);
   row = MATRIX_ROW (desired_matrix, 0);
   end = MATRIX_MODE_LINE_ROW (desired_matrix);
@@ -4576,13 +4149,6 @@ update_window (struct window *w)
   /* Fix the appearance of overlapping/overlapped rows.  */
   if (!w->pseudo_window_p)
     {
-#ifdef HAVE_WINDOW_SYSTEM
-      if (changed_p && rif->fix_overlapping_area)
-	{
-	  redraw_overlapped_rows (w, yb);
-	  redraw_overlapping_rows (w, yb);
-	}
-#endif
 
       /* Make cursor visible at cursor position of W.  */
       set_window_cursor_after_update (w);
@@ -4598,15 +4164,6 @@ update_window (struct window *w)
   strcpy (w->current_matrix->method, w->desired_matrix->method);
 #endif
 
-#ifdef HAVE_WINDOW_SYSTEM
-  update_window_fringes (w, 0);
-
-  /* End the update of window W.  Don't set the cursor if we
-     paused updating the display because in this case,
-     set_window_cursor_after_update hasn't been called, and
-     W->output_cursor doesn't contain the cursor location.  */
-  gui_update_window_end (w, true, mouse_face_overwritten_p);
-#endif
   /* If the update wasn't interrupted, this window has been
      completely updated.  */
   w->must_be_updated_p = false;
@@ -4619,90 +4176,6 @@ update_window (struct window *w)
   xwidget_end_redisplay (w, w->current_matrix);
   clear_glyph_matrix (desired_matrix);
 }
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* Start update of window W.  */
-
-void
-gui_update_window_begin (struct window *w)
-{
-  struct frame *f = XFRAME (WINDOW_FRAME (w));
-  Mouse_HLInfo *hlinfo = MOUSE_HL_INFO (f);
-
-  block_input ();
-
-  if (FRAME_RIF (f)->update_window_begin_hook)
-    FRAME_RIF (f)->update_window_begin_hook (w);
-
-  w->output_cursor = w->cursor;
-
-  if (f == hlinfo->mouse_face_mouse_frame)
-    {
-      /* Don't do highlighting for mouse motion during the update.  */
-      hlinfo->mouse_face_defer = true;
-
-      /* If the frame needs to be redrawn, simply forget about any
-	 prior mouse highlighting.  */
-      if (FRAME_GARBAGED_P (f))
-	hlinfo->mouse_face_window = Qnil;
-    }
-
-  unblock_input ();
-}
-
-/* End update of window W.
-
-   Draw vertical borders between horizontally adjacent windows, and
-   display W's cursor if CURSOR_ON_P is non-zero.
-
-   MOUSE_FACE_OVERWRITTEN_P non-zero means that some row containing
-   glyphs in mouse-face were overwritten.  In that case we have to
-   make sure that the mouse-highlight is properly redrawn.  */
-void
-gui_update_window_end (struct window *w, bool cursor_on_p,
-                       bool mouse_face_overwritten_p)
-{
-  struct frame *f = XFRAME (WINDOW_FRAME (w));
-
-  /* Pseudo windows don't have cursors, so don't display them here.  */
-  if (!w->pseudo_window_p)
-    {
-      block_input ();
-
-      if (cursor_on_p)
-	display_and_set_cursor (w, true,
-				w->output_cursor.hpos, w->output_cursor.vpos,
-				w->output_cursor.x, w->output_cursor.y);
-
-      if (draw_window_fringes (w, true))
-	{
-	  if (WINDOW_RIGHT_DIVIDER_WIDTH (w))
-	    gui_draw_right_divider (w);
-	  else
-	    gui_draw_vertical_border (w);
-	}
-      unblock_input ();
-    }
-
-  /* If a row with mouse-face was overwritten, arrange for
-     frame_up_to_date_hook to redisplay the mouse highlight.  */
-  if (mouse_face_overwritten_p)
-    {
-      Mouse_HLInfo *hlinfo = MOUSE_HL_INFO (f);
-
-      hlinfo->mouse_face_beg_row = hlinfo->mouse_face_beg_col = -1;
-      hlinfo->mouse_face_end_row = hlinfo->mouse_face_end_col = -1;
-      hlinfo->mouse_face_window = Qnil;
-    }
-
-  if (FRAME_RIF (f)->update_window_end_hook)
-    FRAME_RIF (f)->update_window_end_hook (w,
-                                           cursor_on_p,
-                                           mouse_face_overwritten_p);
-}
-
-#endif /* HAVE_WINDOW_SYSTEM  */
 
 /* Update the display of area AREA in window W, row number VPOS.
    AREA can be either LEFT_MARGIN_AREA or RIGHT_MARGIN_AREA.  */
@@ -5311,10 +4784,6 @@ scrolling_window (struct window *w, int tab_line_p)
   /* Can't scroll the display of w32 GUI frames when position of point
      is indicated by the system caret, because scrolling the display
      will then "copy" the pixels used by the caret.  */
-#ifdef HAVE_NTGUI
-  if (w32_use_visible_system_caret)
-    return 0;
-#endif
 
   /* Give up if some rows in the desired matrix are not enabled.  */
   if (! MATRIX_ROW_ENABLED_P (desired_matrix, i))
@@ -5784,7 +5253,6 @@ scrolling (struct frame *frame)
   /* In fact this code should never be reached at all under
      Android.  */
 
-#ifndef HAVE_ANDROID
   int unchanged_at_top, unchanged_at_bottom;
   int window_size;
   int changed_lines;
@@ -5875,7 +5343,6 @@ scrolling (struct frame *frame)
 		 free_at_end_vpos - unchanged_at_top);
 
   SAFE_FREE ();
-#endif
 }
 
 
@@ -5916,10 +5383,7 @@ count_match (struct glyph *str1, struct glyph *end1, struct glyph *str2, struct 
 
 /* Char insertion/deletion cost vector, from term.c */
 
-#ifndef HAVE_ANDROID
 #define char_ins_del_cost(f) (&char_ins_del_vector[FRAME_TOTAL_COLS (f)])
-#endif
-
 
 /* Perform a frame-based update on line VPOS in frame FRAME.  */
 
@@ -6116,9 +5580,7 @@ write_row (struct frame *f, int vpos, bool updating_menu_p)
   tem = (nlen - nsp) - (olen - osp);
   if (endmatch && tem
       && (!FRAME_CHAR_INS_DEL_OK (f)
-#ifndef HAVE_ANDROID
           || endmatch <= char_ins_del_cost (f)[tem]
-#endif
 	  ))
     endmatch = 0;
 
@@ -6129,9 +5591,7 @@ write_row (struct frame *f, int vpos, bool updating_menu_p)
 
   if (nsp != osp
       && (!FRAME_CHAR_INS_DEL_OK (f)
-#ifndef HAVE_ANDROID
 	  || begmatch + endmatch <= char_ins_del_cost (f)[nsp - osp]
-#endif
 	  ))
     {
       begmatch = 0;
@@ -6257,9 +5717,6 @@ buffer_posn_from_coords (struct window *w, int *x, int *y, struct display_pos *p
   struct text_pos startp;
   Lisp_Object string;
   struct glyph_row *row;
-#ifdef HAVE_WINDOW_SYSTEM
-  struct image *img = 0;
-#endif
   int x0, x1, to_x, it_vpos;
   void *itdata = NULL;
 
@@ -6361,20 +5818,6 @@ buffer_posn_from_coords (struct window *w, int *x, int *y, struct display_pos *p
 						     CHARPOS (pos->pos));
     }
 
-#ifdef HAVE_WINDOW_SYSTEM
-  if (it.what == IT_IMAGE)
-    {
-      /* Note that this ignores images that are fringe bitmaps,
-	 because their image ID is zero, and so IMAGE_OPT_FROM_ID will
-	 return NULL.  This is okay, since fringe bitmaps are not
-	 displayed in the text area, and so are never the object we
-	 are interested in.  */
-      img = IMAGE_OPT_FROM_ID (it.f, it.image_id);
-      if (img && !NILP (img->spec))
-	*object = img->spec;
-    }
-#endif
-
   /* IT's vpos counts from the glyph row that includes the window's
      start position, i.e. it excludes the header-line row, but
      MATRIX_ROW includes the header-line row.  Adjust for a possible
@@ -6388,22 +5831,10 @@ buffer_posn_from_coords (struct window *w, int *x, int *y, struct display_pos *p
       if (it.hpos < row->used[TEXT_AREA])
 	{
 	  struct glyph *glyph = row->glyphs[TEXT_AREA] + it.hpos;
-#ifdef HAVE_WINDOW_SYSTEM
-	  if (img)
-	    {
-	      *dy -= row->ascent - glyph->ascent;
-	      *dx += glyph->slice.img.x;
-	      *dy += glyph->slice.img.y;
-	      /* Image slices positions are still relative to the entire image */
-	      *width = img->width;
-	      *height = img->height;
-	    }
-	  else
-#endif
-	    {
-	      *width = glyph->pixel_width;
-	      *height = glyph->ascent + glyph->descent;
-	    }
+	  {
+	    *width = glyph->pixel_width;
+	    *height = glyph->ascent + glyph->descent;
+	  }
 	}
       else
 	{
@@ -6466,20 +5897,6 @@ mode_line_string (struct window *w, enum window_part part,
 	  *charpos = glyph->charpos;
 	  *width = glyph->pixel_width;
 	  *height = glyph->ascent + glyph->descent;
-#ifdef HAVE_WINDOW_SYSTEM
-	  if (glyph->type == IMAGE_GLYPH)
-	    {
-	      struct image *img;
-	      img = IMAGE_OPT_FROM_ID (WINDOW_XFRAME (w), glyph->u.img_id);
-	      if (img != NULL)
-		{
-		  *object = img->spec;
-		  x0 += glyph->slice.img.x;
-		  y0 += glyph->slice.img.y;
-		}
-	      y0 -= row->ascent - glyph->ascent;
-	    }
-#endif
 	}
       else
 	{
@@ -6557,18 +5974,6 @@ marginal_area_string (struct window *w, enum window_part part,
 	  *charpos = glyph->charpos;
 	  *width = glyph->pixel_width;
 	  *height = glyph->ascent + glyph->descent;
-#ifdef HAVE_WINDOW_SYSTEM
-	  if (glyph->type == IMAGE_GLYPH)
-	    {
-	      struct image *img;
-	      img = IMAGE_OPT_FROM_ID (WINDOW_XFRAME (w), glyph->u.img_id);
-	      if (img != NULL)
-		*object = img->spec;
-	      y0 -= row->ascent - glyph->ascent;
-	      x0 += glyph->slice.img.x;
-	      y0 += glyph->slice.img.y;
-	    }
-#endif
 	}
       else
 	{
@@ -7238,75 +6643,6 @@ init_display_interactive (void)
      try to use X, and if that fails output a line to stderr
      reporting that -nw will be simulated.  */
 
-#ifdef HAVE_X_WINDOWS
-  if (! inhibit_window_system && ! display_arg)
-    {
-      char *display;
-      display = getenv ("DISPLAY");
-      display_arg = (display != 0 && *display != 0);
-
-      if (display_arg && !x_display_ok (display))
-	{
-	  fprintf (stderr, "Display %s unavailable, simulating -nw\n",
-		   display);
-	  inhibit_window_system = 1;
-	}
-    }
-
-  if (!inhibit_window_system && display_arg)
-    {
-      Vinitial_window_system = Qx;
-#ifdef USE_NCURSES
-      /* In some versions of ncurses,
-	 tputs crashes if we have not called tgetent.
-	 So call tgetent.  */
-      { char b[2044]; tgetent (b, "xterm");}
-#endif
-      return;
-    }
-#endif /* HAVE_X_WINDOWS */
-
-#ifdef HAVE_ANDROID
-  if (!inhibit_window_system && android_init_gui)
-    {
-      Vinitial_window_system = Qandroid;
-      android_term_init ();
-      return;
-    }
-#endif
-
-#ifdef HAVE_NTGUI
-  if (!inhibit_window_system)
-    {
-      Vinitial_window_system = Qw32;
-      return;
-    }
-#endif /* HAVE_NTGUI */
-
-#ifdef HAVE_NS
-  if (!inhibit_window_system && !will_dump_p ())
-    {
-      Vinitial_window_system = Qns;
-      return;
-    }
-#endif
-
-#ifdef HAVE_PGTK
-  if (!inhibit_window_system && !will_dump_p ())
-    {
-      Vinitial_window_system = Qpgtk;
-      return;
-    }
-#endif
-
-#ifdef HAVE_HAIKU
-  if (!inhibit_window_system && !will_dump_p ())
-    {
-      Vinitial_window_system = Qhaiku;
-      return;
-    }
-#endif
-
   /* If no window system has been specified, try to use the terminal.  */
   if (! isatty (STDIN_FILENO))
     fatal ("standard input is not a tty");
@@ -7320,16 +6656,10 @@ init_display_interactive (void)
     {
       char const *msg
 	= "Please set the environment variable TERM; see 'tset'.\n";
-#ifdef HAVE_WINDOW_SYSTEM
-      if (! inhibit_window_system)
-	msg = ("Please set the environment variable DISPLAY or TERM; "
-	       "see 'tset'.\n");
-#endif /* HAVE_WINDOW_SYSTEM */
       fputs (msg, stderr);
       exit (1);
     }
 
-#ifndef HAVE_ANDROID
   {
     struct terminal *t;
     struct frame *f = XFRAME (selected_frame);
@@ -7372,11 +6702,6 @@ init_display_interactive (void)
 				    : Qnil));
     Fmodify_frame_parameters (selected_frame, tty_arg);
   }
-#else
-  fatal ("Could not establish a connection to the Android application.\n"
-	 "Emacs does not work on text terminals when built to run as"
-	 " part of an Android application package.");
-#endif
 
   {
     struct frame *sf = SELECTED_FRAME ();

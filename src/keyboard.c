@@ -45,14 +45,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "process.h"
 #include "menu.h"
 
-#ifdef HAVE_TEXT_CONVERSION
-#include "textconv.h"
-#endif /* HAVE_TEXT_CONVERSION */
-
-#ifdef HAVE_ANDROID
-#include "android.h"
-#endif /* HAVE_ANDROID */
-
 #include <errno.h>
 
 #ifdef HAVE_PTHREAD
@@ -84,10 +76,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 #include "pdumper.h"
 
-#ifdef HAVE_WINDOW_SYSTEM
-#include TERM_HEADER
-#endif /* HAVE_WINDOW_SYSTEM */
-
 #ifdef WINDOWSNT
 char const DEV_TTY[] = "CONOUT$";
 #else
@@ -110,13 +98,6 @@ static KBOARD *all_kboards;
 
 /* True in the single-kboard state, false in the any-kboard state.  */
 static bool single_kboard;
-
-#ifdef HAVE_TEXT_CONVERSION
-
-/* True if a key sequence is currently being read.  */
-bool reading_key_sequence;
-
-#endif /* HAVE_TEXT_CONVERSION */
 
 /* Minimum allowed size of the recent_keys vector.  */
 #define MIN_NUM_RECENT_KEYS (100)
@@ -718,14 +699,6 @@ recursive_edit_1 (void)
       specbind (Qprint_symbols_bare, Qnil);
     }
 
-#ifdef HAVE_WINDOW_SYSTEM
-  /* The command loop has started an hourglass timer, so we have to
-     cancel it here, otherwise it will fire because the recursive edit
-     can take some time.  Do not check for display_hourglass_p here,
-     because it could already be nil.  */
-    cancel_hourglass ();
-#endif
-
   /* This function may have been called from a debugger called from
      within redisplay, for instance by Edebugging a function called
      from fontification-functions.  We want to allow redisplay in
@@ -969,11 +942,6 @@ cmd_error (Lisp_Object data)
   char macroerror[sizeof "After..kbd macro iterations: "
 		  + INT_STRLEN_BOUND (EMACS_INT)];
 
-#ifdef HAVE_WINDOW_SYSTEM
-  if (display_hourglass_p)
-    cancel_hourglass ();
-#endif
-
   if (!NILP (executing_kbd_macro))
     {
       if (executing_kbd_macro_iterations == 1)
@@ -1202,10 +1170,6 @@ This also exits all active minibuffers.  */
        attributes: noreturn)
   (void)
 {
-#ifdef HAVE_WINDOW_SYSTEM
-  if (display_hourglass_p)
-    cancel_hourglass ();
-#endif
 
   /* Unblock input if we enter with input blocked.  This may happen if
      redisplay traps e.g. during tool-bar update with input blocked.  */
@@ -1516,17 +1480,6 @@ command_loop_1 (void)
 	{
 	  /* Here for a command that isn't executed directly.  */
 
-#ifdef HAVE_WINDOW_SYSTEM
-            specpdl_ref scount = SPECPDL_INDEX ();
-
-            if (display_hourglass_p
-                && NILP (Vexecuting_kbd_macro))
-              {
-                record_unwind_protect_void (cancel_hourglass);
-                start_hourglass ();
-              }
-#endif
-
             /* Ensure that we have added appropriate undo-boundaries as a
                result of changes from the last command. */
             call0 (Qundo_auto__add_boundary);
@@ -1545,15 +1498,6 @@ command_loop_1 (void)
             calln (Qcommand_execute, Vthis_command);
 	    display_working_on_window_p = false;
 
-#ifdef HAVE_WINDOW_SYSTEM
-	  /* Do not check display_hourglass_p here, because
-	     `command-execute' could change it, but we should cancel
-	     hourglass cursor anyway.
-	     But don't cancel the hourglass within a macro
-	     just because a command in the macro finishes.  */
-	  if (NILP (Vexecuting_kbd_macro))
-            unbind_to (scount, Qnil);
-#endif
           }
       /* Restore last PT position value, possibly clobbered by
          recursive-edit invoked by the command we just executed.  */
@@ -2015,76 +1959,12 @@ safe_run_hooks_2 (Lisp_Object hook, Lisp_Object arg1, Lisp_Object arg2)
 
 int poll_suppress_count;
 
-
-#ifdef POLL_FOR_INPUT
-
-/* Asynchronous timer for polling.  */
-
-static struct atimer *poll_timer;
-
-/* The poll period that constructed this timer.  */
-static Lisp_Object poll_timer_time;
-
-#if defined CYGWIN || defined DOS_NT
-/* Poll for input, so that we catch a C-g if it comes in.  */
-void
-poll_for_input_1 (void)
-{
-  if (! input_blocked_p ()
-      && !waiting_for_input)
-    gobble_input ();
-}
-#endif
-
-/* Timer callback function for poll_timer.  TIMER is equal to
-   poll_timer.  */
-
-static void
-poll_for_input (struct atimer *timer)
-{
-  if (poll_suppress_count == 0)
-    pending_signals = true;
-}
-
-#endif /* POLL_FOR_INPUT */
-
 /* Begin signals to poll for input, if they are appropriate.
    This function is called unconditionally from various places.  */
 
 void
 start_polling (void)
 {
-#ifdef POLL_FOR_INPUT
-  /* XXX This condition was (read_socket_hook && !interrupt_input),
-     but read_socket_hook is not global anymore.  Let's pretend that
-     it's always set.  */
-  if (!interrupt_input)
-    {
-      /* Turn alarm handling on unconditionally.  It might have
-	 been turned off in process.c.  */
-      turn_on_atimers (1);
-
-      /* If poll timer doesn't exist, or we need one with
-	 a different interval, start a new one.  */
-      if (NUMBERP (Vpolling_period)
-	  && (poll_timer == NULL
-	      || NILP (Fequal (Vpolling_period, poll_timer_time))))
-	{
-	  struct timespec interval = dtotimespec (XFLOATINT (Vpolling_period));
-
-	  if (poll_timer)
-	    cancel_atimer (poll_timer);
-
-	  poll_timer = start_atimer (ATIMER_CONTINUOUS, interval,
-				     poll_for_input, NULL);
-	  poll_timer_time = Vpolling_period;
-	}
-
-      /* Let the timer's callback function poll for input
-	 if this becomes zero.  */
-      --poll_suppress_count;
-    }
-#endif
 }
 
 #if defined CYGWIN || defined DOS_NT
@@ -2093,14 +1973,7 @@ start_polling (void)
 bool
 input_polling_used (void)
 {
-# ifdef POLL_FOR_INPUT
-  /* XXX This condition was (read_socket_hook && !interrupt_input),
-     but read_socket_hook is not global anymore.  Let's pretend that
-     it's always set.  */
-  return !interrupt_input;
-# else
   return false;
-# endif
 }
 #endif
 
@@ -2109,13 +1982,6 @@ input_polling_used (void)
 void
 stop_polling (void)
 {
-#ifdef POLL_FOR_INPUT
-  /* XXX This condition was (read_socket_hook && !interrupt_input),
-     but read_socket_hook is not global anymore.  Let's pretend that
-     it's always set.  */
-  if (!interrupt_input)
-    ++poll_suppress_count;
-#endif
 }
 
 /* Set the value of poll_suppress_count to COUNT
@@ -2124,18 +1990,6 @@ stop_polling (void)
 void
 set_poll_suppress_count (int count)
 {
-#ifdef POLL_FOR_INPUT
-  if (count == 0 && poll_suppress_count != 0)
-    {
-      poll_suppress_count = 1;
-      start_polling ();
-    }
-  else if (count != 0 && poll_suppress_count == 0)
-    {
-      stop_polling ();
-    }
-  poll_suppress_count = count;
-#endif
 }
 
 /* Bind polling_period to a value at least N.
@@ -2144,32 +1998,6 @@ set_poll_suppress_count (int count)
 void
 bind_polling_period (int n)
 {
-#ifdef POLL_FOR_INPUT
-  if (FIXNUMP (Vpolling_period))
-    {
-      intmax_t new = XFIXNUM (Vpolling_period);
-
-      if (n > new)
-	new = n;
-
-      stop_other_atimers (poll_timer);
-      stop_polling ();
-      specbind (Qpolling_period, make_int (new));
-    }
-  else if (FLOATP (Vpolling_period))
-    {
-      double new = XFLOAT_DATA (Vpolling_period);
-
-      stop_other_atimers (poll_timer);
-      stop_polling ();
-      specbind (Qpolling_period, (n > new
-				  ? make_int (n)
-				  : Vpolling_period));
-    }
-
-  /* Start a new alarm with the new period.  */
-  start_polling ();
-#endif
 }
 
 /* Apply the control modifier to CHARACTER.  */
@@ -3140,12 +2968,6 @@ read_char (int commandflag, Lisp_Object map,
 	   example banishing the mouse under mouse-avoidance-mode.  */
 	timer_resume_idle ();
 
-#ifdef HAVE_NS
-      if (CONSP (c)
-          && (EQ (XCAR (c), Qns_unput_working_text)))
-        input_was_pending = input_pending;
-#endif
-
       if (current_buffer != prev_buffer)
 	{
 	  /* The command may have changed the keymaps.  Pretend there
@@ -3670,9 +3492,6 @@ readable_events (int flags)
       /* See https://lists.gnu.org/r/emacs-devel/2005-05/msg00297.html
 	 for why we treat toolkit scroll-bar events specially here.  */
       if (flags & (READABLE_EVENTS_FILTER_EVENTS
-#ifdef USE_TOOLKIT_SCROLL_BARS
-		   | READABLE_EVENTS_IGNORE_SQUEEZABLES
-#endif
 		   ))
         {
           union buffered_input_event *event = kbd_fetch_ptr;
@@ -3680,21 +3499,11 @@ readable_events (int flags)
 	  do
 	    {
 	      if (!(
-#ifdef USE_TOOLKIT_SCROLL_BARS
-		    (flags & READABLE_EVENTS_FILTER_EVENTS) &&
-#endif
 		    ((!input_pending_p_filter_events
 		      && (event->kind == FOCUS_IN_EVENT
 			  || event->kind == FOCUS_OUT_EVENT))
 		     || (input_pending_p_filter_events
 			 && is_ignored_event (event))))
-#ifdef USE_TOOLKIT_SCROLL_BARS
-		  && !((flags & READABLE_EVENTS_IGNORE_SQUEEZABLES)
-		       && (event->kind == SCROLL_BAR_CLICK_EVENT
-			   || event->kind == HORIZONTAL_SCROLL_BAR_CLICK_EVENT)
-		       && event->ie.part == scroll_bar_handle
-		       && event->ie.modifiers == 0)
-#endif
 		 )
 		return 1;
 	      event = next_kbd_event (event);
@@ -3704,16 +3513,6 @@ readable_events (int flags)
       else
 	return 1;
     }
-
-#ifdef HAVE_X_WINDOWS
-  if (x_detect_pending_selection_requests ())
-    return 1;
-#endif
-
-#ifdef HAVE_TEXT_CONVERSION
-  if (detect_conversion_events ())
-    return 1;
-#endif
 
   if (!(flags & READABLE_EVENTS_IGNORE_SQUEEZABLES) && some_mouse_moved ())
     return 1;
@@ -4048,12 +3847,6 @@ kbd_buffer_get_event (KBOARD **kbp,
                       struct timespec *end_time)
 {
   Lisp_Object obj, str;
-#ifdef HAVE_X_WINDOWS
-  bool had_pending_selection_requests = false;
-#endif
-#ifdef HAVE_TEXT_CONVERSION
-  bool had_pending_conversion_events = false;
-#endif
 
   *event_frame = NULL;
   *event_kind = NO_EVENT;
@@ -4093,19 +3886,6 @@ kbd_buffer_get_event (KBOARD **kbp,
       if (CONSP (Vunread_command_events))
 	break;
 
-#ifdef HAVE_TEXT_CONVERSION
-      /* That text conversion events take priority over keyboard
-	 events, since input methods frequently send them immediately
-	 after edits, with the assumption that this order of events
-	 will be observed.  */
-
-      if (detect_conversion_events ())
-	{
-	  had_pending_conversion_events = true;
-	  break;
-	}
-#endif /* HAVE_TEXT_CONVERSION */
-
       if (kbd_fetch_ptr != kbd_store_ptr)
 	break;
       if (some_mouse_moved ())
@@ -4127,13 +3907,6 @@ kbd_buffer_get_event (KBOARD **kbp,
 	break;
       if (some_mouse_moved ())
 	break;
-#ifdef HAVE_X_WINDOWS
-      if (x_detect_pending_selection_requests ())
-	{
-	  had_pending_selection_requests = true;
-	  break;
-	}
-#endif
       if (end_time)
 	{
 	  struct timespec now = current_timespec ();
@@ -4179,16 +3952,6 @@ kbd_buffer_get_event (KBOARD **kbp,
 	gobble_input ();
     }
 
-#ifdef HAVE_X_WINDOWS
-  /* Handle pending selection requests.  This can happen if Emacs
-     enters a recursive edit inside a nested event loop (probably
-     because the debugger opened) or someone called
-     `read-char'.  */
-
-  if (had_pending_selection_requests)
-    x_handle_pending_selection_requests ();
-#endif
-
   if (CONSP (Vunread_command_events))
     {
       Lisp_Object first;
@@ -4198,24 +3961,6 @@ kbd_buffer_get_event (KBOARD **kbp,
       return first;
     }
 
-#ifdef HAVE_TEXT_CONVERSION
-  /* There are pending text conversion operations.  Text conversion
-     events should be generated before processing any other keyboard
-     input.  */
-  if (had_pending_conversion_events)
-    {
-      handle_pending_conversion_events ();
-      obj = Qtext_conversion;
-
-      /* See the comment in handle_pending_conversion_events_1.
-         Note that in addition, text conversion events are not
-         generated if no edits were actually made.  */
-      if (conversion_disabled_p ()
-	  || NILP (Vtext_conversion_edits))
-	obj = Qnil;
-    }
-  else
-#endif
   /* At this point, we know that there is a readable event available
      somewhere.  If the event queue is empty, then there must be a
      mouse movement enabled and available.  */
@@ -4242,44 +3987,14 @@ kbd_buffer_get_event (KBOARD **kbp,
 	 We return nil for them.  */
       switch (event->kind)
       {
-#ifndef HAVE_HAIKU
       case SELECTION_REQUEST_EVENT:
       case SELECTION_CLEAR_EVENT:
 	{
-#if defined HAVE_X11 || HAVE_PGTK
-	  /* Remove it from the buffer before processing it,
-	     since otherwise swallow_events will see it
-	     and process it again.  */
-	  struct selection_input_event copy = event->sie;
-	  kbd_fetch_ptr = next_kbd_event (event);
-	  input_pending = readable_events (0);
-
-#ifdef HAVE_X11
-	  x_handle_selection_event (&copy);
-#else
-	  pgtk_handle_selection_event (&copy);
-#endif
-#else
 	  /* We're getting selection request events, but we don't have
              a window system.  */
 	  emacs_abort ();
-#endif
 	}
         break;
-#else
-      case SELECTION_REQUEST_EVENT:
-	emacs_abort ();
-
-      case SELECTION_CLEAR_EVENT:
-	{
-	  struct input_event copy = event->ie;
-
-	  kbd_fetch_ptr = next_kbd_event (event);
-	  input_pending = readable_events (0);
-	  haiku_handle_selection_clear (&copy);
-	}
-	break;
-#endif
 
       case MONITORS_CHANGED_EVENT:
 	{
@@ -4293,16 +4008,6 @@ kbd_buffer_get_event (KBOARD **kbp,
 	  break;
 	}
 
-#ifdef HAVE_ANDROID
-      case NOTIFICATION_EVENT:
-        {
-	  kbd_fetch_ptr = next_kbd_event (event);
-	  input_pending = readable_events (0);
-	  CALLN (Fapply, XCAR (event->ie.arg), XCDR (event->ie.arg));
-	  break;
-	}
-#endif /* HAVE_ANDROID */
-
       case TOOLKIT_THEME_CHANGED_EVENT:
 	kbd_fetch_ptr = next_kbd_event (event);
 	input_pending = readable_events (0);
@@ -4312,35 +4017,7 @@ kbd_buffer_get_event (KBOARD **kbp,
 	       event->ie.arg);
 	break;
 
-#ifdef HAVE_EXT_MENU_BAR
-      case MENU_BAR_ACTIVATE_EVENT:
-	{
-          struct frame *f;
-	  kbd_fetch_ptr = next_kbd_event (event);
-	  input_pending = readable_events (0);
-          f = (XFRAME (event->ie.frame_or_window));
-	  if (FRAME_LIVE_P (f) && FRAME_TERMINAL (f)->activate_menubar_hook)
-	    FRAME_TERMINAL (f)->activate_menubar_hook (f);
-	}
-        break;
-#endif
-#if defined (HAVE_NS)
-      case NS_TEXT_EVENT:
-	if (used_mouse_menu)
-	  *used_mouse_menu = true;
-	FALLTHROUGH;
-#endif
       case PREEDIT_TEXT_EVENT:
-#ifdef HAVE_NTGUI
-      case END_SESSION_EVENT:
-      case LANGUAGE_CHANGE_EVENT:
-#endif
-#ifdef HAVE_WINDOW_SYSTEM
-      case DELETE_WINDOW_EVENT:
-      case ICONIFY_EVENT:
-      case DEICONIFY_EVENT:
-      case MOVE_FRAME_EVENT:
-#endif
 #ifdef USE_FILE_NOTIFY
       case FILE_NOTIFY_EVENT:
 #endif
@@ -4349,10 +4026,6 @@ kbd_buffer_get_event (KBOARD **kbp,
 #endif
 #ifdef THREADS_ENABLED
       case THREAD_EVENT:
-#endif
-#ifdef HAVE_XWIDGETS
-      case XWIDGET_EVENT:
-      case XWIDGET_DISPLAY_EVENT:
 #endif
       case SAVE_SESSION_EVENT:
       case NO_EVENT:
@@ -4512,26 +4185,6 @@ kbd_buffer_get_event (KBOARD **kbp,
 
 	      obj = make_lispy_event (&event->ie);
 
-#ifdef HAVE_EXT_MENU_BAR
-	      /* If this was a menu selection, then set the flag to inhibit
-		 writing to last_nonmenu_event.  Don't do this if the event
-		 we're returning is (menu-bar), though; that indicates the
-		 beginning of the menu sequence, and we might as well leave
-		 that as the `event with parameters' for this selection.  */
-	      if (used_mouse_menu
-		  && !EQ (event->ie.frame_or_window, event->ie.arg)
-		  && (event->kind == MENU_BAR_EVENT
-		      || event->kind == TAB_BAR_EVENT
-		      || event->kind == TOOL_BAR_EVENT))
-		*used_mouse_menu = true;
-#endif
-#ifdef HAVE_NS
-	      /* Certain system events are non-key events.  */
-	      if (used_mouse_menu
-                  && event->kind == NS_NONKEY_EVENT)
-		*used_mouse_menu = true;
-#endif
-
 	      if (event->kind != MULTIBYTE_CHAR_KEYSTROKE_EVENT
 		  || !CONSP (event->ie.arg)
 		  || (XFIXNUM (XCAR (event->ie.arg))
@@ -4596,10 +4249,6 @@ kbd_buffer_get_event (KBOARD **kbp,
 			      ? (*event_frame)->last_mouse_device
 			      : virtual_core_pointer_name);
     }
-#ifdef HAVE_X_WINDOWS
-  else if (had_pending_selection_requests)
-    obj = Qnil;
-#endif
   else
     /* We were promised by the above while loop that there was
        something for us to read!  */
@@ -4619,14 +4268,6 @@ static void
 process_special_events (void)
 {
   union buffered_input_event *event;
-#if defined HAVE_X11 || defined HAVE_PGTK || defined HAVE_HAIKU
-#ifndef HAVE_HAIKU
-  struct selection_input_event copy;
-#else
-  struct input_event copy;
-#endif
-  int moved_events;
-#endif
 
   for (event = kbd_fetch_ptr;  event != kbd_store_ptr;
        event = next_kbd_event (event))
@@ -4635,62 +4276,9 @@ process_special_events (void)
       if (event->kind == SELECTION_REQUEST_EVENT
 	  || event->kind == SELECTION_CLEAR_EVENT)
 	{
-#if defined HAVE_X11 || defined HAVE_PGTK
-
-	  /* Remove the event from the fifo buffer before processing;
-	     otherwise swallow_events called recursively could see it
-	     and process it again.  To do this, we move the events
-	     between kbd_fetch_ptr and EVENT one slot to the right,
-	     cyclically.  */
-
-	  copy = event->sie;
-
-	  if (event < kbd_fetch_ptr)
-	    {
-	      memmove (kbd_buffer + 1, kbd_buffer,
-		       (event - kbd_buffer) * sizeof *kbd_buffer);
-	      kbd_buffer[0] = kbd_buffer[KBD_BUFFER_SIZE - 1];
-	      moved_events = kbd_buffer + KBD_BUFFER_SIZE - 1 - kbd_fetch_ptr;
-	    }
-	  else
-	    moved_events = event - kbd_fetch_ptr;
-
-	  memmove (kbd_fetch_ptr + 1, kbd_fetch_ptr,
-		   moved_events * sizeof *kbd_fetch_ptr);
-	  kbd_fetch_ptr = next_kbd_event (kbd_fetch_ptr);
-	  input_pending = readable_events (0);
-
-#ifdef HAVE_X11
-	  x_handle_selection_event (&copy);
-#else
-	  pgtk_handle_selection_event (&copy);
-#endif
-#elif defined HAVE_HAIKU
-	  if (event->ie.kind != SELECTION_CLEAR_EVENT)
-	    emacs_abort ();
-
-	  copy = event->ie;
-
-	  if (event < kbd_fetch_ptr)
-	    {
-	      memmove (kbd_buffer + 1, kbd_buffer,
-		       (event - kbd_buffer) * sizeof *kbd_buffer);
-	      kbd_buffer[0] = kbd_buffer[KBD_BUFFER_SIZE - 1];
-	      moved_events = kbd_buffer + KBD_BUFFER_SIZE - 1 - kbd_fetch_ptr;
-	    }
-	  else
-	    moved_events = event - kbd_fetch_ptr;
-
-	  memmove (kbd_fetch_ptr + 1, kbd_fetch_ptr,
-		   moved_events * sizeof *kbd_fetch_ptr);
-	  kbd_fetch_ptr = next_kbd_event (kbd_fetch_ptr);
-	  input_pending = readable_events (0);
-	  haiku_handle_selection_clear (&copy);
-#else
 	  /* We're getting selection request events, but we don't have
              a window system.  */
 	  emacs_abort ();
-#endif
 	}
     }
 }
@@ -5130,362 +4718,6 @@ static const char *const lispy_accent_keys[] =
   "dead-horn",
 };
 
-#ifdef HAVE_ANDROID
-#define FUNCTION_KEY_OFFSET 0
-
-/* Mind that Android designates 23 KEYCODE_DPAD_CENTER, but it is
-   merely abstruse terminology for the ``select'' key frequently
-   located in certain physical keyboards.  */
-
-static const char *const lispy_function_keys[] =
-  {
-    /* All elements in this array default to 0, except for the few
-       function keys that Emacs recognizes.  */
-    [111] = "escape",
-    [112] = "delete",
-    [116] = "scroll",
-    [120] = "sysrq",
-    [121] = "break",
-    [122] = "home",
-    [123] = "end",
-    [124] = "insert",
-    [126] = "media-play",
-    [127] = "media-pause",
-    [130] = "media-record",
-    [131] = "f1",
-    [132] = "f2",
-    [133] = "f3",
-    [134] = "f4",
-    [135] = "f5",
-    [136] = "f6",
-    [137] = "f7",
-    [138] = "f8",
-    [139] = "f9",
-    [140] = "f10",
-    [141] = "f11",
-    [142] = "f12",
-    [143] = "kp-numlock",
-    [160] = "kp-ret",
-    [164] = "volume-mute",
-    [165] = "info",
-    [19]  = "up",
-    [20]  = "down",
-    [211] = "zenkaku-hankaku",
-    [213] = "muhenkan",
-    [214] = "henkan",
-    [215] = "hiragana-katakana",
-    [218] = "kana",
-    [21]  = "left",
-    [223] = "sleep",
-    [22]  = "right",
-    [23]  = "select",
-    [24]  = "volume-up",
-    [259] = "help",
-    [25]  = "volume-down",
-    [268] = "kp-up-left",
-    [269] = "kp-down-left",
-    [26]  = "power",
-    [270] = "kp-up-right",
-    [271] = "kp-down-right",
-    [272] = "media-skip-forward",
-    [273] = "media-skip-backward",
-    [277] = "cut",
-    [278] = "copy",
-    [279] = "paste",
-    [285] = "browser-refresh",
-    [28]  = "clear",
-    [300] = "XF86Forward",
-    [319] = "dictate",
-    [320] = "new",
-    [321] = "close",
-    [322] = "do-not-disturb",
-    [323] = "print",
-    [324] = "lock",
-    [325] = "fullscreen",
-    [326] = "f13",
-    [327] = "f14",
-    [328] = "f15",
-    [329] = "f16",
-    [330] = "f17",
-    [331] = "f18",
-    [332] = "f19",
-    [333] = "f20",
-    [334] = "f21",
-    [335] = "f22",
-    [336] = "f23",
-    [337] = "f24",
-    [4]	  = "XF86Back",
-    [61]  = "tab",
-    [66]  = "return",
-    [67]  = "backspace",
-    [82]  = "menu",
-    [84]  = "find",
-    [85]  = "media-play-pause",
-    [86]  = "media-stop",
-    [87]  = "media-next",
-    [88]  = "media-previous",
-    [89]  = "media-rewind",
-    [92]  = "prior",
-    [93]  = "next",
-    [95]  = "mode-change",
-  };
-
-#elif defined HAVE_NTGUI
-#define FUNCTION_KEY_OFFSET 0x0
-
-const char *const lispy_function_keys[] =
-  {
-    0,                /* 0                      */
-
-    0,                /* VK_LBUTTON        0x01 */
-    0,                /* VK_RBUTTON        0x02 */
-    "cancel",         /* VK_CANCEL         0x03 */
-    0,                /* VK_MBUTTON        0x04 */
-
-    0, 0, 0,          /*    0x05 .. 0x07        */
-
-    "backspace",      /* VK_BACK           0x08 */
-    "tab",            /* VK_TAB            0x09 */
-
-    0, 0,             /*    0x0A .. 0x0B        */
-
-    "clear",          /* VK_CLEAR          0x0C */
-    "return",         /* VK_RETURN         0x0D */
-
-    0, 0,             /*    0x0E .. 0x0F        */
-
-    0,                /* VK_SHIFT          0x10 */
-    0,                /* VK_CONTROL        0x11 */
-    0,                /* VK_MENU           0x12 */
-    "pause",          /* VK_PAUSE          0x13 */
-    "capslock",       /* VK_CAPITAL        0x14 */
-    "kana",           /* VK_KANA/VK_HANGUL 0x15 */
-    0,                /*    0x16                */
-    "junja",          /* VK_JUNJA          0x17 */
-    "final",          /* VK_FINAL          0x18 */
-    "kanji",          /* VK_KANJI/VK_HANJA 0x19 */
-    0,                /*    0x1A                */
-    "escape",         /* VK_ESCAPE         0x1B */
-    "convert",        /* VK_CONVERT        0x1C */
-    "non-convert",    /* VK_NONCONVERT     0x1D */
-    "accept",         /* VK_ACCEPT         0x1E */
-    "mode-change",    /* VK_MODECHANGE     0x1F */
-    0,                /* VK_SPACE          0x20 */
-    "prior",          /* VK_PRIOR          0x21 */
-    "next",           /* VK_NEXT           0x22 */
-    "end",            /* VK_END            0x23 */
-    "home",           /* VK_HOME           0x24 */
-    "left",           /* VK_LEFT           0x25 */
-    "up",             /* VK_UP             0x26 */
-    "right",          /* VK_RIGHT          0x27 */
-    "down",           /* VK_DOWN           0x28 */
-    "select",         /* VK_SELECT         0x29 */
-    "print",          /* VK_PRINT          0x2A */
-    "execute",        /* VK_EXECUTE        0x2B */
-    "snapshot",       /* VK_SNAPSHOT       0x2C */
-    "insert",         /* VK_INSERT         0x2D */
-    "delete",         /* VK_DELETE         0x2E */
-    "help",           /* VK_HELP           0x2F */
-
-    /* VK_0 thru VK_9 are the same as ASCII '0' thru '9' (0x30 - 0x39) */
-
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-
-    0, 0, 0, 0, 0, 0, 0, /* 0x3A .. 0x40       */
-
-    /* VK_A thru VK_Z are the same as ASCII 'A' thru 'Z' (0x41 - 0x5A) */
-
-    0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0,
-
-    "lwindow",       /* VK_LWIN           0x5B */
-    "rwindow",       /* VK_RWIN           0x5C */
-    "apps",          /* VK_APPS           0x5D */
-    0,               /*    0x5E                */
-    "sleep",
-    "kp-0",          /* VK_NUMPAD0        0x60 */
-    "kp-1",          /* VK_NUMPAD1        0x61 */
-    "kp-2",          /* VK_NUMPAD2        0x62 */
-    "kp-3",          /* VK_NUMPAD3        0x63 */
-    "kp-4",          /* VK_NUMPAD4        0x64 */
-    "kp-5",          /* VK_NUMPAD5        0x65 */
-    "kp-6",          /* VK_NUMPAD6        0x66 */
-    "kp-7",          /* VK_NUMPAD7        0x67 */
-    "kp-8",          /* VK_NUMPAD8        0x68 */
-    "kp-9",          /* VK_NUMPAD9        0x69 */
-    "kp-multiply",   /* VK_MULTIPLY       0x6A */
-    "kp-add",        /* VK_ADD            0x6B */
-    "kp-separator",  /* VK_SEPARATOR      0x6C */
-    "kp-subtract",   /* VK_SUBTRACT       0x6D */
-    "kp-decimal",    /* VK_DECIMAL        0x6E */
-    "kp-divide",     /* VK_DIVIDE         0x6F */
-    "f1",            /* VK_F1             0x70 */
-    "f2",            /* VK_F2             0x71 */
-    "f3",            /* VK_F3             0x72 */
-    "f4",            /* VK_F4             0x73 */
-    "f5",            /* VK_F5             0x74 */
-    "f6",            /* VK_F6             0x75 */
-    "f7",            /* VK_F7             0x76 */
-    "f8",            /* VK_F8             0x77 */
-    "f9",            /* VK_F9             0x78 */
-    "f10",           /* VK_F10            0x79 */
-    "f11",           /* VK_F11            0x7A */
-    "f12",           /* VK_F12            0x7B */
-    "f13",           /* VK_F13            0x7C */
-    "f14",           /* VK_F14            0x7D */
-    "f15",           /* VK_F15            0x7E */
-    "f16",           /* VK_F16            0x7F */
-    "f17",           /* VK_F17            0x80 */
-    "f18",           /* VK_F18            0x81 */
-    "f19",           /* VK_F19            0x82 */
-    "f20",           /* VK_F20            0x83 */
-    "f21",           /* VK_F21            0x84 */
-    "f22",           /* VK_F22            0x85 */
-    "f23",           /* VK_F23            0x86 */
-    "f24",           /* VK_F24            0x87 */
-
-    0, 0, 0, 0,      /*    0x88 .. 0x8B        */
-    0, 0, 0, 0,      /*    0x8C .. 0x8F        */
-
-    "kp-numlock",    /* VK_NUMLOCK        0x90 */
-    "scroll",        /* VK_SCROLL         0x91 */
-    /* Not sure where the following block comes from.
-       Windows headers have NEC and Fujitsu specific keys in
-       this block, but nothing generic.  */
-    "kp-space",	     /* VK_NUMPAD_CLEAR   0x92 */
-    "kp-enter",	     /* VK_NUMPAD_ENTER   0x93 */
-    "kp-prior",	     /* VK_NUMPAD_PRIOR   0x94 */
-    "kp-next",	     /* VK_NUMPAD_NEXT    0x95 */
-    "kp-end",	     /* VK_NUMPAD_END     0x96 */
-    "kp-home",	     /* VK_NUMPAD_HOME    0x97 */
-    "kp-left",	     /* VK_NUMPAD_LEFT    0x98 */
-    "kp-up",	     /* VK_NUMPAD_UP      0x99 */
-    "kp-right",	     /* VK_NUMPAD_RIGHT   0x9A */
-    "kp-down",	     /* VK_NUMPAD_DOWN    0x9B */
-    "kp-insert",     /* VK_NUMPAD_INSERT  0x9C */
-    "kp-delete",     /* VK_NUMPAD_DELETE  0x9D */
-
-    0, 0,	     /*    0x9E .. 0x9F        */
-
-    /*
-     * VK_L* & VK_R* - left and right Alt, Ctrl and Shift virtual keys.
-     * Used only as parameters to GetAsyncKeyState and GetKeyState.
-     * No other API or message will distinguish left and right keys this way.
-     * 0xA0 .. 0xA5
-     */
-    0, 0, 0, 0, 0, 0,
-
-    /* Multimedia keys. These are handled as WM_APPCOMMAND, which allows us
-       to enable them selectively, and gives access to a few more functions.
-       See lispy_multimedia_keys below.  */
-    0, 0, 0, 0, 0, 0, 0, /* 0xA6 .. 0xAC        Browser */
-    0, 0, 0,             /* 0xAD .. 0xAF         Volume */
-    0, 0, 0, 0,          /* 0xB0 .. 0xB3          Media */
-    0, 0, 0, 0,          /* 0xB4 .. 0xB7           Apps */
-
-    /* 0xB8 .. 0xC0 "OEM" keys - all seem to be punctuation.  */
-    0, 0, 0, 0, 0, 0, 0, 0, 0,
-
-    /* 0xC1 - 0xDA unallocated, 0xDB-0xDF more OEM keys */
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-
-    0,               /* 0xE0                   */
-    "ax",            /* VK_OEM_AX         0xE1 */
-    0,               /* VK_OEM_102        0xE2 */
-    "ico-help",      /* VK_ICO_HELP       0xE3 */
-    "ico-00",        /* VK_ICO_00         0xE4 */
-    0,               /* VK_PROCESSKEY     0xE5 - used by IME */
-    "ico-clear",     /* VK_ICO_CLEAR      0xE6 */
-    0,               /* VK_PACKET         0xE7  - used to pass Unicode chars */
-    0,               /*                   0xE8 */
-    "reset",         /* VK_OEM_RESET      0xE9 */
-    "jump",          /* VK_OEM_JUMP       0xEA */
-    "oem-pa1",       /* VK_OEM_PA1        0xEB */
-    "oem-pa2",       /* VK_OEM_PA2        0xEC */
-    "oem-pa3",       /* VK_OEM_PA3        0xED */
-    "wsctrl",        /* VK_OEM_WSCTRL     0xEE */
-    "cusel",         /* VK_OEM_CUSEL      0xEF */
-    "oem-attn",      /* VK_OEM_ATTN       0xF0 */
-    "finish",        /* VK_OEM_FINISH     0xF1 */
-    "copy",          /* VK_OEM_COPY       0xF2 */
-    "auto",          /* VK_OEM_AUTO       0xF3 */
-    "enlw",          /* VK_OEM_ENLW       0xF4 */
-    "backtab",       /* VK_OEM_BACKTAB    0xF5 */
-    "attn",          /* VK_ATTN           0xF6 */
-    "crsel",         /* VK_CRSEL          0xF7 */
-    "exsel",         /* VK_EXSEL          0xF8 */
-    "ereof",         /* VK_EREOF          0xF9 */
-    "play",          /* VK_PLAY           0xFA */
-    "zoom",          /* VK_ZOOM           0xFB */
-    "noname",        /* VK_NONAME         0xFC */
-    "pa1",           /* VK_PA1            0xFD */
-    "oem_clear",     /* VK_OEM_CLEAR      0xFE */
-    0 /* 0xFF */
-  };
-
-/* Some of these duplicate the "Media keys" on newer keyboards,
-   but they are delivered to the application in a different way.  */
-static const char *const lispy_multimedia_keys[] =
-  {
-    0,
-    "browser-back",
-    "browser-forward",
-    "browser-refresh",
-    "browser-stop",
-    "browser-search",
-    "browser-favorites",
-    "browser-home",
-    "volume-mute",
-    "volume-down",
-    "volume-up",
-    "media-next",
-    "media-previous",
-    "media-stop",
-    "media-play-pause",
-    "mail",
-    "media-select",
-    "app-1",
-    "app-2",
-    "bass-down",
-    "bass-boost",
-    "bass-up",
-    "treble-down",
-    "treble-up",
-    "mic-volume-mute",
-    "mic-volume-down",
-    "mic-volume-up",
-    "help",
-    "find",
-    "new",
-    "open",
-    "close",
-    "save",
-    "print",
-    "undo",
-    "redo",
-    "copy",
-    "cut",
-    "paste",
-    "mail-reply",
-    "mail-forward",
-    "mail-send",
-    "spell-check",
-    "toggle-dictate-command",
-    "mic-toggle",
-    "correction-list",
-    "media-play",
-    "media-pause",
-    "media-record",
-    "media-fast-forward",
-    "media-rewind",
-    "media-channel-up",
-    "media-channel-down"
-  };
-
-#else /* not HAVE_NTGUI */
-
 /* This should be dealt with in XTread_socket now, and that doesn't
    depend on the client system having the Kana syms defined.  See also
    the XK_kana_A case below.  */
@@ -5530,10 +4762,8 @@ static const char *const lispy_kana_keys[] =
 
 /* You'll notice that this table is arranged to be conveniently
    indexed by X Windows keysym values.  */
-#if defined HAVE_NS || !defined HAVE_WINDOW_SYSTEM
 /* FIXME: Why are we using X11 keysym values for NS?  */
 static
-#endif
 const char *const lispy_function_keys[] =
   {
     /* X Keysym value */
@@ -5638,8 +4868,6 @@ static const char *const iso_lispy_function_keys[] =
     "iso-continuous-underline", "iso-discontinuous-underline", /* 0xfe30, 31 */
     "iso-emphasize", "iso-center-object", "iso-enter", /* ... 0xfe34 */
   };
-
-#endif /* not HAVE_NTGUI */
 
 static Lisp_Object Vlispy_mouse_stem;
 
@@ -5820,56 +5048,6 @@ make_lispy_position (struct frame *f, Lisp_Object x, Lisp_Object y,
 				 ? window_from_coordinates (f, mx, my, &part,
 							    false, true, true)
 				 : Qnil);
-#ifdef HAVE_WINDOW_SYSTEM
-  bool tool_bar_p = false;
-  bool menu_bar_p = false;
-
-  /* Report mouse events on the tab bar and (on GUI frames) on the
-     tool bar.  */
-  if (f && ((WINDOWP (f->tab_bar_window)
-	     && EQ (window_or_frame, f->tab_bar_window))
-#ifndef HAVE_EXT_TOOL_BAR
-	    || (WINDOWP (f->tool_bar_window)
-		&& EQ (window_or_frame, f->tool_bar_window))
-#endif
-	    ))
-    {
-      /* While 'track-mouse' is neither nil nor t, do not report this
-	 event as something that happened on the tool or tab bar since
-	 that would break mouse drag operations that originate from an
-	 ordinary window beneath that bar and expect the window to
-	 auto-scroll as soon as the mouse cursor appears above or
-	 beneath it (Bug#50993).  We do allow reports for t, because
-	 applications may have set 'track-mouse' to t and still expect a
-	 click on the tool or tab bar to get through (Bug#51794).
-
-	 FIXME: This is a preliminary fix for the bugs cited above and
-	 awaits a solution that includes a convention for all special
-	 values of 'track-mouse' and their documentation in the Elisp
-	 manual.  */
-      if (NILP (track_mouse) || EQ (track_mouse, Qt))
-	posn = EQ (window_or_frame, f->tab_bar_window) ? Qtab_bar : Qtool_bar;
-      /* Kludge alert: for mouse events on the tab bar and tool bar,
-	 keyboard.c wants the frame, not the special-purpose window
-	 we use to display those, and it wants frame-relative
-	 coordinates.  FIXME!  */
-      window_or_frame = Qnil;
-    }
-
-  if (f && FRAME_TERMINAL (f)->toolkit_position_hook)
-    {
-      FRAME_TERMINAL (f)->toolkit_position_hook (f, mx, my, &menu_bar_p,
-						 &tool_bar_p);
-
-      if (NILP (track_mouse) || EQ (track_mouse, Qt))
-	{
-	  if (menu_bar_p)
-	    posn = Qmenu_bar;
-	  else if (tool_bar_p)
-	    posn = Qtool_bar;
-	}
-    }
-#endif
   if (f
       && !FRAME_WINDOW_P (f)
       && FRAME_TAB_BAR_LINES (f) > 0
@@ -6057,19 +5235,6 @@ make_lispy_position (struct frame *f, Lisp_Object x, Lisp_Object y,
 	    object = object2;
 	}
 
-#ifdef HAVE_WINDOW_SYSTEM
-      if (IMAGEP (object))
-	{
-	  Lisp_Object image_map, hotspot;
-	  if ((image_map = plist_get (XCDR (object), QCmap),
-	       !NILP (image_map))
-	      && (hotspot = find_hot_spot (image_map, dx, dy),
-		  CONSP (hotspot))
-	      && (hotspot = XCDR (hotspot), CONSP (hotspot)))
-	    posn = XCAR (hotspot);
-	}
-#endif
-
       /* Object info.  */
       extra_info
 	= list3 (object,
@@ -6127,11 +5292,7 @@ make_lispy_position (struct frame *f, Lisp_Object x, Lisp_Object y,
 static bool
 toolkit_menubar_in_use (struct frame *f)
 {
-#ifdef HAVE_EXT_MENU_BAR
-  return !(!FRAME_WINDOW_P (f));
-#else
   return false;
-#endif
 }
 
 /* Build the part of Lisp event which represents scroll bar state from
@@ -6144,52 +5305,6 @@ make_scroll_bar_position (struct input_event *ev, Lisp_Object type)
 		INT_TO_INTEGER (ev->timestamp),
 		builtin_lisp_symbol (scroll_bar_parts[ev->part]));
 }
-
-#if defined HAVE_WINDOW_SYSTEM && !defined HAVE_EXT_MENU_BAR
-
-/* Return whether or not the coordinates X and Y are inside the
-   box of the menu-bar window of frame F.  */
-
-static bool
-coords_in_menu_bar_window (struct frame *f, int x, int y)
-{
-  struct window *window;
-
-  if (!WINDOWP (f->menu_bar_window))
-    return false;
-
-  window = XWINDOW (f->menu_bar_window);
-
-  return (y >= WINDOW_TOP_EDGE_Y (window)
-	  && x >= WINDOW_LEFT_EDGE_X (window)
-	  && y <= WINDOW_BOTTOM_EDGE_Y (window)
-	  && x <= WINDOW_RIGHT_EDGE_X (window));
-}
-
-#endif
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* Return whether or not the coordinates X and Y are inside the
-   tab-bar window of the given frame F.  */
-
-static bool
-coords_in_tab_bar_window (struct frame *f, int x, int y)
-{
-  struct window *window;
-
-  if (!WINDOWP (f->tab_bar_window))
-    return false;
-
-  window = XWINDOW (f->tab_bar_window);
-
-  return (y >= WINDOW_TOP_EDGE_Y (window)
-	  && x >= WINDOW_LEFT_EDGE_X (window)
-	  && y <= WINDOW_BOTTOM_EDGE_Y (window)
-	  && x <= WINDOW_RIGHT_EDGE_X (window));
-}
-
-#endif /* HAVE_WINDOW_SYSTEM */
 
 static void
 save_line_number_display_width (struct input_event *event)
@@ -6257,23 +5372,6 @@ make_lispy_event (struct input_event *event)
 
   switch (event->kind)
     {
-#ifdef HAVE_WINDOW_SYSTEM
-    case DELETE_WINDOW_EVENT:
-      /* Make an event (delete-frame (FRAME)).  */
-      return list2 (Qdelete_frame, list1 (event->frame_or_window));
-
-    case ICONIFY_EVENT:
-      /* Make an event (iconify-frame (FRAME)).  */
-      return list2 (Qiconify_frame, list1 (event->frame_or_window));
-
-    case DEICONIFY_EVENT:
-      /* Make an event (make-frame-visible (FRAME)).  */
-      return list2 (Qmake_frame_visible, list1 (event->frame_or_window));
-
-    case MOVE_FRAME_EVENT:
-      /* Make an event (move-frame (FRAME)).  */
-      return list2 (Qmove_frame, list1 (event->frame_or_window));
-#endif
 
     /* Just discard these, by returning nil.
        With MULTI_KBOARD, these events are used as placeholders
@@ -6371,17 +5469,6 @@ make_lispy_event (struct input_event *event)
 	return lispy_c;
       }
 
-#ifdef HAVE_NS
-    case NS_TEXT_EVENT:
-      return list1 (intern (event->code == KEY_NS_PUT_WORKING_TEXT
-                            ? "ns-put-working-text"
-                            : "ns-unput-working-text"));
-
-      /* NS_NONKEY_EVENTs are just like NON_ASCII_KEYSTROKE_EVENTs,
-	 except that they are non-key events (last-nonmenu-event is nil).  */
-    case NS_NONKEY_EVENT:
-#endif
-
       /* A function key.  The symbol may need to have modifier prefixes
 	 tacked onto it.  */
     case NON_ASCII_KEYSTROKE_EVENT:
@@ -6438,37 +5525,11 @@ make_lispy_event (struct input_event *event)
 				  0, &KVAR (current_kboard, system_key_syms),
 				  PTRDIFF_MAX);
 
-#ifdef HAVE_NTGUI
-    case END_SESSION_EVENT:
-      /* Make an event (end-session).  */
-      return list1 (Qend_session);
-
-    case LANGUAGE_CHANGE_EVENT:
-      /* Make an event (language-change FRAME CODEPAGE LANGUAGE-ID).  */
-      return list4 (Qlanguage_change,
-		    event->frame_or_window,
-		    make_fixnum (event->code),
-		    make_fixnum (event->modifiers));
-
-    case MULTIMEDIA_KEY_EVENT:
-      if (event->code < countof (lispy_multimedia_keys)
-          && event->code > 0 && lispy_multimedia_keys[event->code])
-        {
-          return modify_event_symbol (event->code, event->modifiers,
-                                      Qfunction_key, Qnil,
-                                      lispy_multimedia_keys, &func_key_syms,
-				      countof (lispy_multimedia_keys));
-        }
-      return Qnil;
-#endif
-
       /* A mouse click.  Figure out where it is, decide whether it's
          a press, click or drag, and build the appropriate structure.  */
     case MOUSE_CLICK_EVENT:
-#ifndef USE_TOOLKIT_SCROLL_BARS
     case SCROLL_BAR_CLICK_EVENT:
     case HORIZONTAL_SCROLL_BAR_CLICK_EVENT:
-#endif
       {
 	int button = event->code;
 	bool is_double;
@@ -6495,27 +5556,8 @@ make_lispy_event (struct input_event *event)
 	       which are then used to determine whether this click is
 	       in a menu (non-toolkit version).  */
 	    if (!toolkit_menubar_in_use (f)
-#if defined HAVE_WINDOW_SYSTEM && !defined HAVE_EXT_MENU_BAR
-		/* Don't process events for menu bars if they are not
-		   in the menu bar window.  */
-		&& (!FRAME_WINDOW_P (f)
-		    || coords_in_menu_bar_window (f, XFIXNUM (event->x),
-						  XFIXNUM (event->y)))
-#endif
 		)
 	      {
-#if defined HAVE_WINDOW_SYSTEM && !defined HAVE_EXT_MENU_BAR
-		if (FRAME_WINDOW_P (f))
-		  {
-		    struct window *menu_w = XWINDOW (f->menu_bar_window);
-		    x_y_to_column_row
-		      (XWINDOW (f->menu_bar_window),
-		       FRAME_TO_WINDOW_PIXEL_X (menu_w, XFIXNUM (event->x)),
-		       FRAME_TO_WINDOW_PIXEL_Y (menu_w, XFIXNUM (event->y)),
-		       &column, &row);
-		  }
-		else
-#endif
 		  pixel_to_glyph_coords (f, XFIXNUM (event->x), XFIXNUM (event->y),
 					 &column, &row, NULL, 1);
 
@@ -6574,11 +5616,9 @@ make_lispy_event (struct input_event *event)
 	    if (CONSP (event->arg) && EQ (XCAR (event->arg), Qtab_bar))
 	      position = nconc2 (position, Fcons (XCDR (event->arg), Qnil));
 	  }
-#ifndef USE_TOOLKIT_SCROLL_BARS
 	else
 	  /* It's a scrollbar click.  */
 	  position = make_scroll_bar_position (event, Qvertical_scroll_bar);
-#endif /* not USE_TOOLKIT_SCROLL_BARS */
 
 	if (button >= ASIZE (button_down_location))
 	  {
@@ -6909,10 +5949,6 @@ make_lispy_event (struct input_event *event)
       {
 	Lisp_Object x, y, id, position;
 	struct frame *f;
-#ifdef HAVE_WINDOW_SYSTEM
-	int tab_bar_item;
-	bool close;
-#endif /* HAVE_WINDOW_SYSTEM */
 
 	f = XFRAME (event->frame_or_window);
 
@@ -6923,60 +5959,7 @@ make_lispy_event (struct input_event *event)
 	x = event->x;
 	y = event->y;
 
-#if defined HAVE_WINDOW_SYSTEM && !defined HAVE_EXT_MENU_BAR
-	if (coords_in_menu_bar_window (f, XFIXNUM (x), XFIXNUM (y)))
-	  {
-	    /* If the tap began in the menu bar window, then save the
-	       id.  */
-	    menu_bar_touch_id = id;
-	    return Qnil;
-	  }
-#endif /* defined HAVE_WINDOW_SYSTEM && !defined HAVE_EXT_MENU_BAR */
-
 	position = make_lispy_position (f, x, y, event->timestamp);
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-	/* Now check if POSITION lies on the tab bar.  If so, look up
-	   the corresponding tab bar item's propertized string as the
-	   OBJECT.  */
-
-	if (coords_in_tab_bar_window (f, XFIXNUM (event->x),
-				      XFIXNUM (event->y))
-	    /* `get_tab_bar_item_kbd' returns 0 if the item was
-	       previously highlighted, 1 otherwise, and -1 if there is
-	       no tab bar item.  */
-	    && get_tab_bar_item_kbd (f, XFIXNUM (event->x),
-				     XFIXNUM (event->y), &tab_bar_item,
-				     &close) >= 0)
-	  {
-	    /* First, obtain the propertized string.  */
-	    x = Fcopy_sequence (AREF (f->tab_bar_items,
-				      (tab_bar_item
-				       + TAB_BAR_ITEM_CAPTION)));
-
-	    /* Next, add the key binding.  */
-	    AUTO_LIST2 (y, Qmenu_item, list3 (AREF (f->tab_bar_items,
-						    (tab_bar_item
-						     + TAB_BAR_ITEM_KEY)),
-					      AREF (f->tab_bar_items,
-						    (tab_bar_item
-						     + TAB_BAR_ITEM_BINDING)),
-					      close ? Qt : Qnil));
-
-	    /* And add the new properties to the propertized string.  */
-	    Fadd_text_properties (make_fixnum (0),
-				  make_fixnum (SCHARS (x)),
-				  y, x);
-
-	    /* Set the position to 0.  */
-	    x = Fcons (x, make_fixnum (0));
-
-	    /* Finally, add the OBJECT.  */
-	    position = nconc2 (position, Fcons (x, Qnil));
-	  }
-
-#endif /* HAVE_WINDOW_SYSTEM */
 
 	return list2 (Qtouchscreen_begin,
 		      Fcons (id, position));
@@ -6986,13 +5969,6 @@ make_lispy_event (struct input_event *event)
       {
 	Lisp_Object x, y, id, position;
 	struct frame *f = XFRAME (event->frame_or_window);
-#if defined HAVE_WINDOW_SYSTEM && !defined HAVE_EXT_MENU_BAR
-	int column, row;
-#endif /* defined HAVE_WINDOW_SYSTEM && !defined HAVE_EXT_MENU_BAR */
-#ifdef HAVE_WINDOW_SYSTEM
-	int tab_bar_item;
-	bool close;
-#endif /* HAVE_WINDOW_SYSTEM */
 
 	if (!FRAME_LIVE_P (f))
 	  return Qnil;
@@ -7001,105 +5977,7 @@ make_lispy_event (struct input_event *event)
 	x = event->x;
 	y = event->y;
 
-#if defined HAVE_WINDOW_SYSTEM && !defined HAVE_EXT_MENU_BAR
-	if (EQ (menu_bar_touch_id, id))
-	  {
-	    /* This touch should activate the menu bar.  Generate the
-	       menu bar event.  */
-	    menu_bar_touch_id = Qnil;
-
-	    if (!NILP (f->menu_bar_window))
-	      {
-		x_y_to_column_row (XWINDOW (f->menu_bar_window), XFIXNUM (x),
-				  XFIXNUM (y), &column, &row);
-
-		if (row >= 0 && row < FRAME_MENU_BAR_LINES (f))
-		  {
-		    Lisp_Object items, item;
-
-		    /* Find the menu bar item under `column'.  */
-		    item = Qnil;
-		    items = FRAME_MENU_BAR_ITEMS (f);
-		    for (i = 0; i < ASIZE (items); i += 4)
-		      {
-			Lisp_Object pos, string;
-			string = AREF (items, i + 1);
-			pos = AREF (items, i + 3);
-			if (NILP (string))
-			  break;
-			if (column >= XFIXNUM (pos)
-			    && column < XFIXNUM (pos) + SCHARS (string))
-			  {
-			    item = AREF (items, i);
-			    break;
-			  }
-		      }
-
-		    /* Don't generate a menu bar event if ITEM is
-		       nil.  */
-		    if (NILP (item))
-		      return Qnil;
-
-		    /* Elisp manual 2.4b says (x y) are window
-		       relative but code says they are
-		       frame-relative.  */
-		    position = list4 (event->frame_or_window,
-				      Qmenu_bar,
-				      Fcons (event->x, event->y),
-				      INT_TO_INTEGER (event->timestamp));
-
-		    return list2 (item, position);
-		  }
-	      }
-
-	    return Qnil;
-	  }
-#endif /* defined HAVE_WINDOW_SYSTEM && !defined HAVE_EXT_MENU_BAR */
-
 	position = make_lispy_position (f, x, y, event->timestamp);
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-	/* Now check if POSITION lies on the tab bar.  If so, look up
-	   the corresponding tab bar item's propertized string as the
-	   OBJECT.  */
-
-	if (coords_in_tab_bar_window (f, XFIXNUM (event->x),
-				      XFIXNUM (event->y))
-	    /* `get_tab_bar_item_kbd' returns 0 if the item was
-	       previously highlighted, 1 otherwise, and -1 if there is
-	       no tab bar item.  */
-	    && get_tab_bar_item_kbd (f, XFIXNUM (event->x),
-				     XFIXNUM (event->y), &tab_bar_item,
-				     &close) >= 0)
-	  {
-	    /* First, obtain the propertized string.  */
-	    x = Fcopy_sequence (AREF (f->tab_bar_items,
-				      (tab_bar_item
-				       + TAB_BAR_ITEM_CAPTION)));
-
-	    /* Next, add the key binding.  */
-	    AUTO_LIST2 (y, Qmenu_item, list3 (AREF (f->tab_bar_items,
-						    (tab_bar_item
-						     + TAB_BAR_ITEM_KEY)),
-					      AREF (f->tab_bar_items,
-						    (tab_bar_item
-						     + TAB_BAR_ITEM_BINDING)),
-					      close ? Qt : Qnil));
-
-	    /* And add the new properties to the propertized string.  */
-	    Fadd_text_properties (make_fixnum (0),
-				  make_fixnum (SCHARS (x)),
-				  y, x);
-
-	    /* Set the position to 0.  */
-	    x = Fcons (x, make_fixnum (0));
-
-	    /* Finally, add the OBJECT.  */
-	    position = nconc2 (position, Fcons (x, Qnil));
-	  }
-
-#endif /* HAVE_WINDOW_SYSTEM */
 
 	position = make_lispy_position (f, x, y, event->timestamp);
 
@@ -7156,77 +6034,6 @@ make_lispy_event (struct input_event *event)
 	return list2 (Qtouchscreen_update, evt);
       }
 
-#ifdef USE_TOOLKIT_SCROLL_BARS
-
-      /* We don't have down and up events if using toolkit scroll bars,
-	 so make this always a click event.  Store in the `part' of
-	 the Lisp event a symbol which maps to the following actions:
-
-	 `above_handle'		page up
-	 `below_handle'		page down
-	 `up'			line up
-	 `down'			line down
-	 `top'			top of buffer
-	 `bottom'		bottom of buffer
-	 `handle'		thumb has been dragged.
-	 `end-scroll'		end of interaction with scroll bar
-
-	 The incoming input_event contains in its `part' member an
-	 index of type `enum scroll_bar_part' which we can use as an
-	 index in scroll_bar_parts to get the appropriate symbol.  */
-
-    case SCROLL_BAR_CLICK_EVENT:
-      {
-	Lisp_Object position, head;
-
-	position = make_scroll_bar_position (event, Qvertical_scroll_bar);
-
-	/* Always treat scroll bar events as clicks.  */
-	event->modifiers |= click_modifier;
-	event->modifiers &= ~up_modifier;
-
-	if (event->code >= ASIZE (mouse_syms))
-          mouse_syms = larger_vector (mouse_syms,
-				      event->code - ASIZE (mouse_syms) + 1,
-				      -1);
-
-	/* Get the symbol we should use for the mouse click.  */
-	head = modify_event_symbol (event->code,
-				    event->modifiers,
-				    Qmouse_click,
-				    Vlispy_mouse_stem,
-				    NULL, &mouse_syms,
-				    ASIZE (mouse_syms));
-	return list2 (head, position);
-      }
-
-    case HORIZONTAL_SCROLL_BAR_CLICK_EVENT:
-      {
-	Lisp_Object position, head;
-
-	position = make_scroll_bar_position (event, Qhorizontal_scroll_bar);
-
-	/* Always treat scroll bar events as clicks.  */
-	event->modifiers |= click_modifier;
-	event->modifiers &= ~up_modifier;
-
-	if (event->code >= ASIZE (mouse_syms))
-          mouse_syms = larger_vector (mouse_syms,
-				      event->code - ASIZE (mouse_syms) + 1,
-				      -1);
-
-	/* Get the symbol we should use for the mouse click.  */
-	head = modify_event_symbol (event->code,
-				    event->modifiers,
-				    Qmouse_click,
-				    Vlispy_mouse_stem,
-				    NULL, &mouse_syms,
-				    ASIZE (mouse_syms));
-	return list2 (head, position);
-      }
-
-#endif /* USE_TOOLKIT_SCROLL_BARS */
-
     case DRAG_N_DROP_EVENT:
       {
 	struct frame *f;
@@ -7250,16 +6057,6 @@ make_lispy_event (struct input_event *event)
 				    &drag_n_drop_syms, 1);
 	return list3 (head, position, files);
       }
-
-#ifdef HAVE_EXT_MENU_BAR
-    case MENU_BAR_EVENT:
-      if (EQ (event->arg, event->frame_or_window))
-	/* This is the prefix key.  We translate this to
-	   `(menu_bar)' because the code in keyboard.c for menu
-	   events, which we use, relies on this.  */
-	return list1 (Qmenu_bar);
-      return event->arg;
-#endif
 
     case SELECT_WINDOW_EVENT:
       /* Make an event (select-window (WINDOW)).  */
@@ -7296,14 +6093,6 @@ make_lispy_event (struct input_event *event)
     case THREAD_EVENT:
       return Fcons (Qthread_event, event->arg);
 #endif /* THREADS_ENABLED */
-
-#ifdef HAVE_XWIDGETS
-    case XWIDGET_EVENT:
-      return Fcons (Qxwidget_event, event->arg);
-
-    case XWIDGET_DISPLAY_EVENT:
-      return Fcons (Qxwidget_display_event, event->arg);
-#endif
 
 #ifdef USE_FILE_NOTIFY
     case FILE_NOTIFY_EVENT:
@@ -7816,15 +6605,6 @@ modify_event_symbol (ptrdiff_t symbol_num, int modifiers, Lisp_Object symbol_kin
 	}
       else if (name_table != 0 && name_table[symbol_num])
 	value = intern (name_table[symbol_num]);
-
-#ifdef HAVE_WINDOW_SYSTEM
-      if (NILP (value))
-	{
-	  char *name = get_keysym_name (symbol_num);
-	  if (name)
-	    value = intern (name);
-	}
-#endif
 
       if (NILP (value))
 	{
@@ -8931,13 +7711,6 @@ tty_read_avail_input (struct terminal *terminal,
 static void
 handle_async_input (void)
 {
-#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
-  /* Check and respond to an ``urgent'' query from the UI thread.
-     A query becomes urgent once the UI thread has been waiting
-     for more than two seconds.  */
-
-  android_check_query_urgent ();
-#endif /* HAVE_ANDROID && !ANDROID_STUBIFY */
 
 #ifndef DOS_NT
   while (1)
@@ -9007,16 +7780,6 @@ totally_unblock_input (void)
 void
 handle_input_available_signal (int sig)
 {
-#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
-  /* Make all writes from the Android UI thread visible.  If
-     `android_urgent_query' has been set, preceding writes to query
-     related variables should become observable here on as well.  */
-#if defined __aarch64__
-  asm ("dmb ishst");
-#else /* !defined __aarch64__ */
-  __atomic_thread_fence (__ATOMIC_SEQ_CST);
-#endif /* defined __aarch64__ */
-#endif /* HAVE_ANDROID && !ANDROID_STUBIFY */
   pending_signals = true;
 
   if (input_available_clear_time)
@@ -10361,14 +9124,10 @@ parse_tool_bar_item (Lisp_Object key, Lisp_Object item)
   Lisp_Object caption;
   int i;
   bool have_label;
-#ifndef HAVE_EXT_TOOL_BAR
   bool is_wrap;
-#endif /* HAVE_EXT_TOOL_BAR */
 
   have_label = false;
-#ifndef HAVE_EXT_TOOL_BAR
   is_wrap = false;
-#endif /* HAVE_EXT_TOOL_BAR */
 
   /* Definition looks like `(menu-item CAPTION BINDING PROPS...)'.
      Rule out items that aren't lists, don't start with
@@ -10418,7 +9177,6 @@ parse_tool_bar_item (Lisp_Object key, Lisp_Object item)
       if (menu_separator_name_p (SSDATA (caption)))
 	{
 	  set_prop (TOOL_BAR_ITEM_TYPE, Qt);
-#ifndef HAVE_EXT_TOOL_BAR
 	  /* If we use build_desired_tool_bar_string to render the
 	     tool bar, the separator is rendered as an image.  */
 	  set_prop (TOOL_BAR_ITEM_IMAGES,
@@ -10427,7 +9185,6 @@ parse_tool_bar_item (Lisp_Object key, Lisp_Object item)
 	  set_prop (TOOL_BAR_ITEM_ENABLED_P, Qnil);
 	  set_prop (TOOL_BAR_ITEM_SELECTED_P, Qnil);
 	  set_prop (TOOL_BAR_ITEM_CAPTION, Qnil);
-#endif
 	  return 1;
 	}
       return 0;
@@ -10506,17 +9263,11 @@ parse_tool_bar_item (Lisp_Object key, Lisp_Object item)
 	set_prop (TOOL_BAR_ITEM_RTL_IMAGE, value);
       else if (EQ (ikey, QCwrap))
 	{
-#ifndef HAVE_EXT_TOOL_BAR
 	  /* This specifies whether the tool bar item should be hidden
 	     but cause subsequent items to be displayed on a new
 	     line.  */
 	  set_prop (TOOL_BAR_ITEM_WRAP, value);
 	  is_wrap = !NILP (value);
-#else /* HAVE_EXT_TOOL_BAR */
-	  /* Line wrapping isn't supported on builds utilizing
-	     external tool bars.  */
-	  return false;
-#endif /* !HAVE_EXT_TOOL_BAR */
 	}
     }
 
@@ -10578,14 +9329,11 @@ parse_tool_bar_item (Lisp_Object key, Lisp_Object item)
   if (CONSP (get_keymap (PROP (TOOL_BAR_ITEM_BINDING), 0, 1)))
     return 0;
 
-
-#ifndef HAVE_EXT_TOOL_BAR
   /* If the menu item is actually a line wrap, make sure it isn't
      visible or enabled.  */
 
   if (is_wrap)
     set_prop (TOOL_BAR_ITEM_ENABLED_P, Qnil);
-#endif /* !HAVE_EXT_TOOL_BAR */
 
   /* If there is a key binding, add it to the help, which will be
      displayed as a tooltip for this entry. */
@@ -11179,27 +9927,6 @@ read_filtered_event (bool no_switch_frame, bool ascii_required,
 {
   Lisp_Object val, delayed_switch_frame;
   struct timespec end_time;
-#ifdef HAVE_TEXT_CONVERSION
-  specpdl_ref count;
-#endif
-
-#ifdef HAVE_WINDOW_SYSTEM
-  if (display_hourglass_p)
-    cancel_hourglass ();
-#endif
-
-#ifdef HAVE_TEXT_CONVERSION
-  count = SPECPDL_INDEX ();
-
-  /* Don't use text conversion when trying to just read a
-     character.  */
-
-  if (ascii_required && !disable_inhibit_text_conversion)
-    {
-      disable_text_conversion ();
-      record_unwind_protect_void (resume_text_conversion);
-    }
-#endif
 
   delayed_switch_frame = Qnil;
 
@@ -11269,18 +9996,9 @@ read_filtered_event (bool no_switch_frame, bool ascii_required,
 
 #if 0
 
-#ifdef HAVE_WINDOW_SYSTEM
-  if (display_hourglass_p)
-    start_hourglass ();
 #endif
 
-#endif
-
-#ifdef HAVE_TEXT_CONVERSION
-  return unbind_to (count, val);
-#else
   return val;
-#endif
 }
 
 DEFUN ("read-char", Fread_char, Sread_char, 0, 3, 0,
@@ -11410,24 +10128,6 @@ If `inhibit-interaction' is non-nil, this function will signal an
 	  : make_fixnum (char_resolve_modifier_mask (XFIXNUM (val))));
 }
 
-
-
-#ifdef HAVE_TEXT_CONVERSION
-
-static void
-restore_reading_key_sequence (int old_reading_key_sequence)
-{
-  reading_key_sequence = old_reading_key_sequence;
-
-  /* If a key sequence is no longer being read, reset input methods
-     whose state changes were postponed.  */
-
-  if (!old_reading_key_sequence)
-    check_postponed_buffers ();
-}
-
-#endif /* HAVE_TEXT_CONVERSION */
-
 /* Return true if there are any pending requeued events (command events
    or events to be processed by other levels of the input processing
    stages).  */
@@ -11549,13 +10249,6 @@ read_key_sequence (Lisp_Object *keybuf, Lisp_Object prompt,
   Lisp_Object original_uppercase UNINIT;
   int original_uppercase_position = -1;
 
-#ifdef HAVE_TEXT_CONVERSION
-  bool disabled_conversion;
-
-  /* Whether or not text conversion has already been disabled.  */
-  disabled_conversion = false;
-#endif /* HAVE_TEXT_CONVERSION */
-
   struct buffer *starting_buffer;
 
   /* List of events for which a fake prefix key has been generated.  */
@@ -11600,16 +10293,6 @@ read_key_sequence (Lisp_Object *keybuf, Lisp_Object prompt,
   keys_start = this_command_key_count;
   this_single_command_key_start = keys_start;
 
-#ifdef HAVE_TEXT_CONVERSION
-  /* Set `reading_key_sequence' to true.  This variable is used by
-     Fset_text_conversion_style to determine if it should postpone
-     resetting the input method until this function completes.  */
-
-  record_unwind_protect_int (restore_reading_key_sequence,
-			     reading_key_sequence);
-  reading_key_sequence = true;
-#endif /* HAVE_TEXT_CONVERSION */
-
   /* We jump here when we need to reinitialize fkey and keytran; this
      happens if we switch keyboards between rescans.  */
  replay_entire_sequence:
@@ -11650,15 +10333,6 @@ read_key_sequence (Lisp_Object *keybuf, Lisp_Object prompt,
 
   /* If text conversion is supposed to be disabled immediately, do it
      now.  */
-
-#ifdef HAVE_TEXT_CONVERSION
-  if (disable_text_conversion_p)
-    {
-      disable_text_conversion ();
-      record_unwind_protect_void (resume_text_conversion);
-      disabled_conversion = true;
-    }
-#endif /* HAVE_TEXT_CONVERSION */
 
   /* If the best binding for the current key sequence is a keymap, or
      we may be looking at a function key's escape sequence, keep on
@@ -11726,43 +10400,6 @@ read_key_sequence (Lisp_Object *keybuf, Lisp_Object prompt,
       if (INTERACTIVE)
 	echo_local_start = echo_length ();
       keys_local_start = this_command_key_count;
-
-#ifdef HAVE_TEXT_CONVERSION
-      /* When reading a key sequence while text conversion is in
-	 effect, turn it off after the first actual character read.
-	 This makes input methods send actual key events instead.
-
-         Make sure only to do this once.  Also, disabling text
-         conversion seems to interact badly with menus, so don't
-         disable text conversion if a menu was displayed.  */
-
-      if (!disabled_conversion && t && !used_mouse_menu
-	  && !disable_inhibit_text_conversion)
-	{
-	  int i;
-
-	  /* used_mouse_menu isn't set if a menu bar prefix key has
-	     just been stored.  It appears necessary to look for a
-	     prefix key itself.  Don't look through too many keys for
-	     efficiency reasons.  */
-
-	  for (i = 0; i < min (t, 10); ++i)
-	    {
-	      if (NUMBERP (keybuf[i])
-		  || (SYMBOLP (keybuf[i])
-		      && EQ (Fget (keybuf[i], Qevent_kind),
-			     Qfunction_key)))
-		goto disable_text_conversion;
-	    }
-
-	  goto replay_key;
-
-	disable_text_conversion:
-	  disable_text_conversion ();
-	  record_unwind_protect_void (resume_text_conversion);
-	  disabled_conversion = true;
-	}
-#endif
 
     replay_key:
       /* These are no-ops, unless we throw away a keystroke below and
@@ -12513,11 +11150,6 @@ read_key_sequence_vs (Lisp_Object prompt, Lisp_Object continue_echo,
       this_single_command_key_start = 0;
     }
 
-#ifdef HAVE_WINDOW_SYSTEM
-  if (display_hourglass_p)
-    cancel_hourglass ();
-#endif
-
   raw_keybuf_count = 0;
   Lisp_Object keybuf[READ_KEY_ELTS];
   int i = read_key_sequence (keybuf, prompt, ! NILP (dont_downcase_last),
@@ -12527,10 +11159,6 @@ read_key_sequence_vs (Lisp_Object prompt, Lisp_Object continue_echo,
 #if 0  /* The following is fine for code reading a key sequence and
 	  then proceeding with a lengthy computation, but it's not good
 	  for code reading keys in a loop, like an input method.  */
-#ifdef HAVE_WINDOW_SYSTEM
-  if (display_hourglass_p)
-    start_hourglass ();
-#endif
 #endif
 
   if (i == -1)
@@ -12692,15 +11320,6 @@ Only 'input_event' slots KIND and ARG are set.  */)
   EVENT_INIT (ie);
   ie.kind =
     (EQ (XCAR (event), Qdelete_frame) ? DELETE_WINDOW_EVENT
-#ifdef HAVE_NTGUI
-     : EQ (XCAR (event), Qend_session) ? END_SESSION_EVENT
-#endif
-#ifdef HAVE_NS
-     : EQ (XCAR (event), Qns_put_working_text) ? KEY_NS_PUT_WORKING_TEXT
-#endif
-#ifdef HAVE_NS
-     : EQ (XCAR (event), Qns_unput_working_text) ? KEY_NS_UNPUT_WORKING_TEXT
-#endif
      : EQ (XCAR (event), Qiconify_frame) ? ICONIFY_EVENT
      : EQ (XCAR (event), Qmake_frame_visible) ? DEICONIFY_EVENT
   /* : EQ (XCAR (event), Qselect_window) ? SELECT_WINDOW_EVENT */
@@ -13309,7 +11928,6 @@ handle_interrupt (bool in_signal_handler)
          to ns_select there (needed because otherwise events aren't picked up
          outside of polling since we don't get SIGIO like X and we don't have a
          separate event loop thread like W32.  */
-#ifndef HAVE_NS
 #ifdef THREADS_ENABLED
   /* If we were called from a signal handler, we must be in the main
      thread, see deliver_process_signal.  So we must make sure the
@@ -13327,7 +11945,6 @@ handle_interrupt (bool in_signal_handler)
 #endif
   if (waiting_for_input && !echoing)
     quit_throw_to_read_char (in_signal_handler);
-#endif
 }
 
 /* Handle a C-g by making read_char return C-g.  */
@@ -13365,15 +11982,6 @@ See also `current-input-mode'.  */)
 {
   bool new_interrupt_input;
 #if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
-#ifdef HAVE_X_WINDOWS
-  if (x_display_list != NULL)
-    {
-      /* When using X, don't give the user a real choice,
-	 because we haven't implemented the mechanisms to support it.  */
-      new_interrupt_input = true;
-    }
-  else
-#endif /* HAVE_X_WINDOWS */
     new_interrupt_input = !NILP (interrupt);
 #else /* not USABLE_SIGIO || USABLE_SIGPOLL */
   new_interrupt_input = false;
@@ -13381,9 +11989,6 @@ See also `current-input-mode'.  */)
 
   if (new_interrupt_input != interrupt_input)
     {
-#ifdef POLL_FOR_INPUT
-      stop_polling ();
-#endif
 #ifndef DOS_NT
       /* this causes startup screen to be restored and messes with the mouse */
       reset_all_sys_modes ();
@@ -13393,10 +11998,6 @@ See also `current-input-mode'.  */)
       interrupt_input = new_interrupt_input;
 #endif
 
-#ifdef POLL_FOR_INPUT
-      poll_suppress_count = 1;
-      start_polling ();
-#endif
     }
   return Qnil;
 }
@@ -13884,11 +12485,6 @@ init_keyboard (void)
   if (keyboard_init_hook)
     (*keyboard_init_hook) ();
 
-#ifdef POLL_FOR_INPUT
-  poll_timer = NULL;
-  poll_suppress_count = 1;
-  start_polling ();
-#endif
 }
 
 /* This type's only use is in syms_of_keyboard, to put properties on the
@@ -14076,22 +12672,12 @@ This is effective only in `noninteractive' sessions.  */);
   /* Menu and tool bar item parts.  */
   DEFSYM (Qmenu_enable, "menu-enable");
 
-#ifdef HAVE_NTGUI
-  DEFSYM (Qlanguage_change, "language-change");
-  DEFSYM (Qend_session, "end-session");
-#endif
-
 #ifdef HAVE_DBUS
   DEFSYM (Qdbus_event, "dbus-event");
 #endif
 
 #ifdef THREADS_ENABLED
   DEFSYM (Qthread_event, "thread-event");
-#endif
-
-#ifdef HAVE_XWIDGETS
-  DEFSYM (Qxwidget_event, "xwidget-event");
-  DEFSYM (Qxwidget_display_event, "xwidget-display-event");
 #endif
 
 #ifdef USE_FILE_NOTIFY
@@ -14291,11 +12877,6 @@ This is effective only in `noninteractive' sessions.  */);
 
   help_form_saved_window_configs = Qnil;
   staticpro (&help_form_saved_window_configs);
-
-#ifdef POLL_FOR_INPUT
-  poll_timer_time = Qnil;
-  staticpro (&poll_timer_time);
-#endif
 
   virtual_core_pointer_name = Qnil;
   staticpro (&virtual_core_pointer_name);
@@ -14678,20 +13259,8 @@ See also `pre-command-hook'.  */);
 
   DEFSYM (Qcoding, "coding");
   DEFSYM (Qtouchscreen, "touchscreen");
-#ifdef HAVE_TEXT_CONVERSION
-  DEFSYM (Qtext_conversion, "text-conversion");
-#endif
 
   Fset (Qecho_area_clear_hook, Qnil);
-
-#ifdef USE_LUCID
-  DEFVAR_BOOL ("lucid--menu-grab-keyboard",
-               lucid__menu_grab_keyboard,
-               doc: /* If non-nil, grab keyboard during menu operations.
-This is only relevant when using the Lucid X toolkit.  It can be
-convenient to disable this for debugging purposes.  */);
-  lucid__menu_grab_keyboard = true;
-#endif
 
   DEFVAR_LISP ("menu-bar-final-items", Vmenu_bar_final_items,
 	       doc: /* List of menu bar items to move to the end of the menu bar.
@@ -15086,10 +13655,6 @@ operation to work at all.  */);
   pdumper_do_now_and_after_load (syms_of_keyboard_for_pdumper);
 
   DEFSYM (Qactivate_mark_hook, "activate-mark-hook");
-#ifdef HAVE_NS
-  DEFSYM (Qns_put_working_text, "ns-put-working-text");
-  DEFSYM (Qns_unput_working_text, "ns-unput-working-text");
-#endif
   DEFSYM (Qinternal_timer_start_idle, "internal-timer-start-idle");
   DEFSYM (Qconcat, "concat");
   DEFSYM (Qsuspend_hook, "suspend-hook");
@@ -15135,16 +13700,6 @@ keys_of_keyboard (void)
 {
   initial_define_lispy_key (Vspecial_event_map, "delete-frame",
 			    "handle-delete-frame");
-#ifdef HAVE_NTGUI
-  initial_define_lispy_key (Vspecial_event_map, "end-session",
-			    "kill-emacs");
-#endif
-#ifdef HAVE_NS
-  initial_define_lispy_key (Vspecial_event_map, "ns-put-working-text",
-			    "ns-put-working-text");
-  initial_define_lispy_key (Vspecial_event_map, "ns-unput-working-text",
-			    "ns-unput-working-text");
-#endif
   /* Here we used to use `ignore-event' which would simple set prefix-arg to
      current-prefix-arg, as is done in `handle-switch-frame'.
      But `handle-switch-frame is not run from the special-map.
@@ -15248,9 +13803,7 @@ mark_kboards (void)
     {
       /* These two special event types have no Lisp_Objects to mark.  */
       if (event->kind != SELECTION_REQUEST_EVENT
-#ifndef HAVE_HAIKU
 	  && event->kind != SELECTION_CLEAR_EVENT
-#endif
 	  )
 	{
 	  mark_object (event->ie.x);

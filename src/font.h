@@ -22,10 +22,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #ifndef EMACS_FONT_H
 #define EMACS_FONT_H
 
-#ifdef HAVE_HARFBUZZ
-#include <hb.h>
-#endif	/* HAVE_HARFBUZZ */
-
 struct composition_it;
 struct face;
 struct glyph_string;
@@ -261,10 +257,6 @@ struct font_entity
   union vectorlike_header header;
   Lisp_Object props[FONT_ENTITY_MAX];
 
-#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
-  /* Whether or not this is an Android font entity.  */
-  bool is_android;
-#endif
 } GCALIGNED_STRUCT;
 
 /* A value which may appear in the member `encoding' of struct font
@@ -319,82 +311,6 @@ struct font
   int ascent, descent;
 
   /* The following members makes sense on graphic displays only.  */
-
-#if defined (HAVE_WINDOW_SYSTEM)
-
-  /* Vertical pixel width of the underline.  If is zero if that
-     information is not in the font.  */
-  int underline_thickness;
-
-  /* Vertical pixel position (relative to the baseline) of the
-     underline.  If it is positive, it is below the baseline.  It is
-     negative if that information is not in the font.  */
-  int underline_position;
-
-  /* True if `vertical-centering-font-regexp' matches this font name.
-     In this case, we render characters at vertical center positions
-     of lines.  */
-  bool vertical_centering;
-
-  /* The baseline position of a font is normally `ascent' value of the
-     font.  However, there exist many fonts which don't set `ascent' to
-     an appropriate value to be used as baseline position.  This is
-     typical in such ASCII fonts which are designed to be used with
-     Chinese, Japanese, Korean characters.  When we use mixture of
-     such fonts and normal fonts (having correct `ascent' value), a
-     display line gets very ugly.  Since we have no way to fix it
-     automatically, it is user's responsibility to supply well designed
-     fonts or correct `ascent' value of fonts.  But, the latter
-     requires heavy work (modifying all bitmap data in BDF files).
-     So, Emacs accepts a private font property
-     `_MULE_BASELINE_OFFSET'.  If a font has this property, we
-     calculate the baseline position by subtracting the value from
-     `ascent'.  In other words, the value indicates how many pixels
-     higher than normal ASCII text we should draw a character of the
-     font for better appearance.
-
-     We also have to consider the fact that the concept of `baseline'
-     differs among scripts to which each character belongs.  For
-     instance, baseline should be at the bottom-most position of all
-     glyphs for Chinese, Japanese, and Korean.  But, many of existing
-     fonts for those characters don't have correct `ascent' values
-     because they are designed to be used with ASCII fonts.  To
-     display characters of different language on the same line, the
-     best way will be to arrange them in the middle of the line.  So,
-     in such a case, again, we utilize the font property
-     `_MULE_BASELINE_OFFSET'.  If the value is larger than `ascent' we
-     calculate baseline so that a character is arranged in the middle
-     of a line.  */
-  int baseline_offset;
-
-  /* Non-zero means a character should be composed at a position
-     relative to the height (or depth) of previous glyphs in the
-     following cases:
-	(1) The bottom of the character is higher than this value.  In
-	this case, the character is drawn above the previous glyphs.
-	(2) The top of the character is lower than 0 (i.e. baseline
-	height).  In this case, the character is drawn below the
-	previous glyphs.
-
-     This value is taken from a private font property
-     `_MULE_RELATIVE_COMPOSE' which is introduced by Emacs.  */
-  int relative_compose;
-
-  /* Non-zero means an ascent value to be used for a character
-     registered in char-table `use-default-ascent'.  */
-  int default_ascent;
-
-  /* Charset to encode a character code into a glyph code of the font.
-     -1 means that the font doesn't require this information to encode
-     a character.  */
-  int encoding_charset;
-
-  /* Charset to check if a character code is supported by the font.
-     -1 means that the contents of the font must be looked up to
-     determine it.  */
-  int repertory_charset;
-
-#endif /* HAVE_WINDOW_SYSTEM */
 
   /* Font-driver for the font.  */
   struct font_driver const *driver;
@@ -558,14 +474,8 @@ CHECK_FONT_GET_OBJECT (Lisp_Object x)
   return XFONT_OBJECT (x);
 }
 
-#ifndef HAVE_ANDROID
 /* Number of pt per inch (from the TeXbook).  */
 #define PT_PER_INCH 72.27
-#else
-/* Android uses this value instead to compensate for different device
-   dimensions.  */
-#define PT_PER_INCH 160.00
-#endif
 
 /* Return a pixel size (integer) corresponding to POINT size (double)
    on resolution DPI.  */
@@ -672,30 +582,6 @@ struct font_driver
   void (*text_extents) (struct font *font,
 			const unsigned *code, int nglyphs,
 			struct font_metrics *metrics);
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-  /* Optional.
-     Draw glyphs between FROM and TO of S->char2b at (X Y) pixel
-     position of frame S->f with S->face and S->gc.  If WITH_BACKGROUND,
-     fill the background in advance.  It is assured that WITH_BACKGROUND
-     is false when (FROM > 0 || TO < S->nchars).  */
-  int (*draw) (struct glyph_string *s, int from, int to,
-               int x, int y, bool with_background);
-
-  /* Optional.
-     Store bitmap data for glyph-code CODE of FONT in BITMAP.  It is
-     intended that this method is called from other font-driver
-     methods for actual drawing.  */
-  int (*get_bitmap) (struct font *font, unsigned code,
-                     struct font_bitmap *bitmap,
-                     int bits_per_pixel);
-
-  /* Optional.
-     Free bitmap data in BITMAP.  */
-  void (*free_bitmap) (struct font *font, struct font_bitmap *bitmap);
-
-#endif /* HAVE_WINDOW_SYSTEM */
 
   /* Optional.
      Get coordinates of the INDEXth anchor point of the glyph whose
@@ -806,20 +692,6 @@ struct font_driver
      work after the size change) and get a new one.  */
   void (*drop_xrender_surfaces) (struct frame *f);
 
-#ifdef HAVE_HARFBUZZ
-  /* Optional.
-     Return a HarfBuzz font object for FONT and store to
-     *POSITION_UNIT the scale factor to convert a hb_position_t value
-     to the number of pixels.  Return NULL if HarfBuzz font object is
-     not available for FONT.  */
-  hb_font_t *(*begin_hb_font) (struct font *font, double *position_unit);
-
-  /* Optional.
-     Called when the return value (passed as HB_FONT) of begin_hb_font
-     above is no longer used.  Not called if the return value of
-     begin_hb_font was NULL.  */
-  void (*end_hb_font) (struct font *font, hb_font_t *hb_font);
-#endif	/* HAVE_HARFBUZZ */
 };
 
 
@@ -842,13 +714,7 @@ extern Lisp_Object copy_font_spec (Lisp_Object);
 extern Lisp_Object merge_font_spec (Lisp_Object, Lisp_Object);
 
 extern Lisp_Object font_make_entity (void);
-#ifdef HAVE_ANDROID
-extern Lisp_Object font_make_entity_android (int);
-#endif
 extern Lisp_Object font_make_object (int, Lisp_Object, int);
-#if defined (HAVE_XFT) || defined (HAVE_FREETYPE) || defined (HAVE_NS)
-extern Lisp_Object font_build_object (int, Lisp_Object, Lisp_Object, double);
-#endif
 
 extern Lisp_Object find_font_encoding (Lisp_Object);
 extern int font_registry_charsets (Lisp_Object, struct charset **,
@@ -915,86 +781,12 @@ extern void font_fill_lglyph_metrics (Lisp_Object, struct font *, unsigned int);
 extern Lisp_Object font_put_extra (Lisp_Object font, Lisp_Object prop,
                                    Lisp_Object val);
 
-#ifdef HAVE_HARFBUZZ
-extern Lisp_Object hbfont_otf_capability (struct font *);
-extern Lisp_Object hbfont_shape (Lisp_Object, Lisp_Object);
-extern Lisp_Object hbfont_combining_capability (struct font *);
-#endif
-
-#if defined (HAVE_XFT) || defined (HAVE_FREETYPE)
-extern void font_put_frame_data (struct frame *, Lisp_Object, void *);
-extern void *font_get_frame_data (struct frame *f, Lisp_Object);
-#endif /* HAVE_XFT || HAVE_FREETYPE */
-
 extern void font_filter_properties (Lisp_Object font,
 				    Lisp_Object alist,
 				    const char *const boolean_properties[],
                                     const char *const non_boolean_properties[]);
 
 extern void font_drop_xrender_surfaces (struct frame *f);
-
-#ifdef HAVE_FREETYPE
-extern int ftfont_anchor_point (struct font *, unsigned int, int,
-				int *, int *);
-extern int ftfont_get_bitmap (struct font *, unsigned int,
-			      struct font_bitmap *, int);
-extern int ftfont_has_char (Lisp_Object, int);
-extern int ftfont_variation_glyphs (struct font *, int, unsigned[256]);
-extern Lisp_Object ftfont_combining_capability (struct font *);
-extern Lisp_Object ftfont_get_cache (struct frame *);
-extern Lisp_Object ftfont_list2 (struct frame *, Lisp_Object, Lisp_Object);
-extern Lisp_Object ftfont_list_family (struct frame *);
-extern Lisp_Object ftfont_match2 (struct frame *, Lisp_Object, Lisp_Object);
-extern Lisp_Object ftfont_open (struct frame *, Lisp_Object, int);
-extern Lisp_Object ftfont_otf_capability (struct font *);
-extern Lisp_Object ftfont_shape (Lisp_Object, Lisp_Object);
-extern unsigned ftfont_encode_char (struct font *, int);
-extern void ftfont_close (struct font *);
-extern void ftfont_filter_properties (Lisp_Object, Lisp_Object);
-extern void ftfont_text_extents (struct font *, const unsigned *, int,
-				 struct font_metrics *);
-#ifdef HAVE_HARFBUZZ
-extern hb_font_t *fthbfont_begin_hb_font (struct font *, double *);
-#endif	/* HAVE_HARFBUZZ */
-extern void syms_of_ftfont (void);
-#endif	/* HAVE_FREETYPE */
-#ifdef HAVE_X_WINDOWS
-extern struct font_driver const xfont_driver;
-extern Lisp_Object xfont_get_cache (struct frame *);
-extern void syms_of_xfont (void);
-#ifdef HAVE_XFT
-extern struct font_driver const xftfont_driver;
-#ifdef HAVE_HARFBUZZ
-extern struct font_driver xfthbfont_driver;
-#endif	/* HAVE_HARFBUZZ */
-#endif
-#if defined HAVE_FREETYPE || defined HAVE_XFT
-extern void syms_of_xftfont (void);
-#endif
-#ifdef HAVE_BDFFONT
-extern void syms_of_bdffont (void);
-#endif	/* HAVE_BDFFONT */
-#endif	/* HAVE_X_WINDOWS */
-#ifdef HAVE_NTGUI
-extern struct font_driver w32font_driver;
-extern struct font_driver uniscribe_font_driver;
-#ifdef HAVE_HARFBUZZ
-extern struct font_driver harfbuzz_font_driver;
-#endif
-extern void syms_of_w32font (void);
-#endif	/* HAVE_NTGUI */
-#ifdef HAVE_NS
-extern struct font_driver const nsfont_driver;
-extern void syms_of_nsfont (void);
-extern void syms_of_macfont (void);
-#endif	/* HAVE_NS */
-#if defined (USE_CAIRO) || defined (USE_BE_CAIRO)
-extern struct font_driver const ftcrfont_driver;
-#ifdef HAVE_HARFBUZZ
-extern struct font_driver ftcrhbfont_driver;
-#endif	/* HAVE_HARFBUZZ */
-extern void syms_of_ftcrfont (void);
-#endif
 
 #ifndef FONT_DEBUG
 #define FONT_DEBUG
@@ -1022,13 +814,7 @@ extern void font_deferred_log (const char *, Lisp_Object, Lisp_Object);
 INLINE bool
 font_data_structures_may_be_ill_formed (void)
 {
-#if defined USE_CAIRO || defined USE_BE_CAIRO
-  /* Although this works around Bug#20890, it is probably not the
-     right thing to do.  */
-  return gc_in_progress;
-#else
   return false;
-#endif
 }
 
 INLINE_HEADER_END

@@ -33,25 +33,12 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "blockinput.h"
 #include "buffer.h"
 
-#ifdef HAVE_WINDOW_SYSTEM
-#include TERM_HEADER
-#endif /* HAVE_WINDOW_SYSTEM */
-
-#ifdef HAVE_NTGUI
-extern AppendMenuW_Proc unicode_append_menu;
-#endif /* HAVE_NTGUI  */
-
 #include "menu.h"
 
 /* Return non-zero if menus can handle radio and toggle buttons.  */
 static bool
 have_boxes (void)
 {
-#if defined (USE_X_TOOLKIT) || defined (USE_GTK) || defined (HAVE_NTGUI) || defined (HAVE_NS) \
-  || defined (HAVE_HAIKU) || defined (HAVE_ANDROID)
-  if (FRAME_WINDOW_P (XFRAME (Vmenu_updating_frame)))
-    return 1;
-#endif
   return 0;
 }
 
@@ -166,32 +153,6 @@ ensure_menu_items (int items)
       menu_items_allocated = ASIZE (menu_items);
     }
 }
-
-#if defined HAVE_EXT_MENU_BAR || defined HAVE_ANDROID
-
-/* Begin a submenu.  */
-
-static void
-push_submenu_start (void)
-{
-  ensure_menu_items (1);
-  ASET (menu_items, menu_items_used, Qnil);
-  menu_items_used++;
-  menu_items_submenu_depth++;
-}
-
-/* End a submenu.  */
-
-static void
-push_submenu_end (void)
-{
-  ensure_menu_items (1);
-  ASET (menu_items, menu_items_used, Qlambda);
-  menu_items_used++;
-  menu_items_submenu_depth--;
-}
-
-#endif /* HAVE_EXT_MENU_BAR || HAVE_ANDROID */
 
 /* Indicate boundary between left and right.  */
 
@@ -419,18 +380,6 @@ single_menu_item (Lisp_Object key, Lisp_Object item, Lisp_Object dummy, void *sk
 		  AREF (item_properties, ITEM_PROPERTY_SELECTED),
 		  AREF (item_properties, ITEM_PROPERTY_HELP));
 
-#if defined (USE_X_TOOLKIT) || defined (USE_GTK) || defined (HAVE_NS)	\
-  || defined (HAVE_NTGUI) || defined (HAVE_HAIKU) || defined (HAVE_PGTK) \
-  || defined (HAVE_ANDROID)
-  /* Display a submenu using the toolkit.  */
-  if (FRAME_WINDOW_P (XFRAME (Vmenu_updating_frame))
-      && ! (NILP (map) || NILP (enabled)))
-    {
-      push_submenu_start ();
-      single_keymap_panes (map, Qnil, key, skp->maxdepth - 1);
-      push_submenu_end ();
-    }
-#endif
 }
 
 /* Look through KEYMAPS, a vector of keymaps that is NMAPS long,
@@ -561,475 +510,6 @@ parse_single_submenu (Lisp_Object item_key, Lisp_Object item_name,
   SAFE_FREE ();
   return top_level_items;
 }
-
-
-#if defined (USE_X_TOOLKIT) || defined (USE_GTK) || defined (HAVE_NS) || defined (HAVE_NTGUI)
-
-/* Allocate and basically initialize widget_value, blocking input.  */
-
-widget_value *
-make_widget_value (const char *name, char *value,
-		   bool enabled, Lisp_Object help)
-{
-  widget_value *wv;
-
-  block_input ();
-  wv = xzalloc (sizeof (widget_value));
-  unblock_input ();
-
-  wv->name = (char *) name;
-  wv->value = value;
-  wv->enabled = enabled;
-  wv->help = help;
-  return wv;
-}
-
-/* This recursively calls xfree on the tree of widgets.
-   It must free all data that was malloc'ed for these widget_values.
-   In Emacs, many slots are pointers into the data of Lisp_Strings, and
-   must be left alone.  */
-
-void
-free_menubar_widget_value_tree (widget_value *wv)
-{
-  if (! wv) return;
-
-  wv->name = wv->value = wv->key = (char *) 0xDEADBEEF;
-
-  if (wv->contents && (wv->contents != (widget_value *) 1))
-    {
-      free_menubar_widget_value_tree (wv->contents);
-      wv->contents = (widget_value *) 0xDEADBEEF;
-    }
-  if (wv->next)
-    {
-      free_menubar_widget_value_tree (wv->next);
-      wv->next = (widget_value *) 0xDEADBEEF;
-    }
-  block_input ();
-  xfree (wv);
-  unblock_input ();
-}
-
-/* Create a tree of widget_value objects
-   representing the panes and items
-   in menu_items starting at index START, up to index END.  */
-
-widget_value *
-digest_single_submenu (int start, int end, bool top_level_items)
-{
-  widget_value *wv, *prev_wv, *save_wv, *first_wv;
-  int i;
-  int submenu_depth = 0;
-  widget_value **submenu_stack;
-  bool panes_seen = 0;
-  struct frame *f = XFRAME (Vmenu_updating_frame);
-  USE_SAFE_ALLOCA;
-
-  SAFE_NALLOCA (submenu_stack, 1, menu_items_used);
-  wv = make_widget_value ("menu", NULL, true, Qnil);
-  wv->button_type = BUTTON_TYPE_NONE;
-  first_wv = wv;
-  save_wv = 0;
-  prev_wv = 0;
-
-  /* Loop over all panes and items made by the preceding call
-     to parse_single_submenu and construct a tree of widget_value objects.
-     Ignore the panes and items used by previous calls to
-     digest_single_submenu, even though those are also in menu_items.  */
-  i = start;
-  while (i < end)
-    {
-      if (NILP (AREF (menu_items, i)))
-	{
-	  submenu_stack[submenu_depth++] = save_wv;
-	  save_wv = prev_wv;
-	  prev_wv = 0;
-	  i++;
-	}
-      else if (EQ (AREF (menu_items, i), Qlambda))
-	{
-	  prev_wv = save_wv;
-	  save_wv = submenu_stack[--submenu_depth];
-	  i++;
-	}
-      else if (EQ (AREF (menu_items, i), Qt)
-	       && submenu_depth != 0)
-	i += MENU_ITEMS_PANE_LENGTH;
-      /* Ignore a nil in the item list.
-	 It's meaningful only for dialog boxes.  */
-      else if (EQ (AREF (menu_items, i), Qquote))
-	i += 1;
-      else if (EQ (AREF (menu_items, i), Qt))
-	{
-	  /* Create a new pane.  */
-	  Lisp_Object pane_name;
-	  const char *pane_string;
-
-	  panes_seen = 1;
-
-	  pane_name = AREF (menu_items, i + MENU_ITEMS_PANE_NAME);
-
-	  /* TTY menus display menu items via tty_write_glyphs, which
-	     will encode the strings as appropriate.  */
-	  if (!FRAME_TERMCAP_P (f))
-	    {
-#ifdef HAVE_NTGUI
-	      if (STRINGP (pane_name))
-		{
-		  if (unicode_append_menu)
-		    /* Encode as UTF-8 for now.  */
-		    pane_name = ENCODE_UTF_8 (pane_name);
-		  else if (STRING_MULTIBYTE (pane_name))
-		    pane_name = ENCODE_SYSTEM (pane_name);
-
-		  ASET (menu_items, i + MENU_ITEMS_PANE_NAME, pane_name);
-		}
-#elif defined (USE_LUCID) && (defined USE_CAIRO || defined HAVE_XFT)
-	      if (STRINGP (pane_name))
-		{
-		  pane_name = ENCODE_UTF_8 (pane_name);
-		  ASET (menu_items, i + MENU_ITEMS_PANE_NAME, pane_name);
-		}
-#elif !defined (HAVE_MULTILINGUAL_MENU)
-	      if (STRINGP (pane_name) && STRING_MULTIBYTE (pane_name))
-		{
-		  pane_name = ENCODE_MENU_STRING (pane_name);
-		  ASET (menu_items, i + MENU_ITEMS_PANE_NAME, pane_name);
-		}
-#endif
-	    }
-
-	  pane_string = (NILP (pane_name)
-			 ? "" : SSDATA (pane_name));
-	  /* If there is just one top-level pane, put all its items directly
-	     under the top-level menu.  */
-	  if (menu_items_n_panes == 1)
-	    pane_string = "";
-
-	  /* If the pane has a meaningful name,
-	     make the pane a top-level menu item
-	     with its items as a submenu beneath it.  */
-	  if (strcmp (pane_string, ""))
-	    {
-	      /* Set value to 1 so update_submenu_strings can handle '@'.  */
-	      wv = make_widget_value (NULL, (char *) 1, true, Qnil);
-	      if (save_wv)
-		save_wv->next = wv;
-	      else
-		first_wv->contents = wv;
-	      wv->lname = pane_name;
-	      wv->button_type = BUTTON_TYPE_NONE;
-	      save_wv = wv;
-	    }
-	  else
-	    save_wv = first_wv;
-
-	  prev_wv = 0;
-	  i += MENU_ITEMS_PANE_LENGTH;
-	}
-      else
-	{
-	  /* Create a new item within current pane.  */
-	  Lisp_Object item_name, enable, descrip, def, type, selected;
-	  Lisp_Object help;
-
-	  /* All items should be contained in panes.  */
-	  if (! panes_seen)
-	    emacs_abort ();
-
-	  item_name = AREF (menu_items, i + MENU_ITEMS_ITEM_NAME);
-	  enable = AREF (menu_items, i + MENU_ITEMS_ITEM_ENABLE);
-	  descrip = AREF (menu_items, i + MENU_ITEMS_ITEM_EQUIV_KEY);
-	  def = AREF (menu_items, i + MENU_ITEMS_ITEM_DEFINITION);
-	  type = AREF (menu_items, i + MENU_ITEMS_ITEM_TYPE);
-	  selected = AREF (menu_items, i + MENU_ITEMS_ITEM_SELECTED);
-	  help = AREF (menu_items, i + MENU_ITEMS_ITEM_HELP);
-
-	  /* TTY menu items and their descriptions will be encoded by
-	     tty_write_glyphs.  */
-	  if (!FRAME_TERMCAP_P (f))
-	    {
-#ifdef HAVE_NTGUI
-	      if (STRINGP (item_name))
-		{
-		  if (unicode_append_menu)
-		    item_name = ENCODE_UTF_8 (item_name);
-		  else if (STRING_MULTIBYTE (item_name))
-		    item_name = ENCODE_SYSTEM (item_name);
-
-		  ASET (menu_items, i + MENU_ITEMS_ITEM_NAME, item_name);
-		}
-
-	      if (STRINGP (descrip) && STRING_MULTIBYTE (descrip))
-		{
-		  descrip = ENCODE_SYSTEM (descrip);
-		  ASET (menu_items, i + MENU_ITEMS_ITEM_EQUIV_KEY, descrip);
-		}
-#elif USE_LUCID
-	      if (STRINGP (item_name))
-		{
-		  item_name = ENCODE_UTF_8 (item_name);
-		  ASET (menu_items, i + MENU_ITEMS_ITEM_NAME, item_name);
-		}
-
-	      if (STRINGP (descrip))
-		{
-		  descrip = ENCODE_UTF_8 (descrip);
-		  ASET (menu_items, i + MENU_ITEMS_ITEM_EQUIV_KEY, descrip);
-		}
-#elif !defined (HAVE_MULTILINGUAL_MENU)
-	      if (STRING_MULTIBYTE (item_name))
-		{
-		  item_name = ENCODE_MENU_STRING (item_name);
-		  ASET (menu_items, i + MENU_ITEMS_ITEM_NAME, item_name);
-		}
-
-	      if (STRINGP (descrip) && STRING_MULTIBYTE (descrip))
-		{
-		  descrip = ENCODE_MENU_STRING (descrip);
-		  ASET (menu_items, i + MENU_ITEMS_ITEM_EQUIV_KEY, descrip);
-		}
-#endif
-	    }
-
-	  wv = make_widget_value (NULL, NULL, !NILP (enable),
-				  STRINGP (help) ? help : Qnil);
-	  if (prev_wv)
-	    prev_wv->next = wv;
-	  else
-	    save_wv->contents = wv;
-
-	  wv->lname = item_name;
-	  if (!NILP (descrip))
-	    wv->lkey = descrip;
-	  /* The intptr_t avoids a warning.  There's no problem
-	     as long as pointers have enough bits to hold small integers.  */
-	  wv->call_data = (!NILP (def) ? (void *) (intptr_t) {i} : 0);
-
-	  if (NILP (type))
-	    wv->button_type = BUTTON_TYPE_NONE;
-	  else if (EQ (type, QCradio))
-	    wv->button_type = BUTTON_TYPE_RADIO;
-	  else if (EQ (type, QCtoggle))
-	    wv->button_type = BUTTON_TYPE_TOGGLE;
-	  else
-	    emacs_abort ();
-
-	  wv->selected = !NILP (selected);
-
-	  prev_wv = wv;
-
-	  i += MENU_ITEMS_ITEM_LENGTH;
-	}
-    }
-
-  /* If we have just one "menu item"
-     that was originally a button, return it by itself.  */
-  if (top_level_items && first_wv->contents && first_wv->contents->next == 0)
-    {
-      wv = first_wv;
-      first_wv = first_wv->contents;
-      xfree (wv);
-    }
-
-  SAFE_FREE ();
-  return first_wv;
-}
-
-/* Walk through the widget_value tree starting at FIRST_WV and update
-   the char * pointers from the corresponding lisp values.
-   We do this after building the whole tree, since GC may happen while the
-   tree is constructed, and small strings are relocated.  So we must wait
-   until no GC can happen before storing pointers into lisp values.  */
-void
-update_submenu_strings (widget_value *first_wv)
-{
-  widget_value *wv;
-
-  for (wv = first_wv; wv; wv = wv->next)
-    {
-      if (STRINGP (wv->lname))
-        {
-          wv->name = SSDATA (wv->lname);
-
-          /* Ignore the @ that means "separate pane".
-             This is a kludge, but this isn't worth more time.  */
-          if (wv->value == (char *)1)
-            {
-              if (wv->name[0] == '@')
-		wv->name++;
-              wv->value = 0;
-            }
-        }
-
-      if (STRINGP (wv->lkey))
-        wv->key = SSDATA (wv->lkey);
-
-      if (wv->contents)
-        update_submenu_strings (wv->contents);
-    }
-}
-
-#endif /* USE_X_TOOLKIT || USE_GTK || HAVE_NS || HAVE_NTGUI */
-#if defined (USE_X_TOOLKIT) || defined (USE_GTK) || defined (HAVE_NS) \
-  || defined (HAVE_NTGUI) || defined (HAVE_HAIKU)
-
-/* Find the menu selection and store it in the keyboard buffer.
-   F is the frame the menu is on.
-   MENU_BAR_ITEMS_USED is the length of VECTOR.
-   VECTOR is an array of menu events for the whole menu.  */
-
-void
-find_and_call_menu_selection (struct frame *f, int menu_bar_items_used,
-			      Lisp_Object vector, void *client_data)
-{
-  Lisp_Object prefix, entry;
-  Lisp_Object *subprefix_stack;
-  int submenu_depth = 0;
-  int i;
-  USE_SAFE_ALLOCA;
-
-  entry = Qnil;
-  SAFE_NALLOCA (subprefix_stack, 1, menu_bar_items_used);
-  prefix = Qnil;
-  i = 0;
-
-  while (i < menu_bar_items_used)
-    {
-      if (NILP (AREF (vector, i)))
-	{
-	  subprefix_stack[submenu_depth++] = prefix;
-	  prefix = entry;
-	  i++;
-	}
-      else if (EQ (AREF (vector, i), Qlambda))
-	{
-	  prefix = subprefix_stack[--submenu_depth];
-	  i++;
-	}
-      else if (EQ (AREF (vector, i), Qt))
-	{
-	  prefix = AREF (vector, i + MENU_ITEMS_PANE_PREFIX);
-	  i += MENU_ITEMS_PANE_LENGTH;
-	}
-      else
-	{
-	  entry = AREF (vector, i + MENU_ITEMS_ITEM_VALUE);
-	  /* Treat the pointer as an integer.  There's no problem
-	     as long as pointers have enough bits to hold small integers.  */
-	  if ((intptr_t) client_data == i)
-	    {
-	      int j;
-	      struct input_event buf;
-	      Lisp_Object frame;
-	      EVENT_INIT (buf);
-
-	      XSETFRAME (frame, f);
-	      buf.kind = MENU_BAR_EVENT;
-	      buf.frame_or_window = frame;
-	      buf.arg = frame;
-	      kbd_buffer_store_event (&buf);
-
-	      for (j = 0; j < submenu_depth; j++)
-		if (!NILP (subprefix_stack[j]))
-		  {
-		    buf.kind = MENU_BAR_EVENT;
-		    buf.frame_or_window = frame;
-		    buf.arg = subprefix_stack[j];
-		    kbd_buffer_store_event (&buf);
-		  }
-
-	      if (!NILP (prefix))
-		{
-		  buf.kind = MENU_BAR_EVENT;
-		  buf.frame_or_window = frame;
-		  buf.arg = prefix;
-		  kbd_buffer_store_event (&buf);
-		}
-
-	      buf.kind = MENU_BAR_EVENT;
-	      buf.frame_or_window = frame;
-	      buf.arg = entry;
-	      kbd_buffer_store_event (&buf);
-
-	      break;
-	    }
-	  i += MENU_ITEMS_ITEM_LENGTH;
-	}
-    }
-
-  SAFE_FREE ();
-}
-
-#endif /* USE_X_TOOLKIT || USE_GTK || HAVE_NS || HAVE_NTGUI || HAVE_HAIKU */
-
-#ifdef HAVE_NS
-/* As above, but return the menu selection instead of storing in kb buffer.
-   If KEYMAPS, return full prefixes to selection. */
-Lisp_Object
-find_and_return_menu_selection (struct frame *f, bool keymaps, void *client_data)
-{
-  Lisp_Object prefix, entry;
-  int i;
-  Lisp_Object *subprefix_stack;
-  int submenu_depth = 0;
-  USE_SAFE_ALLOCA;
-
-  prefix = entry = Qnil;
-  i = 0;
-  SAFE_ALLOCA_LISP (subprefix_stack, menu_items_used);
-
-  while (i < menu_items_used)
-    {
-      if (NILP (AREF (menu_items, i)))
-        {
-          subprefix_stack[submenu_depth++] = prefix;
-          prefix = entry;
-          i++;
-        }
-      else if (EQ (AREF (menu_items, i), Qlambda))
-        {
-          prefix = subprefix_stack[--submenu_depth];
-          i++;
-        }
-      else if (EQ (AREF (menu_items, i), Qt))
-        {
-          prefix
-            = AREF (menu_items, i + MENU_ITEMS_PANE_PREFIX);
-          i += MENU_ITEMS_PANE_LENGTH;
-        }
-      /* Ignore a nil in the item list.
-         It's meaningful only for dialog boxes.  */
-      else if (EQ (AREF (menu_items, i), Qquote))
-        i += 1;
-      else
-        {
-          entry
-            = AREF (menu_items, i + MENU_ITEMS_ITEM_VALUE);
-          if (aref_addr (menu_items, i) == client_data)
-            {
-              if (keymaps)
-                {
-                  int j;
-
-                  entry = list1 (entry);
-                  if (!NILP (prefix))
-                    entry = Fcons (prefix, entry);
-                  for (j = submenu_depth - 1; j >= 0; j--)
-                    if (!NILP (subprefix_stack[j]))
-                      entry = Fcons (subprefix_stack[j], entry);
-                }
-	      SAFE_FREE ();
-              return entry;
-            }
-          i += MENU_ITEMS_ITEM_LENGTH;
-        }
-    }
-  SAFE_FREE ();
-  return Qnil;
-}
-#endif  /* HAVE_NS */
 
 ptrdiff_t
 menu_item_width (const unsigned char *str)
@@ -1190,40 +670,22 @@ x_popup_menu_1 (Lisp_Object position, Lisp_Object menu)
 
 	XSETFASTINT (x, 0);
 	XSETFASTINT (y, 0);
-#ifdef HAVE_X_WINDOWS
-	if (FRAME_X_P (new_f))
-	  {
-	    /* Can't use mouse_position_hook for X since it returns
-	       coordinates relative to the window the mouse is in,
-	       we need coordinates relative to the edit widget always.  */
-	    if (new_f != 0)
-	      {
-		int cur_x, cur_y;
+	{
+	  Lisp_Object bar_window;
+	  enum scroll_bar_part part;
+	  Time time;
+	  void (*mouse_position_hook) (struct frame **, int,
+				       Lisp_Object *,
+				       enum scroll_bar_part *,
+				       Lisp_Object *,
+				       Lisp_Object *,
+				       Time *) =
+	    FRAME_TERMINAL (new_f)->mouse_position_hook;
 
-		x_relative_mouse_position (new_f, &cur_x, &cur_y);
-		/* cur_x/y may be negative, so use make_fixnum.  */
-		x = make_fixnum (cur_x);
-		y = make_fixnum (cur_y);
-	      }
-	  }
-	else
-#endif /* HAVE_X_WINDOWS */
-	  {
-	    Lisp_Object bar_window;
-	    enum scroll_bar_part part;
-	    Time time;
-	    void (*mouse_position_hook) (struct frame **, int,
-					 Lisp_Object *,
-					 enum scroll_bar_part *,
-					 Lisp_Object *,
-					 Lisp_Object *,
-					 Time *) =
-	      FRAME_TERMINAL (new_f)->mouse_position_hook;
-
-	    if (mouse_position_hook)
-	      (*mouse_position_hook) (&new_f, 1, &bar_window,
-				      &part, &x, &y, &time);
-	  }
+	  if (mouse_position_hook)
+	    (*mouse_position_hook) (&new_f, 1, &bar_window,
+				    &part, &x, &y, &time);
+	}
 
 	if (new_f != 0)
 	  XSETFRAME (window, new_f);
@@ -1304,13 +766,6 @@ x_popup_menu_1 (Lisp_Object position, Lisp_Object menu)
 	 That string is the title of the menu.  */
       prompt = Fkeymap_prompt (keymap);
 
-#if defined (USE_GTK) || defined (HAVE_NS)
-      if (STRINGP (prompt)
-	  && SCHARS (prompt) > 0
-	  && !NILP (Fget_text_property (make_fixnum (0), Qhide, prompt)))
-	title = Qnil;
-      else
-#endif
       if (!NILP (prompt))
 	title = prompt;
 
@@ -1368,40 +823,9 @@ x_popup_menu_1 (Lisp_Object position, Lisp_Object menu)
 
   unbind_to (specpdl_count, Qnil);
 
-#ifdef HAVE_WINDOW_SYSTEM
-  /* Hide a previous tip, if any.  */
-  if (!FRAME_TERMCAP_P (f))
-    Fx_hide_tip ();
-#endif
-
-#ifdef HAVE_NTGUI     /* FIXME: Is it really w32-specific?  --Stef  */
-  /* If resources from a previous popup menu still exist, does nothing
-     until the `menu_free_timer' has freed them (see w32fns.c). This
-     can occur if you press ESC or click outside a menu without selecting
-     a menu item.
-  */
-  if (current_popup_menu && FRAME_W32_P (f))
-    {
-      discard_menu_items ();
-      FRAME_DISPLAY_INFO (f)->grabbed = 0;
-      return Qnil;
-    }
-#endif
-
   record_unwind_protect_void (discard_menu_items);
 
   run_hook (Qx_pre_popup_menu_hook);
-
-#ifdef HAVE_WINDOW_SYSTEM
-  /* Cancel the hourglass timer.  Depending on how the show_menu_hook
-     is implemented, the hourglass window can either be mapped (or on
-     non-X systems, the hourglass cursor can be defined) either while
-     the menu is active, or while it is deactivated.  Both situations
-     lead to annoying cursor and/or screen flicker and a failure to
-     detect input immediately after a popup menu generated by Custom
-     is unmapped.  */
-  cancel_hourglass ();
-#endif
 
   /* Display them in a menu, but not if F is the initial frame that
      doesn't have its hooks set (e.g., in a batch session), because
@@ -1416,15 +840,6 @@ x_popup_menu_1 (Lisp_Object position, Lisp_Object menu)
     }
 
   unbind_to (specpdl_count, Qnil);
-
-#ifdef HAVE_NTGUI     /* W32 specific because other terminals clear
-			 the grab inside their `menu_show_hook's if
-			 it's actually required (i.e. there isn't a
-			 way to query the buttons currently held down
-			 after XMenuActivate). */
-  if (FRAME_W32_P (f))
-    FRAME_DISPLAY_INFO (f)->grabbed = 0;
-#endif
 
   if (error_name) error ("%s", error_name);
   return selection;
@@ -1597,13 +1012,6 @@ for instance using the window manager, then this produces a quit and
     {
       Lisp_Object selection
 	= FRAME_TERMINAL (f)->popup_dialog_hook (f, header, contents);
-#ifdef HAVE_NTGUI
-      /* NTGUI on Windows versions before Vista supports only simple
-	 dialogs with Yes/No choices.  For other dialogs, it returns the
-	 symbol 'unsupported--w32-dialog', as a signal for the caller to
-	 fall back to the emulation code.  */
-      if (!EQ (selection, Qunsupported__w32_dialog))
-#endif
 	return selection;
     }
   /* ... or emulate it with a menu.  */

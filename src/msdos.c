@@ -392,7 +392,6 @@ mouse_init (void)
 
 static int internal_terminal = 0;
 
-#ifndef HAVE_X_WINDOWS
 extern unsigned char ScreenAttrib;
 static int screen_face;
 
@@ -468,9 +467,6 @@ dos_direct_output (int y, int x, char *buf, int len)
   if (screen_virtual_segment)
     dosv_refresh_virtual_screen (t0, l0);
 }
-#endif
-
-#ifndef HAVE_X_WINDOWS
 
 static int blink_bit = -1;	/* the state of the blink bit at startup */
 
@@ -1761,9 +1757,6 @@ IT_set_frame_parameters (struct frame *f, Lisp_Object alist)
 
 extern void init_frame_faces (struct frame *);
 
-#endif /* !HAVE_X_WINDOWS */
-
-
 /* Do we need the internal terminal?  */
 
 void
@@ -1774,11 +1767,6 @@ internal_terminal_init (void)
   struct frame *sf = SELECTED_FRAME ();
   struct tty_display_info *tty;
 
-#ifdef HAVE_X_WINDOWS
-  if (!inhibit_window_system)
-    return;
-#endif
-
   /* If this is the initial terminal, we are done here.  */
   if (FRAME_INITIAL_P (sf))
     return;
@@ -1786,7 +1774,6 @@ internal_terminal_init (void)
   internal_terminal
     = (!noninteractive) && term && !strcmp (term, "internal");
 
-#ifndef HAVE_X_WINDOWS
   if (!internal_terminal || inhibit_window_system)
     {
       sf->output_method = output_termcap;
@@ -1860,7 +1847,6 @@ internal_terminal_init (void)
       init_frame_faces (sf);
       init_needed = 0;
     }
-#endif
 }
 
 void
@@ -1897,14 +1883,10 @@ initialize_msdos_display (struct terminal *term)
 int
 dos_get_saved_screen (char **screen, int *rows, int *cols)
 {
-#ifndef HAVE_X_WINDOWS
   *screen = startup_screen_buffer;
   *cols = startup_screen_size_X;
   *rows = startup_screen_size_Y;
   return *screen != (char *)0;
-#else
-  return 0;
-#endif
 }
 
 
@@ -2423,10 +2405,8 @@ dos_rawgetc (void)
   Mouse_HLInfo *hlinfo = MOUSE_HL_INFO (SELECTED_FRAME ());
   EVENT_INIT (event);
 
-#ifndef HAVE_X_WINDOWS
   /* Maybe put the cursor where it should be.  */
   IT_cmgoto (SELECTED_FRAME ());
-#endif
 
   /* The following condition is equivalent to `kbhit ()', except that
      it uses the bios to do its job.  This pleases DESQview/X.  */
@@ -2455,7 +2435,6 @@ dos_rawgetc (void)
 
       modifiers = dos_get_modifiers (&mask);
 
-#ifndef HAVE_X_WINDOWS
       if (!NILP (Vdos_display_scancodes))
 	{
 	  char buf[11];
@@ -2463,7 +2442,6 @@ dos_rawgetc (void)
 		   (unsigned) (sc&0xff), (unsigned) c, mask);
 	  dos_direct_output (screen_size_Y - 2, screen_size_X - 12, buf, 10);
 	}
-#endif
 
       if (sc == 0xe0)
 	{
@@ -2777,8 +2755,6 @@ dos_keyread (void)
     return dos_rawgetc ();
 }
 
-#ifndef HAVE_X_WINDOWS
-
 /* Simulation of X's menus.  Nothing too fancy here -- just make it work
    for now.
 
@@ -3293,7 +3269,6 @@ XMenuDestroy (Display *foo, XMenu *menu)
   xfree (menu);
   menu_help_message = prev_menu_help_message = NULL;
 }
-#endif /* !HAVE_X_WINDOWS */
 
 /* ----------------------- DOS / UNIX conversion --------------------- */
 
@@ -3555,11 +3530,6 @@ init_environment (int argc, char **argv, int skip_args)
      terminal is the default.  */
   setenv ("TERM", "internal", 0);
 
-#ifdef HAVE_X_WINDOWS
-  /* Emacs expects DISPLAY to be set.  */
-  setenv ("DISPLAY", "unix:0.0", 0);
-#endif
-
   /* SHELL is a bit tricky -- COMSPEC is the closest we come, but we must
      downcase it and mirror the backslashes.  */
   s = getenv ("COMSPEC");
@@ -3661,9 +3631,6 @@ dos_ttraw (struct tty_display_info *tty)
       have_mouse = 0;
 
       if (1
-#ifdef HAVE_X_WINDOWS
-	  && inhibit_window_system
-#endif
 	  )
 	{
 	  inregs.x.ax = 0x0021;
@@ -3681,10 +3648,8 @@ dos_ttraw (struct tty_display_info *tty)
 	  if (have_mouse)
 	    mouse_button_count = outregs.x.bx;
 
-#ifndef HAVE_X_WINDOWS
 	  /* Save the cursor shape used outside Emacs.  */
 	  outside_cursor = _farpeekw (_dos_ds, 0x460);
-#endif
 	}
 
       first_time = 0;
@@ -3706,7 +3671,6 @@ dos_ttcooked (void)
   setcbrk (break_stat);
   mouse_off ();
 
-#ifndef HAVE_X_WINDOWS
   /* Restore the cursor shape we found on startup.  */
   if (outside_cursor)
     {
@@ -3714,7 +3678,6 @@ dos_ttcooked (void)
       inregs.x.cx = outside_cursor;
       int86 (0x10, &inregs, &outregs);
     }
-#endif
 
   return (setmode (fileno (stdin), stdin_stat) != -1);
 }
@@ -4316,8 +4279,6 @@ syms_of_msdos (void)
   recent_doskeys = Fmake_vector (make_fixnum (NUM_RECENT_DOSKEYS), Qnil);
   staticpro (&recent_doskeys);
 
-#ifndef HAVE_X_WINDOWS
-
   /* The following two are from xfns.c:  */
   DEFSYM (Qreverse, "reverse");
 
@@ -4325,8 +4286,6 @@ syms_of_msdos (void)
 	       doc: /* Glyph to display instead of chars not supported by current codepage.
 This variable is used only by MS-DOS terminals.  */);
   Vdos_unsupported_char_glyph = make_fixnum ('\177');
-
-#endif
 
   defsubr (&Srecent_doskeys);
   defsubr (&Smsdos_long_file_names);

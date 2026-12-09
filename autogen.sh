@@ -240,7 +240,7 @@ Please report any problems with this script to bug-gnu-emacs@gnu.org .'
   fi                            # do_check
 
   # Stale caches can confuse autoconf.
-  rm -fr autom4te.cache exec/autom4te.cache || exit
+  rm -fr autom4te.cache || exit
 
   # In build-aux save config.guess, config.sub and install-sh
   # in case autoreconf overwrites them, as we rely on the copies
@@ -267,22 +267,8 @@ Please report any problems with this script to bug-gnu-emacs@gnu.org .'
   ## Use autoreconf's -f option in case autoreconf itself has changed.
   autoreconf -fi -I m4 || exit
 
-  echo "Building 'aclocal.m4' in exec ..."
-
-  # Create a placeholder aclocal.m4 in exec, preventing autoreconf
-  # from running aclocal.
-
-  echo "" > exec/aclocal.m4
-
-  echo "Running 'autoreconf -fi' in exec ..."
-
-  # Now, run autoreconf inside the exec directory to generate its
-  # configure script.
-  autoreconf -fi exec || exit
-
-  # Restore config.guess etc. in build-aux, and copy them to exec.
+  # Restore config.guess etc. in build-aux.
   for file in config.guess config.sub install-sh; do
-    cp build-aux/$file.tmp exec/$file &&
     mv build-aux/$file.tmp build-aux/$file || exit
   done
 fi

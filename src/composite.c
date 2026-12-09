@@ -956,18 +956,6 @@ autocmp_chars (Lisp_Object rule, ptrdiff_t charpos, ptrdiff_t bytepos,
     return unbind_to (count, Qnil);
   to = limit = charpos + len;
   font_object = win->frame;
-#ifdef HAVE_WINDOW_SYSTEM
-  struct frame *f = XFRAME (font_object);
-  if (FRAME_WINDOW_P (f))
-    {
-      font_object = font_range (charpos, bytepos, &to, win, face, string, ch);
-      if (! FONT_OBJECT_P (font_object)
-	  || (! NILP (re)
-	      && to < limit
-	      && (fast_looking_at (re, charpos, bytepos, to, -1, string) <= 0)))
-	return unbind_to (count, Qnil);
-    }
-#endif
   lgstring = Fcomposition_get_gstring (pos, make_fixnum (to), font_object,
 				       string);
   if (NILP (LGSTRING_ID (lgstring)))

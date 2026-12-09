@@ -155,13 +155,6 @@ extern char *getenv ();
 /* This is used to hold UTF-8 encoded file names.  */
 #define MAX_UTF8_PATH   (MAXPATHLEN * 4)
 
-#ifdef HAVE_NTGUI
-# ifndef HAVE_WINDOW_SYSTEM
-#  define HAVE_WINDOW_SYSTEM 1
-#  define POLL_FOR_INPUT 1
-# endif
-#endif
-
 /* Get some redefinitions in place.  */
 
 #ifdef emacs

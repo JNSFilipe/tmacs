@@ -28,8 +28,6 @@ void dos_cleanup (void);
 void syms_of_dosfns (void);
 void init_dosfns (void);
 
-#ifndef HAVE_X_WINDOWS
 extern int         msdos_stdcolor_idx  (const char *);
 extern Lisp_Object msdos_stdcolor_name (int);
 extern void        x_set_title (struct frame *, Lisp_Object);
-#endif

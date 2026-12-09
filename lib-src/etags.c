@@ -97,7 +97,6 @@ University of California, as described above. */
 
 #ifdef WINDOWSNT
 # include <direct.h>
-# undef HAVE_NTGUI
 # undef  DOS_NT
 # define DOS_NT
 /* The WINDOWSNT build doesn't use Gnulib's fcntl.h.  */

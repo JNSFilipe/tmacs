@@ -26,35 +26,6 @@ dnl Note this is parsed by (at least) make-dist and lisp/cedet/ede/emacs.el.
 AC_INIT([GNU Emacs], [32.0.50], [bug-gnu-emacs@gnu.org], [],
   [https://www.gnu.org/software/emacs/])
 
-if test "$XCONFIGURE" = "android"; then
-  # configure is being called recursively to configure Emacs for
-  # Android!
-  AC_MSG_NOTICE([called to recursively configure Emacs for Android.])
-  # Set CC to ANDROID_CC and CFLAGS to ANDROID_CFLAGS.
-  CC=$ANDROID_CC
-  # Set -Wno-implicit-function-declaration.  Building Emacs for older
-  # versions of Android requires configure tests to fail if the
-  # functions are not defined, as the Android library in the NDK
-  # defines subroutines that are not available in the headers being
-  # used.
-  CFLAGS="$ANDROID_CFLAGS -Werror=implicit-function-declaration"
-  # Don't explicitly enable support for large files unless Emacs is
-  # being built for API 21 or later.  Otherwise, mmap does not work.
-  #
-  # Moreover, 64-bit variants of file IO functions in the C library are
-  # liable to fail with ENOSYS or EINVAL on earlier API versions, and as
-  # such their definitions must be explicitly disabled on NDK releases
-  # that enable them by default.
-  AS_IF([test "$ANDROID_SDK" -lt "21"], [
-    CFLAGS="$CFLAGS -D_FILE_OFFSET_BITS=32"
-    enable_largefile=no
-    enable_year2038=no])
-  # C23 cannot be enabled for Android builds on account of
-  # incompatibilities in many external dependencies (glib, librsvg,
-  # etc.) and system headers.
-  ac_cv_prog_cc_c23=no
-fi
-
 dnl Set emacs_config_options to the options of 'configure', quoted for the shell,
 dnl and then quoted again for a C string.  Separate options with spaces.
 dnl Add some environment variables, if they were passed via the environment
@@ -155,70 +126,8 @@ MAKE=$ac_cv_path_MAKE
 export MAKE
 
 dnl Canonicalize the configuration name.
-if test "$XCONFIGURE" = "android"; then
-  dnl Set host to whatever Android system Emacs is being configured
-  dnl for.  Determine this by looking at the output of ANDROID_CC.
-
-  AC_MSG_CHECKING([the cross-compiler's target])
-  cc_target=`${CC} -v 2>&1 | sed -n 's/Target: //p'`
-  case "$cc_target" in
-    *android*) host_alias=$cc_target
-    ;;
-    *) AC_MSG_ERROR([The cross compiler does not compile for Android.
-Please verify that you specified the correct compiler in the ANDROID_CC
-variable when you ran configure.])
-    ;;
-  esac
-  AC_MSG_RESULT([$host_alias])
-fi
-
 AC_CANONICAL_HOST
 AC_CANONICAL_BUILD
-
-AS_IF([test "$XCONFIGURE" = "android"],[
-  # Initialize the Android NDK build system.  Make sure to use the
-  # passed through NDK path.
-  # Make sure to pass through the CFLAGS, as older versions of the
-  # NDK require them to be able to find system includes.
-  with_ndk_path="$android_ndk_path"
-  with_ndk_cxx="$android_ndk_cxx"
-  ndk_INIT([$android_abi], [$ANDROID_SDK], [cross/ndk-build],
-           [$ANDROID_CFLAGS])
-
-  # At the same time, configure libexec with the build directory
-  # set to `exec'.
-  AS_MKDIR_P([exec])
-
-  # Enter exec and configure it, using the C compiler as both the
-  # assembler and the linker; it is for this reason that
-  # AC_CONFIG_SUBDIRS is not suitable in this context.  Establish the
-  # absolute name of the source directory.
-  # N.B. that the linker is actually cc, so pass -nostdlib, lest
-  # the crt be linked in.  Likewise for as.
-
-  AS_CASE([$srcdir], [.], [emacs_srcdir=`pwd`],
-    [[[\\/]* | ?:[\\/]*]], [emacs_srcdir=$srcdir],
-    [*], [emacs_srcdir=`pwd`/$srcdir])
-
-  AC_MSG_NOTICE([configuring in `exec'])
-
-  # Derive a name for a cache file for this configure script from the
-  # current, if specified.
-  exec_cache_file=
-  AS_CASE([$cache_file], [/dev/null | ""], [],
-    [[[\\/]* | ?:[\\/]*]], [exec_cache_file="--cache-file=$cache_file.2"],
-    [*], [exec_cache_file="--cache-file=../$cache_file.2"])
-  OLDCWD=`pwd`
-  cd exec
-  $CONFIG_SHELL $emacs_srcdir/exec/configure		\
-		--host=$host "CC=$CC" "LD=$CC" "AS=$CC"	\
-		"AR=$AR" "CFLAGS=$CFLAGS" $exec_cache_file
-  emacs_val=$?
-  cd $OLDCWD
-
-  AS_IF([test "$emacs_val" != "0"],
-    [AC_MSG_ERROR([failed to configure in `exec'])])
-])
 
 case $host in
  *-mingw*)
@@ -299,13 +208,6 @@ AC_ARG_WITH([all],
   [with_features=$withval],
   [with_features=yes])
 
-dnl ARCH_INDEPENDENT_CONFIG_FILES(FILE...)
-dnl Like AC_CONFIG_FILES(FILE).  However, do not generate this
-dnl   if configure is being called recursively in preparation
-dnl   for cross-compilation.
-AC_DEFUN([ARCH_INDEPENDENT_CONFIG_FILES], [
-  AS_IF([test "$XCONFIGURE" != "android"], [AC_CONFIG_FILES([$1])])])
-
 dnl OPTION_DEFAULT_OFF(NAME, HELP-STRING)
 dnl Create a new --with option that defaults to being disabled.
 dnl NAME is the base name of the option.  The shell variable with_NAME
@@ -362,12 +264,8 @@ AC_ARG_WITH([mailutils],
       installed])],
   [],
   [AS_IF([test "$with_features" != "no"],
-   [with_mailutils=yes-unless-android
-    AS_IF([test "x$XCONFIGURE" != "xandroid"],
-     [(movemail --version) >/dev/null 2>&1 || with_mailutils=no],
-     [dnl Don't check for movemail if cross-compiling.
-      dnl instead, default to false.
-      with_mailutils=no])])])
+   [with_mailutils=yes
+    (movemail --version) >/dev/null 2>&1 || with_mailutils=no])])
 
 AC_ARG_WITH([pop],
   [AS_HELP_STRING([--with-pop],
@@ -504,31 +402,6 @@ if test "${systemduserunitdir}" = "no"; then
 fi
 AC_SUBST([systemduserunitdir])
 
-dnl FIXME currently it is not the last.
-dnl This should be the last --with option, because --with-x is
-dnl added later on when we find the file name of X, and it's best to
-dnl keep them together visually.
-AC_ARG_WITH([x-toolkit],[AS_HELP_STRING([--with-x-toolkit=KIT],
- [use an X toolkit (KIT one of: yes or gtk, gtk2, gtk3, lucid or athena, motif, no)])],
-[	  case "${withval}" in
-	    y | ye | yes )	val=gtk ;;
-	    n | no )		val=no  ;;
-	    l | lu | luc | luci | lucid )	val=lucid ;;
-	    a | at | ath | athe | athen | athena )	val=athena ;;
-	    m | mo | mot | moti | motif )	val=motif ;;
-	    g | gt | gtk  )	val=gtk ;;
-	    gtk2  )	val=gtk2 ;;
-	    gtk3  )	val=gtk3 ;;
-	    * )
-AC_MSG_ERROR(['--with-x-toolkit=$withval' is invalid;
-this option's value should be 'yes', 'no', 'lucid', 'athena', 'motif', 'gtk',
-'gtk2' or 'gtk3'.  'yes' and 'gtk' are synonyms.
-'athena' and 'lucid' are synonyms.])
-	    ;;
-	  esac
-	  with_x_toolkit=$val
-])
-
 OPTION_DEFAULT_OFF([wide-int],
   [prefer wide Emacs integers (typically 62-bit);
    on 32-bit hosts, this allows buffer and string size up to 2GB,
@@ -540,49 +413,14 @@ fi
 
 dnl _ON results in a '--without' option in the --help output, so
 dnl the help text should refer to "don't compile", etc.
-with_xpm_set=${with_xpm+set}
-OPTION_DEFAULT_ON([xpm],[don't compile with XPM image support])
-OPTION_DEFAULT_ON([jpeg],[don't compile with JPEG image support])
-OPTION_DEFAULT_ON([tiff],[don't compile with TIFF image support])
-OPTION_DEFAULT_ON([gif],[don't compile with GIF image support])
-OPTION_DEFAULT_ON([png],[don't compile with PNG image support])
-OPTION_DEFAULT_ON([rsvg],[don't compile with SVG image support])
-OPTION_DEFAULT_ON([webp],[don't compile with WebP image support])
 OPTION_DEFAULT_ON([sqlite3],[don't compile with sqlite3 support])
 OPTION_DEFAULT_ON([lcms2],[don't compile with Little CMS support])
 OPTION_DEFAULT_ON([libsystemd],[don't compile with libsystemd support])
-OPTION_DEFAULT_ON([cairo],[don't compile with Cairo drawing])
-OPTION_DEFAULT_OFF([cairo-xcb], [use XCB surfaces for Cairo support])
 OPTION_DEFAULT_ON([xml2],[don't compile with XML parsing support])
-OPTION_DEFAULT_OFF([imagemagick],[compile with ImageMagick image support])
-OPTION_DEFAULT_ON([native-image-api], [don't use native image APIs (GDI+ on Windows)])
 OPTION_DEFAULT_IFAVAILABLE([tree-sitter], [compile with tree-sitter])
-
-OPTION_DEFAULT_ON([xft],[don't use XFT for anti aliased fonts])
-OPTION_DEFAULT_ON([harfbuzz],[don't use HarfBuzz for text shaping])
-OPTION_DEFAULT_ON([libotf],[don't use libotf for OpenType font support])
-OPTION_DEFAULT_ON([m17n-flt],[don't use m17n-flt for text shaping])
-
-OPTION_DEFAULT_ON([toolkit-scroll-bars],[don't use Motif/Xaw3d/GTK toolkit scroll bars])
-OPTION_DEFAULT_ON([xaw3d],[don't use Xaw3d])
-OPTION_DEFAULT_ON([xim],[at runtime, default X11 XIM to off])
-OPTION_DEFAULT_ON([xdbe],[don't use X11 double buffering support])
-AC_ARG_WITH([ns],[AS_HELP_STRING([--with-ns],
-[use Nextstep (macOS Cocoa or GNUstep) windowing system.
-On by default on macOS.])],[],[with_ns=maybe])
-OPTION_DEFAULT_OFF([w32], [use native MS Windows GUI in a Cygwin build])
-OPTION_DEFAULT_OFF([pgtk], [use GTK to support window systems other than X])
 
 OPTION_DEFAULT_ON([gpm],[don't use -lgpm for mouse support on a GNU/Linux console])
 OPTION_DEFAULT_IFAVAILABLE([dbus],[compile with D-Bus support])
-AC_ARG_WITH([gconf],[AS_HELP_STRING([--with-gconf],
-[compile with Gconf support (Gsettings replaces this)])],[],
-[if test $with_features = yes; then
-with_gconf=maybe
-else
-with_gconf=no
-fi])
-OPTION_DEFAULT_ON([gsettings],[don't compile with GSettings support])
 dnl Override the AC_ARG_WITH in gl_LIBSELINUX, defaulting to "yes"
 dnl if --with-all and to "maybe" otherwise.
 AC_ARG_WITH([selinux],
@@ -595,19 +433,7 @@ OPTION_DEFAULT_ON([zlib],[don't compile with zlib decompression support])
 OPTION_DEFAULT_ON([modules],[don't compile with dynamic modules support])
 OPTION_DEFAULT_ON([threads],[don't compile with elisp threading support])
 OPTION_DEFAULT_OFF([cygwin32-native-compilation],[use native compilation on 32-bit Cygwin])
-OPTION_DEFAULT_ON([xinput2],[don't use version 2 of the X Input Extension for input])
 OPTION_DEFAULT_OFF([small-ja-dic],[generate a smaller-size Japanese dictionary])
-OPTION_DEFAULT_OFF([android],[cross-compile Android application package])
-OPTION_DEFAULT_ON([android-debug],[don't build Emacs as a debug package on Android])
-
-# Find out of Android support is enabled and mailutils has defaulted
-# to `yes-unless-android'.  Disable it if so.
-
-AS_IF([test "x$with_mailutils" = "xyes-unless-android"],
-  [AS_IF([test "x$with_android" != "xno"],
-     [with_mailutils=no],
-     [with_mailutils=yes])])
-
 # Clear with_mailutils if it's set to no.
 
 AS_IF([test "$with_mailutils" = no],
@@ -618,10 +444,6 @@ AS_IF([test x"$with_mailutils" = xyes],
      [Define to 1 if Emacs was configured with mailutils])])
 
 AC_SUBST([with_mailutils])
-
-AC_ARG_WITH([shared-user-id],
-  [AS_HELP_STRING([--with-shared-user-id=ID],
-    [use the given shared user ID in Android builds])])
 
 AC_ARG_WITH([file-notification],[AS_HELP_STRING([--with-file-notification=LIB],
  [use a file notification library (LIB one of: yes, inotify, kqueue, gfile, w32, no)])],
@@ -634,22 +456,13 @@ AC_ARG_WITH([file-notification],[AS_HELP_STRING([--with-file-notification=LIB],
     w | w3 | w32 )	val=w32 ;;
     * ) AC_MSG_ERROR(['--with-file-notification=$withval' is invalid;
 this option's value should be 'yes', 'no', 'inotify', 'kqueue', 'gfile' or 'w32'.
-'yes' is a synonym for 'w32' on MS-Windows, for 'no' on Nextstep,
+'yes' is a synonym for 'w32' on MS-Windows,
 otherwise for the first of 'inotify', 'kqueue' or 'gfile' that is usable.])
     ;;
    esac
    with_file_notification=$val
  ],
  [with_file_notification=$with_features])
-
-OPTION_DEFAULT_OFF([xwidgets],
-  [enable use of xwidgets in Emacs buffers (requires gtk3 or macOS Cocoa)])
-
-OPTION_DEFAULT_OFF([be-app],
-  [enable use of Haiku's Application Kit as a window system])
-
-OPTION_DEFAULT_OFF([be-cairo],
-  [enable use of cairo under Haiku's Application Kit])
 
 ## Makefile.in needs the cache file name.
 AC_SUBST([cache_file])
@@ -672,22 +485,6 @@ case ${with_gameuser} in
   :*) gamegroup=${with_gameuser#:} ;;
   *) gameuser=${with_gameuser} ;;
 esac
-
-AC_ARG_WITH([gnustep-conf],
-[AS_HELP_STRING([--with-gnustep-conf=FILENAME],
-   [name of GNUstep configuration file to use on systems where the command
-    'gnustep-config' does not work; default $GNUSTEP_CONFIG_FILE, or
-    /etc/GNUstep/GNUstep.conf])])
-test "X${with_gnustep_conf}" != X && test "${with_gnustep_conf}" != yes && \
-  GNUSTEP_CONFIG_FILE="${with_gnustep_conf}"
-test "X$GNUSTEP_CONFIG_FILE" = "X" && \
-     GNUSTEP_CONFIG_FILE=/etc/GNUstep/GNUstep.conf
-
-AC_ARG_ENABLE([ns-self-contained],
-[AS_HELP_STRING([--disable-ns-self-contained],
-                [disable self contained build under NeXTstep])],
-   [EN_NS_SELF_CONTAINED=$enableval],
-   [EN_NS_SELF_CONTAINED=yes])
 
 locallisppathset=no
 AC_ARG_ENABLE([locallisppath],
@@ -738,51 +535,37 @@ do
 done
 IFS="$ac_save_IFS"
 
-# This environment variable is used to signal that checking should be
-# enabled on Android.  When that happens, simply enable checking for
-# the cross-compiled Android binary.
-
-AS_IF([test "x$XCONFIGURE" = "xandroid" \
-       && test "x$android_enable_checking" = "xyes"],
-  [ac_enable_checking=yes])
-
-# There is little point in enabling checking in the build machine if
-# cross-compiling for Android.
-AS_IF([test "$with_android" = no || test -n "$XCONFIGURE"],[
-  if test x$ac_enable_checking != x ; then
-    AC_DEFINE([ENABLE_CHECKING], [1],
-  [Define to 1 if expensive run-time data type and consistency checks are enabled.])
-  fi
-  if $CHECK_STRUCTS; then
-    AC_DEFINE([CHECK_STRUCTS], [1],
-      [Define this to check whether someone updated the portable dumper
-       code after changing the layout of a structure that it uses.
-       If you change one of these structures, check that the pdumper.c
-       code is still valid, and update the pertinent hash in pdumper.c
-       by manually copying the hash from the newly-generated dmpstruct.h.])
-  fi
-  AC_SUBST([CHECK_STRUCTS])
-  if test x$ac_gc_check_stringbytes != x ; then
-    AC_DEFINE([GC_CHECK_STRING_BYTES], [1],
-  [Define this temporarily to hunt a bug.  If defined, the size of
-     strings is redundantly recorded in sdata structures so that it can
-     be compared to the sizes recorded in Lisp strings.])
-  fi
-  if test x$ac_gc_check_string_overrun != x ; then
-    AC_DEFINE([GC_CHECK_STRING_OVERRUN], [1],
-  [Define this to check for short string overrun.])
-  fi
-  if test x$ac_gc_check_string_free_list != x ; then
-    AC_DEFINE([GC_CHECK_STRING_FREE_LIST], [1],
-  [Define this to check the string free list.])
-  fi
-  if test x$ac_glyphs_debug != x ; then
-    AC_DEFINE([GLYPH_DEBUG], [1],
-  [Define this to enable glyphs debugging code.])
-  fi
-],[AS_IF([test "x$ac_enable_checking" != x],
-    [android_enable_checking=yes
-     export android_enable_checking])])
+if test x$ac_enable_checking != x ; then
+  AC_DEFINE([ENABLE_CHECKING], [1],
+[Define to 1 if expensive run-time data type and consistency checks are enabled.])
+fi
+if $CHECK_STRUCTS; then
+  AC_DEFINE([CHECK_STRUCTS], [1],
+    [Define this to check whether someone updated the portable dumper
+     code after changing the layout of a structure that it uses.
+     If you change one of these structures, check that the pdumper.c
+     code is still valid, and update the pertinent hash in pdumper.c
+     by manually copying the hash from the newly-generated dmpstruct.h.])
+fi
+AC_SUBST([CHECK_STRUCTS])
+if test x$ac_gc_check_stringbytes != x ; then
+  AC_DEFINE([GC_CHECK_STRING_BYTES], [1],
+[Define this temporarily to hunt a bug.  If defined, the size of
+   strings is redundantly recorded in sdata structures so that it can
+   be compared to the sizes recorded in Lisp strings.])
+fi
+if test x$ac_gc_check_string_overrun != x ; then
+  AC_DEFINE([GC_CHECK_STRING_OVERRUN], [1],
+[Define this to check for short string overrun.])
+fi
+if test x$ac_gc_check_string_free_list != x ; then
+  AC_DEFINE([GC_CHECK_STRING_FREE_LIST], [1],
+[Define this to check the string free list.])
+fi
+if test x$ac_glyphs_debug != x ; then
+  AC_DEFINE([GLYPH_DEBUG], [1],
+[Define this to enable glyphs debugging code.])
+fi
 
 AC_ARG_ENABLE([gc-mark-trace],
  [AS_HELP_STRING([--disable-gc-mark-trace],
@@ -818,11 +601,6 @@ AC_ARG_ENABLE([autodepend],
 		 Requires gcc, enabled if found.])],
 [ac_enable_autodepend="${enableval}"],[ac_enable_autodepend=yes])
 
-AC_ARG_ENABLE([gtk-deprecation-warnings],
-[AS_HELP_STRING([--enable-gtk-deprecation-warnings],
-		[Show Gtk+/Gdk deprecation warnings for Gtk+ >= 3.0])],
-[ac_enable_gtk_deprecation_warnings="${enableval}"],[])
-
 BUILD_DETAILS=
 AC_ARG_ENABLE([build-details],
   [AS_HELP_STRING([--disable-build-details],
@@ -830,566 +608,6 @@ AC_ARG_ENABLE([build-details],
 		   names, time stamps, etc. from the output.])],
   [test "$enableval" = no && BUILD_DETAILS=--no-build-details])
 AC_SUBST([BUILD_DETAILS])
-
-# JAVA_PUSH_LINT(OPT)
-# -------------------
-# Check if javac supports the diagnostic flag -Xlint:OPT.
-# If it does, add it to WARN_JAVAFLAGS.
-
-AC_DEFUN([JAVA_PUSH_LINT],
-[
-  AC_CACHE_CHECK([whether Java compiler accepts -Xlint:$1],
-    [emacs_cv_javac_knows_lint_$1],
-    AS_IF([rm -f conftest.class
-cat << EOF > conftest.java
-
-class conftest
-{
-
-}
-
-EOF
-("$JAVAC" -Xlint:$1 conftest.java 2>&AS_MESSAGE_LOG_FD) \
-  && rm -f conftest.class], [emacs_cv_javac_knows_lint_$1=yes],
-     [emacs_cv_javac_knows_lint_$1=no]))
-
-  AS_IF([test "$emacs_cv_javac_knows_lint_$1" = "yes"],
-    [WARN_JAVAFLAGS="$WARN_JAVAFLAGS -Xlint:$1"])
-])
-
-# Start Android configuration.  This is done in three steps:
-
-# First, the SDK tools needed to build the Android package on the host
-# are found.
-
-# Then, configure is called inside itself with the NDK C and C++
-# compilers, and the Makefiles generated, along with config.h, are
-# renamed to end with .android.
-
-# Finally, configure continues to configure the Emacs binary that will
-# run on the host.
-
-ANDROID=
-JAVAC=
-AAPT=
-JARSIGNER=
-APKSIGNER=
-ZIPALIGN=
-DX=
-ANDROID_JAR=
-ANDROID_ABI=
-WARN_JAVAFLAGS=
-ANDROID_SHARED_USER_ID=
-ANDROID_SHARED_USER_NAME=
-IS_D8_R8=
-
-# This is a list of Makefiles that have alternative versions for
-# Android.
-android_makefiles="lib/Makefile lib/gnulib.mk lib-src/Makefile src/Makefile"
-
-# This is whether or not to package mailutils into the executable.
-emacs_use_mailutils=
-
-AC_ARG_VAR([ANDROID_CC], [The Android C cross-compiler.])
-AC_ARG_VAR([SDK_BUILD_TOOLS], [Name of directory holding Android SDK build-tools.])
-AC_ARG_VAR([ANDROID_CFLAGS], [Flags given to the Android C cross-compiler.])
-AC_ARG_VAR([JAVAC], [Java compiler path.  Used for Android.])
-AC_ARG_VAR([JARSIGNER], [Java package signer path.  Used for Android.])
-AC_ARG_VAR([APKSIGNER], [Android package signer path.  Used for Android.])
-AC_ARG_VAR([SDK_BUILD_TOOLS], [Path to the Android SDK build tools.])
-AC_ARG_VAR([ZIP], [Path to the `zip' utility.])
-
-if test "$with_android" = "yes"; then
-   AC_MSG_ERROR([Please specify the path to the Android.jar file, like so:
-
-  ./configure --with-android=/path/to/android.jar
-
-along with the path to the SDK build-tools (this is the directory with
-tools such as aapt, dx, and aidl):
-
-              SDK_BUILD_TOOLS=/path/to/sdk-build-tools
-
-The cross-compiler should then be specified:
-
-              ANDROID_CC=/path/to/armv7a-linux-androideabi19-clang
-
-In addition, you may pass any special arguments to the cross-compiler
-via the ANDROID_CFLAGS environment variable.])
-elif test "$with_android" = "no" || test "$with_android" = ""; then
-  ANDROID=no
-else
-  AC_CHECK_PROGS([JAVAC], [javac])
-  if test "$JAVAC" = ""; then
-    AC_MSG_ERROR([The Java compiler required to build Emacs was not found.
-Please make sure `javac' can be found on your path, or alternatively specify
-the path to your Java compiler before configuring Emacs, like so:
-
-  JAVAC=/opt/jdk/bin/javac ./configure --with-android])
-  fi
-
-  AC_CHECK_PROGS([JARSIGNER], [jarsigner])
-  if test "$JARSIGNER" = ""; then
-    AC_MSG_ERROR([The Java package signing utility was not found.
-Please make sure `jarsigner' can be found on your path, or alternatively
-specify its location before configuring Emacs, like so:
-
-  JARSIGNER=/opt/jdk/bin/jarsigner ./configure --with-android])
-  fi
-
-  AC_CACHE_CHECK([whether the Java compiler works],
-    [emacs_cv_working_javac],
-    AS_IF([rm -f conftest.class
-cat << EOF > conftest.java
-
-import android.app.Activity;
-import android.os.Bundle;
-
-class conftest extends Activity
-{
-  @Override
-  public void
-  onCreate (Bundle savedInstanceState)
-  {
-    super.onCreate (savedInstanceState);
-  }
-}
-
-EOF
-("$JAVAC" -classpath "$with_android" -target 1.7 -source 1.7 conftest.java \
-  -d . >&AS_MESSAGE_LOG_FD 2>&1) && test -s conftest.class && rm -f conftest.class],
-          [emacs_cv_working_javac=yes],
-          [emacs_cv_working_javac=no]))
-
-  if test "$emacs_cv_working_javac" = "no"; then
-    AC_MSG_ERROR([The Java compiler does not work, or you did not specify
-a valid path to android.jar.  See config.log for more details.])
-  fi
-
-  AC_CACHE_CHECK([whether android.jar is new enough],
-    [emacs_cv_android_x_or_later],
-    AS_IF([rm -f conftest.class
-cat << EOF > conftest.java
-
-import android.os.Build;
-
-class conftest
-{
-  private static int test = Build.VERSION_CODES.CINNAMON_BUN;
-}
-
-EOF
-("$JAVAC" -classpath "$with_android" -target 1.7 -source 1.7 conftest.java \
-  -d . >&AS_MESSAGE_LOG_FD 2>&1) && test -s conftest.class && rm -f conftest.class],
-          [emacs_cv_android_w_or_later=yes],
-          [emacs_cv_android_w_or_later=no]))
-
-  if test "$emacs_cv_android_w_or_later" = "no"; then
-    AC_MSG_ERROR([Emacs must be built with an android.jar file produced for \
-Android 17 (CINNAMON_BUN) or later.])
-  fi
-
-  dnl See if the Java compiler supports the `--release' option which
-  dnl makes it check for and prevent using features introduced after
-  dnl Java 1.7.
-
-  AC_CACHE_CHECK([whether javac accepts --release 7],
-    [emacs_cv_javac_release_7], AS_IF([rm -f conftest.class
-cat << EOF > conftest.java
-
-class conftest
-{
-
-}
-
-EOF
-("$JAVAC" --release 7 conftest.java 2>&AS_MESSAGE_LOG_FD) \
-  && rm -f conftest.class],
-      [emacs_cv_javac_release_7=yes],
-      [emacs_cv_javac_release_7=no]))
-
-  if test "$emacs_cv_javac_release_7" = "yes"; then
-    WARN_JAVAFLAGS="$WARN_JAVAFLAGS --release 7"
-  else
-    dnl If not, just make sure the generated bytecode is correct.
-    WARN_JAVAFLAGS="$WARN_JAVAFLAGS -target 1.7 -source 1.7"
-  fi
-
-  dnl Enable some useful Java linting options.
-  JAVA_PUSH_LINT([deprecation])
-  JAVA_PUSH_LINT([cast])
-  JAVA_PUSH_LINT([divzero])
-  JAVA_PUSH_LINT([nonempty])
-  JAVA_PUSH_LINT([empty])
-  JAVA_PUSH_LINT([finally])
-  JAVA_PUSH_LINT([overrides])
-  JAVA_PUSH_LINT([path])
-  JAVA_PUSH_LINT([serial])
-  JAVA_PUSH_LINT([unchecked])
-
-  # Get the name of the android.jar file.
-  ANDROID_JAR="$with_android"
-
-  # Substitute this into java/Makefile.
-  AC_SUBST([WARN_JAVAFLAGS])
-
-  AC_PATH_PROGS([AAPT], [aapt], [], "${SDK_BUILD_TOOLS}:$PATH")
-  if test "$AAPT" = ""; then
-    AC_MSG_ERROR([The Android asset packaging tool was not found.
-Please verify that the path to the SDK build tools you specified is correct])
-  fi
-
-  AC_PATH_PROGS([APKSIGNER], [apksigner], [], "${SDK_BUILD_TOOLS}:$PATH")
-  if test "$APKSIGNER" = ""; then
-    AC_MSG_ERROR([The Android package signing tool was not found.
-Please verify that the path to the SDK build tools you specified is correct])
-  fi
-
-  AC_PATH_PROGS([D8], [d8], [], "${SDK_BUILD_TOOLS}:$PATH")
-  if test "$D8" = ""; then
-    AC_MSG_ERROR([The Android dexer was not found.
-Please verify that the path to the SDK build tools you specified is correct])
-  fi
-
-  # Locate any d8.jar within the SDK build tools directory.  The R8
-  # optimizing compiler is also present in this bundle, and it generates
-  # far superior code.
-  emacs_val=`which $D8`
-  emacs_val=`AS_DIRNAME([$emacs_val])`/lib/d8.jar
-  AS_IF([test -f "$emacs_val"],
-    [AC_CACHE_CHECK([whether d8.jar coresident with d8 binary provides r8],
-       [emacs_cv_d8_provides_r8],
-       [AS_IF([java -cp "$emacs_val" com.android.tools.r8.R8 --help &>/dev/null],
-         [emacs_cv_d8_provides_r8=yes], [emacs_cv_d8_provides_r8=no])])])
-  AS_IF([test "$emacs_cv_d8_provides_r8" = "yes"],
-    # And substitute it for D8 if present.
-    [D8="java -cp $emacs_val com.android.tools.r8.R8"
-     IS_D8_R8=yes])
-
-  AC_PATH_PROGS([ZIPALIGN], [zipalign], [], "${SDK_BUILD_TOOLS}:$PATH")
-  if test "ZIPALIGN" = ""; then
-    AC_MSG_ERROR([The Android ZIP archive alignment utility was not found.
-Please verify that the path to the SDK build tools you specified is correct]);
-  fi
-
-  dnl Now configure Emacs to generate binaries for Android.  After the
-  dnl configuration completes, move the generated Makefiles.
-
-  if test "$ANDROID_CC" = ""; then
-    AC_MSG_ERROR([Please specify the path to the Android cross-compiler
-for your machine.  For example:
-
-  ANDROID_CC=/path/to/armv7a-linux-androideabi19-clang    \\
-    ./configure --with-android])
-  fi
-
-  dnl Obtain the cross compiler's target to find out where binaries go
-  dnl in the resulting package.
-
-  AC_MSG_CHECKING([for the kind of Android system Emacs is being built for])
-  cc_target=`${ANDROID_CC} -v 2>&1 | sed -n 's/Target: //p'`
-  case "$cc_target" in
-[
-    *i[3-6]86*) android_abi=x86
-      ;;
-    *x86_64*) android_abi=x86_64
-      ;;
-    *aarch64*) android_abi=arm64-v8a
-      ;;
-    *arm*v7a*) android_abi=armeabi-v7a
-      ;;
-    *mips64*) android_abi=mips64
-      ;;
-    *mips*) android_abi=mips
-      ;;
-    *arm*) android_abi=armeabi
-      ;;
-]
-    *) AC_MSG_ERROR([configure could not determine the type of Android \
-binary Emacs is being configured for.  Please port this configure script \
-to your Android system, or verify that you specified the correct compiler \
-in the ANDROID_CC variable when you ran configure.
-
-The compiler target is: $cc_target])
-      ;;
-  esac
-  AC_MSG_RESULT([$android_abi])
-
-  ANDROID_ABI=$android_abi
-
-  dnl Obtain the minimum SDK version of the resulting Emacs binary
-  dnl built with this NDK.
-
-  ANDROID_MIN_SDK=8
-  AC_MSG_CHECKING([for the lowest Android version Emacs can run on])
-  [android_sdk=`echo "$cc_target" | grep -oE 'android([0-9][0-9]?)'`]
-
-  if test -n "$android_sdk"; then
-    android_sdk=`echo "$android_sdk" | sed -n 's/android//p'`
-    AC_MSG_RESULT([$android_sdk])
-    ANDROID_MIN_SDK=$android_sdk
-  else
-    # This is probably GCC.
-    [ cat << EOF > conftest.c
-#include <android/api-level.h>
-extern const char *foo;
-
-int
-main (void)
-{
-#if __ANDROID_API__ < 7
-   foo = "emacs_api_6";
-#elif __ANDROID_API__ < 8
-   foo = "emacs_api_7";
-#elif __ANDROID_API__ < 9
-   foo = "emacs_api_8";
-#elif __ANDROID_API__ < 10
-  foo = "emacs_api_9";
-#elif __ANDROID_API__ < 11
-  foo = "emacs_api_10";
-#elif __ANDROID_API__ < 12
-  foo = "emacs_api_11";
-#elif __ANDROID_API__ < 13
-  foo = "emacs_api_12";
-#elif __ANDROID_API__ < 14
-   foo = "emacs_api_13";
-#elif __ANDROID_API__ < 15
-   foo = "emacs_api_14";
-#elif __ANDROID_API__ < 16
-   foo = "emacs_api_15";
-#elif __ANDROID_API__ < 17
-   foo = "emacs_api_16";
-#elif __ANDROID_API__ < 18
-   foo = "emacs_api_17";
-#elif __ANDROID_API__ < 19
-   foo = "emacs_api_18";
-#elif __ANDROID_API__ < 20
-   foo = "emacs_api_19";
-#elif __ANDROID_API__ < 21
-   foo = "emacs_api_20";
-#elif __ANDROID_API__ < 22
-   foo = "emacs_api_21";
-#elif __ANDROID_API__ < 23
-   foo = "emacs_api_22";
-#elif __ANDROID_API__ < 24
-   foo = "emacs_api_23";
-#elif __ANDROID_API__ < 25
-   foo = "emacs_api_24";
-#elif __ANDROID_API__ < 26
-   foo = "emacs_api_25";
-#elif __ANDROID_API__ < 27
-   foo = "emacs_api_26";
-#elif __ANDROID_API__ < 28
-   foo = "emacs_api_27";
-#elif __ANDROID_API__ < 29
-   foo = "emacs_api_28";
-#elif __ANDROID_API__ < 30
-   foo = "emacs_api_29";
-#elif __ANDROID_API__ < 31
-   foo = "emacs_api_30";
-#elif __ANDROID_API__ < 32
-   foo = "emacs_api_31";
-#elif __ANDROID_API__ < 33
-   foo = "emacs_api_32";
-#elif __ANDROID_API__ < 34
-   foo = "emacs_api_33";
-#elif __ANDROID_API__ < 35
-   foo = "emacs_api_34";
-#elif __ANDROID_API__ < 36
-   foo = "emacs_api_35";
-#elif __ANDROID_API__ < 37
-   foo = "emacs_api_36";
-#else
-   foo = "emacs_api_future";
-#endif
-}
-EOF]
-
-    AC_CACHE_VAL([emacs_cv_android_api],
-		 [$ANDROID_CC $ANDROID_CFLAGS -c conftest.c -o conftest.o \
-		  && emacs_cv_android_api=`grep -ao -E	       		  \
-		     "emacs_api_([[0-9][0-9]]?|future)" conftest.o`])
-    android_sdk="$emacs_cv_android_api"
-    rm -rf conftest.c conftest.o
-
-    # If this version of the NDK requires __ANDROID_API__ to be
-    # specified, then complain to the user.
-    if test "$android_sdk" = "emacs_api_future"; then
-       AC_MSG_ERROR([The version of Android to build for was not specified.
-You must tell the Android compiler what version of Android to build for,
-by defining the __ANDROID_API__ preprocessor macro in ANDROID_CC, like so:
-
-    ANDROID_CC="/path/to/ndk/arm-linux-android-gcc -D__ANDROID_API__=8"])
-    fi
-
-    if test -n "$android_sdk"; then
-       android_sdk=`echo $android_sdk | sed -n 's/emacs_api_//p'`
-       AC_MSG_RESULT([$android_sdk])
-       ANDROID_MIN_SDK=$android_sdk
-    else
-      AC_MSG_RESULT([unknown ($cc_target); assuming 8])
-      AC_MSG_ERROR([configure could not determine the versions of Android \
-a binary built with this compiler will run on.  The generated application \
-package will likely install on older systems but crash on startup.])
-      android_sdk=8
-    fi
-  fi
-  AC_SUBST([ANDROID_MIN_SDK])
-
-  # Now tell java/Makefile if Emacs is being built for Android 4.3 or
-  # earlier.
-  ANDROID_SDK_18_OR_EARLIER=
-  if test "$android_sdk" -le "18"; then
-     ANDROID_SDK_18_OR_EARLIER=yes
-  fi
-  AC_SUBST([ANDROID_SDK_18_OR_EARLIER])
-
-  # Likewise for Android 2.2.
-  ANDROID_SDK_8_OR_EARLIER=
-  if test "$android_sdk" -le "8"; then
-     ANDROID_SDK_8_OR_EARLIER=yes
-     AC_CHECK_PROGS([ZIP], [zip])
-     AS_IF([test -z "$ZIP"],
-       [AC_MSG_ERROR([The `zip' utility is required for generating \
-packages targeting Android 2.2.])])
-  fi
-  AC_SUBST([ANDROID_SDK_8_OR_EARLIER])
-  AC_SUBST([ZIP])
-
-  # Save confdefs.h and config.log for now.
-  mv -f confdefs.h _confdefs.h
-  mv -f config.log _config.log
-
-  # Make sure these files are removed upon exit.
-  trap "rm -rf _confdefs.h _config.log" 0
-
-  # Figure out what --with-FOO options to pass through.
-  passthrough="$passthrough --with-png=$with_png"
-  passthrough="$passthrough --with-webp=$with_webp"
-  passthrough="$passthrough --with-gif=$with_gif"
-  passthrough="$passthrough --with-jpeg=$with_jpeg"
-  passthrough="$passthrough --with-xml2=$with_xml2"
-  passthrough="$passthrough --with-sqlite3=$with_sqlite3"
-  passthrough="$passthrough --with-gnutls=$with_gnutls"
-  passthrough="$passthrough --with-tiff=$with_tiff"
-  passthrough="$passthrough --with-selinux=$with_selinux"
-  passthrough="$passthrough --with-modules=$with_modules"
-  passthrough="$passthrough --with-tree-sitter=$with_tree_sitter"
-  passthrough="$passthrough --with-imagemagick=$with_imagemagick"
-  passthrough="$passthrough --with-lcms2=$with_lcms2"
-  passthrough="$passthrough --with-mailutils=$with_mailutils"
-  passthrough="$passthrough --with-pop=$with_pop"
-  passthrough="$passthrough --with-harfbuzz=$with_harfbuzz"
-  passthrough="$passthrough --with-threads=$with_threads"
-  passthrough="$passthrough --with-rsvg=$with_rsvg"
-
-  # Now pass through some checking-related options.
-  emacs_val="--enable-check-lisp-object-type=$enable_check_lisp_object_type"
-  passthrough="$passthrough $emacs_val"
-
-  # And derive a name for the recursive configure invocation's cache
-  # file if one should be specified for this.
-  AS_IF([test -n "$cache_file" && test "$cache_file" != "/dev/null"],
-    [passthrough="$passthrough --cache-file=$cache_file.1"])
-
-  AS_IF([test "x$with_mailutils" = "xyes"], [emacs_use_mailutils=yes])
-  AC_SUBST([emacs_use_mailutils])
-
-  AS_IF([XCONFIGURE=android ANDROID_CC="$ANDROID_CC"		\
-         ANDROID_SDK="$android_sdk" android_abi=$android_abi	\
-	 android_ndk_path="$with_ndk_path"		     	\
-	 android_ndk_cxx="$android_ndk_cxx"			\
-	 $CONFIG_SHELL $0 $passthrough], [],
-    [AC_MSG_ERROR([Failed to cross-configure Emacs for android.])])
-
-  # Now set ANDROID to yes.
-  ANDROID=yes
-
-  for makefile in $android_makefiles; do
-    AC_MSG_NOTICE([Generating $makefile.android])
-    mv -f "$makefile" "$makefile.android"
-  done
-
-  AC_MSG_NOTICE([Generating src/config.h.android])
-  mv -f src/config.h src/config.h.android
-
-  # Tell AndroidManifest.xml whether or not Emacs should be built
-  # debug.
-  ANDROID_DEBUGGABLE=false
-  if test "$with_android_debug" = "yes"; then
-    ANDROID_DEBUGGABLE=true
-  fi
-  AC_SUBST([ANDROID_DEBUGGABLE])
-
-  # Move confdefs.h back now that the recursive call to configure is
-  # complete.
-  mv -f _confdefs.h confdefs.h
-
-  # Move the Android config.log to config.log.android.  */
-  mv -f config.log config.log.android
-
-  # And _config.log back.
-  mv -f _config.log config.log
-fi
-
-AC_SUBST([ANDROID])
-AC_SUBST([JAVAC])
-AC_SUBST([AAPT])
-AC_SUBST([D8])
-AC_SUBST([ZIPALIGN])
-AC_SUBST([ANDROID_JAR])
-AC_SUBST([ANDROID_ABI])
-AC_SUBST([IS_D8_R8])
-
-if test "$XCONFIGURE" = "android"; then
-  ANDROID=yes
-
-  # Enable cross compiling.
-  cross_compiling=yes
-fi
-
-AC_SUBST([XCONFIGURE])
-
-if test "$ANDROID" = "yes"; then
-  # When --with-android is specified, almost all build options must be
-  # disabled, both within the recursive invocation of configure and
-  # outside.
-  with_xpm=no
-
-  # Some of these dependencies are now supported within Android, so
-  # they can be enabled.
-  if test "$XCONFIGURE" != "android"; then
-    with_png=no
-    with_webp=no
-    with_gif=no
-    with_jpeg=no
-    with_xml2=no
-    with_sqlite3=no
-    with_gnutls=no
-    with_tiff=no
-    with_selinux=no
-    with_modules=no
-    with_tree_sitter=no
-    with_imagemagick=no
-    with_lcms2=no
-    with_mailutils=no
-    with_pop=no
-    with_harfbuzz=no
-    with_native_compilation=no
-    with_threads=no
-    with_rsvg=no
-  fi
-
-  with_libsystemd=no
-  with_cairo=no
-  with_xft=no
-  with_libotf=no
-  with_gpm=no
-  with_dbus=no
-  with_gsettings=no
-  with_ns=no
-
-  # zlib is available in android.
-fi
 
 dnl This used to use changequote, but, apart from 'changequote is evil'
 dnl per the autoconf manual, we can speed up autoconf somewhat by quoting
@@ -1624,13 +842,6 @@ AC_DEFINE([_REGEX_AVOID_UCHAR_H], [1],
 dnl Amongst other things, this sets AR and ARFLAGS.
 gl_EARLY
 
-# ndk_LATE must be enclosed in this conditional to prevent the
-# AC_PROG_CXX it indirectly requires from being expanded at top level.
-if test "$ndk_INITIALIZED" = "yes"; then
-  ndk_LATE_EARLY
-  ndk_LATE
-fi
-
 if test "$ac_test_CFLAGS" != set; then
   # It's helpful to have C macros available to GDB, so prefer -g3 to -g
   # if -g3 works and the user does not specify CFLAGS.
@@ -1787,12 +998,6 @@ AS_IF([test $gl_gcc_warnings = no],
   # This, $nw, is the list of warnings we disable.
   nw=
 
-  case $with_x_toolkit in
-    lucid | athena | motif)
-       # Old toolkits mishandle 'const'.
-       nw="$nw -Wwrite-strings"
-       ;;
-  esac
   AS_IF([test $gl_gcc_warnings = yes],
     [WERROR_CFLAGS=-Werror
      # Work around GCC bug 125116.
@@ -1847,13 +1052,6 @@ AS_IF([test $gl_gcc_warnings = no],
   if test $opsys = mingw32; then
     nw="$nw -Wsuggest-attribute=format"
   fi
-
-  # If Emacs is being built for Android and many functions are
-  # currently stubbed out for operation on the build machine, disable
-  # -Wsuggest-attribute=noreturn.
-
-  AS_IF([test "$ANDROID" = "yes"],
-    [nw="$nw -Wsuggest-attribute=noreturn"])
 
   gl_MANYWARN_ALL_GCC([ws])
   gl_MANYWARN_COMPLEMENT([ws], [$ws], [$nw])
@@ -2005,7 +1203,7 @@ else
   AM_DEFAULT_VERBOSITY=0
 fi
 AC_SUBST([AM_DEFAULT_VERBOSITY])
-ARCH_INDEPENDENT_CONFIG_FILES([src/verbose.mk])
+AC_CONFIG_FILES([src/verbose.mk])
 
 dnl Some other nice autoconf tests.
 AC_PROG_INSTALL
@@ -2147,21 +1345,6 @@ esac
 AC_SUBST([LD_SWITCH_SYSTEM])
 
 ac_link="$ac_link $LD_SWITCH_SYSTEM"
-
-## This setting of LD_SWITCH_SYSTEM references LD_SWITCH_X_SITE_RPATH,
-## which has not been defined yet.  When this was handled with cpp,
-## it was expanded to null when configure sourced the s/*.h file.
-## Thus LD_SWITCH_SYSTEM had different values in configure and the Makefiles.
-## FIXME it would be cleaner to put this in LD_SWITCH_SYSTEM_TEMACS
-## (or somesuch), but because it is supposed to go at the _front_
-## of LD_SWITCH_SYSTEM, we cannot do that in exactly the same way.
-## Compare with the gnu-linux case below, which added to the end
-## of LD_SWITCH_SYSTEM, and so can instead go at the front of
-## LD_SWITCH_SYSTEM_TEMACS.
-case "$opsys" in
-  netbsd|openbsd)
-   LD_SWITCH_SYSTEM="\$(LD_SWITCH_X_SITE_RPATH) $LD_SWITCH_SYSTEM" ;;
-esac
 
 C_SWITCH_MACHINE=
 
@@ -2363,38 +1546,28 @@ AC_SUBST([SYSTEM_TYPE])
 pre_PKG_CONFIG_CFLAGS=$CFLAGS
 pre_PKG_CONFIG_LIBS=$LIBS
 
-dnl pkg-config does not work when cross-compiling for Android.
-if test "${ANDROID}" != "yes"; then
-  PKG_PROG_PKG_CONFIG([0.9.0])
-fi
+PKG_PROG_PKG_CONFIG([0.9.0])
 
-dnl EMACS_CHECK_MODULES([GSTUFF], [gtk+-2.0 >= 1.3 glib = 1.3.4])
-dnl acts like PKG_CHECK_MODULES([GSTUFF], [gtk+-2.0 >= 1.3 glib = 1.3.4],
+dnl EMACS_CHECK_MODULES([GSTUFF], [glib-2.0 >= 2.0])
+dnl acts like PKG_CHECK_MODULES([GSTUFF], [glib-2.0 >= 2.0],
 dnl [HAVE_GSTUFF=yes], [HAVE_GSTUFF=no]) -- see pkg-config man page --
 dnl except that it postprocesses CFLAGS as needed for --enable-gcc-warnings.
 dnl EMACS_CHECK_MODULES accepts optional 3rd and 4th arguments that
 dnl can take the place of the default HAVE_GSTUFF=yes and HAVE_GSTUFF=no
 dnl actions.
 AC_DEFUN([EMACS_CHECK_MODULES],
-  [AS_IF([test -n "$ndk_INITIALIZED"],
-    [ndk_CHECK_MODULES([$1], [$2], m4_default([$3], [HAVE_$1=yes]),
-      m4_default([$4],[HAVE_$1=no]))],
-    [PKG_CHECK_MODULES([$1], [$2],
-       [$1_CFLAGS=`AS_ECHO(["$$1_CFLAGS"]) | sed -e "$edit_cflags"`
-        m4_default([$3], [HAVE_$1=yes])],
-       [m4_default([$4], [HAVE_$1=no])])])])
+  [PKG_CHECK_MODULES([$1], [$2],
+     [$1_CFLAGS=`AS_ECHO(["$$1_CFLAGS"]) | sed -e "$edit_cflags"`
+      m4_default([$3], [HAVE_$1=yes])],
+     [m4_default([$4], [HAVE_$1=no])])])
 
 dnl EMACS_CHECK_LIB(NAME, FUNCTION, ACTION-IF-FOUND, ACTION-IF-NOT-FOUND,
 dnl OTHER-LIBRARIES, INCLUDES)
 dnl ---------------------------------------------------------------------
-dnl This is like AC_CHECK_LIB; however, there is no default action, and
-dnl when cross-configuring for Android, AC_CHECK_DECLS is called with NAME
-dnl and INCLUDES instead, as the library being checked against will likely
-dnl be built together with Emacs.
+dnl This is like AC_CHECK_LIB; however, there is no default action.
+dnl INCLUDES is accepted for compatibility but ignored.
 AC_DEFUN([EMACS_CHECK_LIB],
-  [AS_IF([test -n "$ndk_INITIALIZED"],
-    [AC_CHECK_DECL([$2], [$3], [$4], [$6])],
-    [AC_CHECK_LIB([$1], [$2], [$3], [$4], [$5])])])
+  [AC_CHECK_LIB([$1], [$2], [$3], [$4], [$5])])
 
 HAVE_SOUND=no
 if test "${with_sound}" != "no"; then
@@ -2558,408 +1731,13 @@ if test "$GCC" = yes && test "$ac_enable_autodepend" = yes; then
 fi
 AC_SUBST([AUTO_DEPEND])
 
-#### Choose a window system.
-
-## We leave window_system equal to none if
-## we end up building without one.  Any new window system should
-## set window_system to an appropriate value and add objects to
-## window-system-specific substs.
-
-window_system=none
-
-ANDROID_OBJ=
-ANDROID_LIBS=
-# ANDROID_CFLAGS is a precious variable used to pass information to
-# the cross-compiler.
-ANDROID_BUILD_CFLAGS=
-REALLY_ANDROID=
 CM_OBJ="cm.o"
-
-AS_IF([test "$ANDROID" = "yes"],[
-  window_system=android
-  no_x=yes
-  ANDROID_OBJ="androidterm.o androidfns.o androidfont.o androidmenu.o"
-  ANDROID_OBJ="$ANDROID_OBJ android.o"
-  ANDROID_LIBS=
-  CM_OBJ=
-
-  AC_DEFINE([HAVE_ANDROID], [1], [Define to 1 if Emacs is being built
-with Android support])
-
-  AS_IF([test "$XCONFIGURE" != "android"], [
-    AC_DEFINE([ANDROID_STUBIFY], [1], [Define to 1 if Emacs is being built
-for Android, but all API calls need to be stubbed out])
-
-    # Now set any shared user ID that was specified.
-    AS_IF([test -n "$with_shared_user_id"],
-      [emacs_val=$with_shared_user_id
-       emacs_val=`AS_ECHO(["$with_shared_user_id"]) \
-                  | sed -e 's/"/\\"/'`
-       emacs_val="\"$emacs_val\""
-       ANDROID_SHARED_USER_ID="android:sharedUserId=$emacs_val"
-       # `android:sharedUserName' is required for sharedUserID to work
-       # on recent Android releases.  It does not otherwise affect the
-       # behavior of any code.
-       emacs_val="\"@string/shared_user_name\""
-       ANDROID_SHARED_USER_NAME="android:sharedUserLabel=$emacs_val"])],[
-    # Emacs will be built as a shared library, and a wrapper around it
-    # will also be built for the benefit of applications.  This
-    # requires Emacs be built as a position independent executable.
-    ANDROID_BUILD_CFLAGS="-fPIC -fvisibility=hidden"
-
-    # Graphics code in sfntfont-android.c benefits heavily from
-    # vectorization.
-    ANDROID_BUILD_CFLAGS="$ANDROID_BUILD_CFLAGS -ftree-vectorize"
-
-    # Link with libraries required for Android support.
-    # API 9 and later require `-landroid' for the asset manager.
-    # API 8 uses an emulation via the JNI.
-    AS_IF([test "$ANDROID_SDK" -lt "9"],
-      [ANDROID_LIBS="-llog -ljnigraphics"],
-      [ANDROID_LIBS="-landroid -llog -ljnigraphics"])
-
-    # This is required to make the system load emacs.apk's libpng
-    # (among others) instead of the system's own.  But it doesn't work
-    # on all Android versions yet, so for now just suffix shared
-    # libraries with _emacs.
-    # ANDROID_LDFLAGS="-Wl,-rpath,'\$\$ORIGIN'"
-
-    # Link with the sfnt font library and sfntfont.o, along with
-    # sfntfont-android.o.
-    ANDROID_OBJ="$ANDROID_OBJ sfnt.o sfntfont.o sfntfont-android.o"
-
-    # Build androidselect.o and androidvfs.o.
-    ANDROID_OBJ="$ANDROID_OBJ androidselect.o androidvfs.o"
-
-    # Check for some functions not always present in the NDK.
-    AC_CHECK_DECLS([android_get_device_api_level])
-
-    # Mention this build is really for Android.
-    REALLY_ANDROID=yes])])
-
-AC_SUBST([ANDROID])
-AC_SUBST([ANDROID_OBJ])
-AC_SUBST([ANDROID_LIBS])
-AC_SUBST([ANDROID_LDFLAGS])
-AC_SUBST([ANDROID_BUILD_CFLAGS])
-AC_SUBST([ANDROID_SHARED_USER_ID])
-AC_SUBST([ANDROID_SHARED_USER_NAME])
-
-# Check for pw_gecos in struct passwd; this is known to be missing on
-# Android.
 
 AH_TEMPLATE([USER_FULL_NAME], [How to get a user's full name.])
 AC_CHECK_MEMBERS([struct passwd.pw_gecos], [], [], [#include <pwd.h>])
-AS_IF([test x"$REALLY_ANDROID" = "xyes"],
-  [AC_DEFINE([USER_FULL_NAME], [android_user_full_name (pw)])],
-  [AS_IF([test x"$ac_cv_member_struct_passwd_pw_gecos" = "xyes"],
-    [AC_DEFINE([USER_FULL_NAME], [pw->pw_gecos])],
-    [AC_DEFINE([USER_FULL_NAME], [NULL])])])
-
-if test "${with_pgtk}" = "yes"; then
-  window_system=pgtk
-fi
-
-if test "${ANDROID}" != "yes"; then
-  AC_PATH_X
-  if test "$no_x" != yes && test "${with_pgtk}" != "yes"; then
-    window_system=x11
-  fi
-fi
-
-LD_SWITCH_X_SITE_RPATH=
-if test "${x_libraries}" != NONE; then
-  if test -n "${x_libraries}"; then
-    LD_SWITCH_X_SITE=-L`AS_ECHO(["$x_libraries"]) | sed -e 's/:/ -L/g'`
-    LD_SWITCH_X_SITE_RPATH=-Wl,-rpath,`
-      AS_ECHO(["$x_libraries"]) | sed -e 's/:/ -Wl,-rpath,/g'
-    `
-  fi
-  x_default_search_path=""
-  x_search_path=${x_libraries}
-  if test -z "${x_search_path}"; then
-    x_search_path=/usr/lib
-  fi
-  for x_library in `AS_ECHO(["$x_search_path:"]) | \
-		    sed -e "s/:/ /g" -e p -e "s:/lib[[^ /]]* :/share :g"`; do
-    x_search_path="\
-${x_library}/X11/%L/%T/%N%C%S:\
-${x_library}/X11/%l/%T/%N%C%S:\
-${x_library}/X11/%T/%N%C%S:\
-${x_library}/X11/%L/%T/%N%S:\
-${x_library}/X11/%l/%T/%N%S:\
-${x_library}/X11/%T/%N%S"
-    if test x"${x_default_search_path}" = x; then
-      x_default_search_path=${x_search_path}
-    else
-      x_default_search_path="${x_search_path}:${x_default_search_path}"
-    fi
-  done
-fi
-AC_SUBST([LD_SWITCH_X_SITE_RPATH])
-
-if test "${x_includes}" != NONE && test -n "${x_includes}"; then
-  C_SWITCH_X_SITE=$isystem`AS_ECHO(["$x_includes"]) | sed -e "s/:/ $isystem/g"`
-fi
-
-if test x"${x_includes}" = x; then
-  bitmapdir=/usr/include/X11/bitmaps
-else
-  # accumulate include directories that have X11 bitmap subdirectories
-  AS_UNSET([bmd_acc])
-  for bmd in `AS_ECHO(["$x_includes"]) | sed -e 's/:/ /g'`; do
-    if test -d "${bmd}/X11/bitmaps"; then
-      bmd_acc="${bmd_acc+$bmd_acc:}${bmd}/X11/bitmaps"
-    fi
-    if test -d "${bmd}/bitmaps"; then
-      bmd_acc="${bmd_acc+$bmd_acc:}${bmd}/bitmaps"
-    fi
-  done
-  bitmapdir=$bmd_acc
-fi
-
-NATIVE_IMAGE_API=no
-
-test "${with_ns}" = maybe && test "${opsys}" != darwin && with_ns=no
-HAVE_NS=no
-NS_GNUSTEP_CONFIG=no
-NS_IMPL_COCOA=no
-NS_IMPL_GNUSTEP=no
-tmp_CPPFLAGS="$CPPFLAGS"
-tmp_CFLAGS="$CFLAGS"
-CPPFLAGS="$CPPFLAGS -x objective-c"
-CFLAGS="$CFLAGS -x objective-c"
-GNU_OBJC_CFLAGS=""
-LIBS_GNUSTEP=
-if test "${with_ns}" != no; then
-  # macfont.o requires macuvs.h which is absent after 'make extraclean',
-  # so avoid NS_IMPL_COCOA if macuvs.h is absent.
-  # Even a headless Emacs can build macuvs.h, so this should let you bootstrap.
-  if test "${opsys}" = darwin && test -f "$srcdir/src/macuvs.h"; then
-     NS_IMPL_COCOA=yes
-     ns_appdir=`pwd`/nextstep/Emacs.app
-     ns_appbindir=${ns_appdir}/Contents/MacOS
-     ns_applibexecdir=${ns_appdir}/Contents/MacOS/libexec
-     ns_applibdir=${ns_appdir}/Contents/Frameworks
-     ns_appresdir=${ns_appdir}/Contents/Resources
-     ns_appsrc=Cocoa/Emacs.base
-     ns_fontfile=macfont.o
-  elif flags=`(gnustep-config --objc-flags) 2>/dev/null`; then
-     NS_IMPL_GNUSTEP=yes
-     NS_GNUSTEP_CONFIG=yes
-     GNU_OBJC_CFLAGS="$flags"
-     LIBS_GNUSTEP=`gnustep-config --gui-libs || exit`
-  elif test -f $GNUSTEP_CONFIG_FILE; then
-     NS_IMPL_GNUSTEP=yes
-     dnl FIXME sourcing this several times in subshells seems inefficient.
-     GNUSTEP_SYSTEM_HEADERS=`. $GNUSTEP_CONFIG_FILE \
-       && AS_ECHO(["$GNUSTEP_SYSTEM_HEADERS"])`
-     GNUSTEP_SYSTEM_LIBRARIES=` . $GNUSTEP_CONFIG_FILE \
-       && AS_ECHO(["$GNUSTEP_SYSTEM_LIBRARIES"])`
-     dnl I seemed to need these as well with GNUstep-startup 0.25.
-     GNUSTEP_LOCAL_HEADERS=`. $GNUSTEP_CONFIG_FILE \
-       && AS_ECHO(["$GNUSTEP_LOCAL_HEADERS"])`
-     GNUSTEP_LOCAL_LIBRARIES=`. $GNUSTEP_CONFIG_FILE \
-       && AS_ECHO(["$GNUSTEP_LOCAL_LIBRARIES"])`
-     test "x${GNUSTEP_LOCAL_HEADERS}" != "x" && \
-       GNUSTEP_LOCAL_HEADERS="-I${GNUSTEP_LOCAL_HEADERS}"
-     test "x${GNUSTEP_LOCAL_LIBRARIES}" != "x" && \
-       GNUSTEP_LOCAL_LIBRARIES="-L${GNUSTEP_LOCAL_LIBRARIES}"
-     CPPFLAGS="$CPPFLAGS -isystem ${GNUSTEP_SYSTEM_HEADERS} ${GNUSTEP_LOCAL_HEADERS}"
-     CFLAGS="$CFLAGS -isystem ${GNUSTEP_SYSTEM_HEADERS} ${GNUSTEP_LOCAL_HEADERS}"
-     LDFLAGS="$LDFLAGS -L${GNUSTEP_SYSTEM_LIBRARIES} ${GNUSTEP_LOCAL_LIBRARIES}"
-     LIBS_GNUSTEP="-lgnustep-gui -lgnustep-base -lobjc -lpthread"
-     dnl GNUstep defines BASE_NATIVE_OBJC_EXCEPTIONS to 0 or 1.
-     dnl If they had chosen to either define it or not, we could have
-     dnl just used AC_CHECK_DECL here.
-     AC_CACHE_CHECK([if GNUstep defines BASE_NATIVE_OBJC_EXCEPTIONS],
-       [emacs_cv_objc_exceptions],
-       [AC_COMPILE_IFELSE(
-	  [AC_LANG_PROGRAM([[#include <GNUstepBase/GSConfig.h>]],
-[[#if defined BASE_NATIVE_OBJC_EXCEPTIONS && BASE_NATIVE_OBJC_EXCEPTIONS > 0
-1;
-#else
-fail;
-#endif]])],
-       [emacs_cv_objc_exceptions=yes],
-       [emacs_cv_objc_exceptions=no])])
-     if test $emacs_cv_objc_exceptions = yes; then
-       dnl _NATIVE_OBJC_EXCEPTIONS is used by the GNUstep headers.
-       AC_DEFINE([_NATIVE_OBJC_EXCEPTIONS], [1],
-         [Define if GNUstep uses ObjC exceptions.])
-       GNU_OBJC_CFLAGS="$GNU_OBJC_CFLAGS -fobjc-exceptions"
-     fi
-  fi
-  if test $NS_IMPL_GNUSTEP = yes; then
-     ns_appdir=`pwd`/nextstep/Emacs.app
-     ns_appbindir=${ns_appdir}
-     ns_applibexecdir=${ns_appdir}/libexec
-     ns_applibdir=${ns_appdir}/Frameworks
-     ns_appresdir=${ns_appdir}/Resources
-     ns_appsrc=GNUstep/Emacs.base
-     ns_fontfile=nsfont.o
-  fi
-
-  dnl This is only used while we test the NS headers, it gets reset below.
-  CPPFLAGS="$CPPFLAGS $GNU_OBJC_CFLAGS"
-  CFLAGS="$CFLAGS $GNU_OBJC_CFLAGS"
-
-  AC_CHECK_HEADER([AppKit/AppKit.h], [HAVE_NS=yes],
-		  [AC_MSG_ERROR([The include files (AppKit/AppKit.h etc) that
-are required for a Nextstep build are missing or cannot be compiled.
-Either fix this, or re-configure with the option '--without-ns'.])])
-
-  macfont_file=""
-  if test "${NS_IMPL_COCOA}" = "yes"; then
-    AC_MSG_CHECKING([for Mac OS X 10.6 or newer])
-    AC_COMPILE_IFELSE([AC_LANG_PROGRAM([#include <AppKit/AppKit.h>],
-                                     [
-#ifdef MAC_OS_X_VERSION_MAX_ALLOWED
-#if MAC_OS_X_VERSION_MAX_ALLOWED >= 1060
- ; /* OK */
-#else
- error "Mac OS X 10.6 or newer required";
-#endif
-#endif
-		    ])],
-		    [ns_osx_have_106=yes],
-		    [ns_osx_have_106=no])
-    AC_MSG_RESULT([$ns_osx_have_106])
-
-    if test $ns_osx_have_106 = no; then
-       AC_MSG_ERROR([Mac OS X 10.6 or newer is required]);
-    fi
-  fi
-
-  AC_CACHE_CHECK([for Mac OS X 12.0 or later],
-                 [emacs_cv_macosx_12_0],
-                 AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
-#include <AvailabilityMacros.h>
-#if MAC_OS_X_VERSION_MAX_ALLOWED >= 120000
-Mac OS X 12.x or later.
-#endif
-                 ]])], [emacs_cv_macosx_12_0=no],
-                 [emacs_cv_macosx_12_0=yes]))
-
-  if test "${with_native_image_api}" = yes; then
-     AC_DEFINE([HAVE_NATIVE_IMAGE_API], [1],
-       [Define to use native OS APIs for images.])
-     NATIVE_IMAGE_API="yes (ns)"
-  fi
-
-  if test "${NS_IMPL_GNUSTEP}" = yes; then
-    AC_CHECK_DECLS([NSImageNameCaution], [], [],
-                   [[#import <AppKit/NSImage.h>]])
-  fi
-fi
-
-AC_SUBST([LIBS_GNUSTEP])
-
-INSTALL_ARCH_INDEP_EXTRA=install-etc
-ns_self_contained=no
-NS_OBJ=
-NS_OBJC_OBJ=
-if test "${HAVE_NS}" = yes; then
-  if test "$with_toolkit_scroll_bars" = "no"; then
-    AC_MSG_WARN([Non-toolkit scroll bars are not implemented for Nextstep.])
-  fi
-
-  window_system=nextstep
-  # set up packaging dirs
-  if test "${EN_NS_SELF_CONTAINED}" = yes; then
-     AC_DEFINE([NS_SELF_CONTAINED], [1], [Build an NS bundled app])
-     ns_self_contained=yes
-     prefix=${ns_appresdir}
-     exec_prefix=${ns_appbindir}
-     dnl This one isn't really used, only archlibdir is.
-     libexecdir="\${ns_applibexecdir}"
-     archlibdir="\${ns_applibexecdir}"
-     etcdocdir="\${ns_appresdir}/etc"
-     etcdir="\${ns_appresdir}/etc"
-     dnl FIXME maybe set datarootdir instead.
-     dnl That would also get applications, icons, man.
-     infodir="\${ns_appresdir}/info"
-     mandir="\${ns_appresdir}/man"
-     lispdir="\${ns_appresdir}/lisp"
-     lispdirrel="\${ns_appresdir}/lisp"
-     test "$locallisppathset" = no && locallisppath="\${ns_appresdir}/site-lisp"
-     INSTALL_ARCH_INDEP_EXTRA=
-  fi
-
-  NS_OBJC_OBJ="nsterm.o nsfns.o nsmenu.o nsselect.o nsimage.o $ns_fontfile"
-fi
-CFLAGS="$tmp_CFLAGS"
-CPPFLAGS="$tmp_CPPFLAGS"
-AC_SUBST([INSTALL_ARCH_INDEP_EXTRA])
-AC_SUBST([ns_self_contained])
-AC_SUBST([NS_OBJ])
-AC_SUBST([NS_OBJC_OBJ])
-
-if test "${HAVE_NS}" = yes; then
-  AC_LANG_PUSH([Objective C])
-  AC_CACHE_CHECK(
-    [if the Objective C compiler supports instancetype],
-    [emacs_cv_objc_instancetype],
-    [AC_COMPILE_IFELSE(
-       [AC_LANG_SOURCE([[@interface Test
-                          + (instancetype)test;
-                          @end]])],
-       [emacs_cv_objc_instancetype=yes],
-       [emacs_cv_objc_instancetype=no])])
-
-  if test x$emacs_cv_objc_instancetype = xyes ; then
-    AC_DEFINE([NATIVE_OBJC_INSTANCETYPE], [1],
-              [Define if ObjC compiler supports instancetype natively.])
-  fi
-
-  AC_CACHE_CHECK(
-    [for C99-or-better flag for Objective C compiler],
-    [emacs_cv_objc_c99_or_better],
-    [save_OBJCFLAGS=$OBJCFLAGS
-     for emacs_cv_objc_c99_or_better in \
-	'none needed' -std=gnu23 -std=gnu17 -std=gnu11 -std=gnu99 ''
-     do
-       AS_CASE([$emacs_cv_objc_c99_or_better],
-	 ['none needed'], [],
-	 [-*], [OBJCFLAGS="$save_OBJCFLAGS $emacs_cv_objc_c99_or_better"],
-	 [continue])
-       AC_COMPILE_IFELSE(
-	 [AC_LANG_PROGRAM([], [[for (int i = 0;;);]])],
-	 [break])
-     done
-     OBJCFLAGS=$save_OBJCFLAGS])
-  AS_CASE([$emacs_cv_objc_c99_or_better],
-    [-*], [GNU_OBJC_CFLAGS="$GNU_OBJC_CFLAGS $emacs_cv_objc_c99_or_better"])
-
-  AC_LANG_POP([Objective C])
-fi
-
-HAVE_BE_APP=no
-if test "${opsys}" = "haiku" && test "${with_be_app}" = "yes"; then
-   dnl Only GCC is supported.  Clang might work, but it's
-   dnl not reliable, so don't check for it here.
-   AC_PROG_CXX([gcc g++])
-   CXXFLAGS="$CXXFLAGS $emacs_g3_CFLAGS"
-   AC_LANG_PUSH([C++])
-   AC_CHECK_HEADER([app/Application.h], [HAVE_BE_APP=yes],
-                   [AC_MSG_ERROR([The Application Kit headers required for building
-with the Application Kit were not found or cannot be compiled. Either fix this, or
-re-configure with the option '--without-be-app'.])])
-   AC_CACHE_CHECK([whether BObjectList accepts ownership as a template parameter],
-     [emacs_cv_bobjectlist_ownership_is_template_parameter],
-     [AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
-			   #include <support/ObjectList.h>
-			   #include <interface/StringItem.h>
-			   static BObjectList<BStringItem, true> test;]], [])],
-        [emacs_cv_bobjectlist_ownership_is_template_parameter=yes],
-	[emacs_cv_bobjectlist_ownership_is_template_parameter=no])])
-   AS_IF([test "x$emacs_cv_bobjectlist_ownership_is_template_parameter" = "xyes"],
-     [AC_DEFINE([BOBJECTLIST_OWNERSHIP_IS_TEMPLATE_PARAMETER], [1],
-       [Define to 1 if BObjectList ownership is defined as a template parameter.])])
-   AC_LANG_POP([C++])
-fi
-
-AC_SUBST([HAVE_BE_APP])
+AS_IF([test x"$ac_cv_member_struct_passwd_pw_gecos" = "xyes"],
+  [AC_DEFINE([USER_FULL_NAME], [pw->pw_gecos])],
+  [AC_DEFINE([USER_FULL_NAME], [NULL])])
 
 HAVE_W32=no
 W32_OBJ=
@@ -2969,22 +1747,6 @@ CLIENTRES=
 CLIENTW=
 W32_RES_LINK=
 EMACS_MANIFEST=
-if test "${with_w32}" != no; then
-  case "${opsys}" in
-    cygwin)
-      AC_CHECK_HEADER([windows.h], [HAVE_W32=yes],
-             [AC_MSG_ERROR(['--with-w32' was specified, but windows.h
-                   cannot be found.])])
-    ;;
-    mingw32)
-    ## Using --with-w32 with MinGW is a no-op, but we allow it.
-    ;;
-    *)
-      AC_MSG_ERROR([Using w32 with an autotools build is only supported for Cygwin and MinGW32.])
-    ;;
-  esac
-fi
-
 if test "${opsys}" = "mingw32"; then
   AC_CACHE_CHECK([whether Windows API headers are recent enough], [emacs_cv_w32api],
   [AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
@@ -3005,14 +1767,9 @@ LIB_WSOCK32=
 NTLIB=
 XARGS_LIMIT=
 if test "${HAVE_W32}" = "yes"; then
-  AC_DEFINE([HAVE_NTGUI], [1], [Define to use native MS Windows GUI.])
-  if test "$with_toolkit_scroll_bars" = "no"; then
-    AC_MSG_ERROR([Non-toolkit scroll bars are not implemented for w32 build.])
-  fi
   AC_CHECK_TOOL([WINDRES], [windres],
                 [AC_MSG_ERROR([No resource compiler found.])])
-  W32_OBJ="w32fns.o w32menu.o w32reg.o w32font.o w32term.o"
-  W32_OBJ="$W32_OBJ w32xfns.o w32select.o w32uniscribe.o w32dwrite.o w32cygwinx.o"
+  W32_OBJ="w32.o w32console.o w32heap.o w32inevt.o w32proc.o w32cygwinx.o"
   EMACSRES="emacs.res"
   case "$canonical" in
     x86_64-*-*) EMACS_MANIFEST="emacs-x64.manifest" ;;
@@ -3025,36 +1782,20 @@ if test "${HAVE_W32}" = "yes"; then
   AC_SUBST([comma_version])
   AC_SUBST([comma_space_version])
   AC_CONFIG_FILES([nt/emacs.rc nt/emacsclient.rc])
-  if test "${opsys}" = "cygwin"; then
-    W32_LIBS="$W32_LIBS -lkernel32 -luser32 -lusp10 -lgdi32"
-    W32_LIBS="$W32_LIBS -lole32 -lcomdlg32 -lcomctl32 -lwinspool"
-    # Tell the linker that emacs.res is an object (which we compile from
-    # the rc file), not a linker script.
-    W32_RES_LINK="-Wl,emacs.res"
-  else
-    W32_OBJ="$W32_OBJ w32.o w32console.o w32heap.o w32image.o w32inevt.o w32proc.o"
-    dnl FIXME: This should probably be supported for Cygwin/w32 as
-    dnl well, but the Cygwin build needs to link against -lgdiplus
-    if test "${with_native_image_api}" = yes; then
-      AC_DEFINE([HAVE_NATIVE_IMAGE_API], [1],
-	[Define to use native OS APIs for images.])
-      NATIVE_IMAGE_API="yes (w32)"
-    fi
-    W32_LIBS="$W32_LIBS -lwinmm -lgdi32 -lcomdlg32"
-    W32_LIBS="$W32_LIBS -lmpr -lwinspool -lole32 -lcomctl32"
-    W32_RES_LINK="\$(EMACSRES)"
-    CLIENTRES="emacsclient.res"
-    CLIENTW="emacsclientw\$(EXEEXT)"
-    NTDIR=nt
-    CM_OBJ=
-    LIBS_ECLIENT="-lcomctl32"
-    LIB_WSOCK32="-lwsock32"
-    NTLIB="ntlib.$ac_objext"
-    XARGS_LIMIT="-s 10000"
-  fi
+  W32_LIBS="$W32_LIBS -lwinmm -lgdi32 -lcomdlg32"
+  W32_LIBS="$W32_LIBS -lmpr -lwinspool -lole32 -lcomctl32"
+  W32_RES_LINK="\$(EMACSRES)"
+  CLIENTRES="emacsclient.res"
+  CLIENTW="emacsclientw\$(EXEEXT)"
+  NTDIR=nt
+  CM_OBJ=
+  LIBS_ECLIENT="-lcomctl32"
+  LIB_WSOCK32="-lwsock32"
+  NTLIB="ntlib.$ac_objext"
+  XARGS_LIMIT="-s 10000"
 fi
 
-if test "${HAVE_W32}" = "no" && test "${opsys}" = "cygwin"; then
+if test "${opsys}" = "cygwin"; then
   W32_LIBS="-lkernel32"
   W32_OBJ="w32cygwinx.o"
 fi
@@ -3073,121 +1814,11 @@ AC_SUBST([LIB_WSOCK32])
 AC_SUBST([NTLIB])
 AC_SUBST([XARGS_LIMIT])
 
-if test "${HAVE_W32}" = "yes"; then
-  window_system=w32
-  with_xft=no
-fi
-
 HAIKU_OBJ=
-HAIKU_CXX_OBJ=
-HAIKU_LIBS=
-HAIKU_CFLAGS=
-
 if test "$opsys" = "haiku"; then
-  HAIKU_OBJ="$HAIKU_OBJ haiku.o"
+  HAIKU_OBJ="haiku.o"
 fi
-
-if test "${HAVE_BE_APP}" = "yes"; then
-  AC_DEFINE([HAVE_HAIKU], [1],
-      [Define if Emacs will be built with Haiku windowing support])
-fi
-
-if test "${HAVE_BE_APP}" = "yes"; then
-  window_system=haiku
-  with_xft=no
-  HAIKU_OBJ="$HAIKU_OBJ haikufns.o haikuterm.o haikumenu.o haikufont.o haikuselect.o haiku_io.o"
-  HAIKU_CXX_OBJ="haiku_support.o haiku_font_support.o haiku_draw_support.o haiku_select.o"
-  HAIKU_LIBS="-lbe -lgame -ltranslation -ltracker" # -lgame is needed for set_mouse_position.
-
-  if test "${with_native_image_api}" = yes; then
-     AC_DEFINE([HAVE_NATIVE_IMAGE_API], [1],
-       [Define to use native OS APIs for images.])
-     NATIVE_IMAGE_API="yes (haiku)"
-     HAIKU_OBJ="$HAIKU_OBJ haikuimage.o"
-  fi
-fi
-
-AC_SUBST([HAIKU_LIBS])
 AC_SUBST([HAIKU_OBJ])
-AC_SUBST([HAIKU_CXX_OBJ])
-AC_SUBST([HAIKU_CFLAGS])
-
-## $window_system is now set to the window system we will
-## ultimately use.
-
-term_header=
-HAVE_X_WINDOWS=no
-HAVE_X11=no
-USE_X_TOOLKIT=none
-HAVE_PGTK=no
-
-case "${window_system}" in
-  x11 )
-    HAVE_X_WINDOWS=yes
-    HAVE_X11=yes
-    term_header=xterm.h
-    case "${with_x_toolkit}" in
-      athena | lucid ) USE_X_TOOLKIT=LUCID ;;
-      motif ) USE_X_TOOLKIT=MOTIF ;;
-      gtk ) with_gtk=yes
-            term_header=gtkutil.h
-dnl Don't set this for GTK.  A lot of tests below assumes Xt when
-dnl USE_X_TOOLKIT is set.
-            USE_X_TOOLKIT=none ;;
-      gtk2 ) with_gtk2=yes
-             term_header=gtkutil.h
-             USE_X_TOOLKIT=none ;;
-      gtk3 ) with_gtk3=yes
-             term_header=gtkutil.h
-             USE_X_TOOLKIT=none ;;
-      no ) USE_X_TOOLKIT=none ;;
-dnl If user did not say whether to use a toolkit, make this decision later:
-dnl use the toolkit if we have gtk, or X11R5 or newer.
-      * ) USE_X_TOOLKIT=maybe ;;
-    esac
-  ;;
-  nextstep )
-    term_header=nsterm.h
-  ;;
-  w32 )
-    term_header=w32term.h
-  ;;
-  pgtk )
-    term_header=pgtkterm.h
-    with_gtk3=yes
-    USE_X_TOOLKIT=none
-    HAVE_PGTK=yes
-    AC_DEFINE([HAVE_PGTK], [1], [Define to 1 if you have pure Gtk+-3.])
-  ;;
-  haiku )
-    term_header=haikuterm.h
-  ;;
-  android )
-    term_header=androidterm.h
-  ;;
-esac
-
-AC_SUBST([HAVE_PGTK])
-
-if test "$window_system" = none && test "X$with_x" != "Xno"; then
-   AC_CHECK_PROG([HAVE_XSERVER], [X], [true], [false])
-   if test "$HAVE_XSERVER" = true ||
-      test -n "$DISPLAY" ||
-      {
-        for emacs_libX11 in /usr/lib/libX11.*; do break; done
-        test "$emacs_libX11" != '/usr/lib/libX11.*'
-      }
-   then
-        AC_MSG_ERROR([You seem to be running X, but no X development libraries
-were found.  You should install the relevant development files for X
-and for the toolkit you want, such as Gtk+ or Motif.  Also make
-sure you have development files for image handling, i.e.
-tiff, gif, jpeg, png and xpm.
-If you are sure you want Emacs compiled without X window support, pass
-  --without-x
-to configure.])
-   fi
-fi
 
 AC_CHECK_ALIGNOF([EMACS_INT],
   [[#include <limits.h>
@@ -3240,9 +1871,6 @@ if test $use_mmap_for_buffers = yes; then
 fi
 
 LIBS="$LIBS_SYSTEM $LIBS"
-
-dnl FIXME replace main with a function we actually want from this library.
-AC_CHECK_LIB([Xbsd], [main], [LD_SWITCH_X_SITE="$LD_SWITCH_X_SITE -lXbsd"])
 
 dnl Check for the POSIX thread library.
 LIB_PTHREAD=
@@ -3333,175 +1961,21 @@ aix*)
   ;;
 esac
 
-# Change CFLAGS, CPPFLAGS, and LIBS temporarily so that C_SWITCH_X_SITE
-# is for the tests that follow.  We set them back later on.
+# Save CFLAGS, CPPFLAGS, and LIBS so that the tests that follow can
+# change them temporarily.  We set them back later on.
 
 REAL_CFLAGS="$CFLAGS"
 REAL_CPPFLAGS="$CPPFLAGS"
 REAL_LIBS="$LIBS"
-
-if test "${HAVE_X11}" = "yes"; then
-  DEFS="$C_SWITCH_X_SITE $DEFS"
-  LDFLAGS="$LDFLAGS $LD_SWITCH_X_SITE"
-  LIBS="-lX11 $LIBS"
-  CFLAGS="$C_SWITCH_X_SITE $CFLAGS"
-  CPPFLAGS="$C_SWITCH_X_SITE $CPPFLAGS"
-
-  # On Solaris, arrange for LD_RUN_PATH to point to the X libraries for tests.
-  # This is handled by LD_SWITCH_X_SITE_RPATH during the real build,
-  # but it's more convenient here to set LD_RUN_PATH since this
-  # also works on hosts that don't understand LD_SWITCH_X_SITE_RPATH.
-  if test "${x_libraries}" != NONE && test -n "${x_libraries}"; then
-    LD_RUN_PATH=$x_libraries${LD_RUN_PATH+:}$LD_RUN_PATH
-    export LD_RUN_PATH
-  fi
-
-  # Reportedly, some broken Solaris systems have XKBlib.h but are missing
-  # header files included from there.
-  AC_CACHE_CHECK([for Xkb], [emacs_cv_xkb],
-  [AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <X11/Xlib.h>
-#include <X11/XKBlib.h>]],
-	[[XkbDescPtr kb = XkbGetKeyboard (0, XkbAllComponentsMask, XkbUseCoreKbd);]])],
-	[emacs_cv_xkb=yes],
-	[emacs_cv_xkb=no])])
-  if test $emacs_cv_xkb = yes; then
-    AC_DEFINE([HAVE_XKB], [1], [Define to 1 if you have the Xkb extension.])
-    AC_CHECK_FUNCS([XkbRefreshKeyboardMapping XkbFreeNames])
-  fi
-
-  AC_CHECK_FUNCS([XrmSetDatabase XScreenResourceString XScreenNumberOfScreen])
-  AC_CHECK_FUNCS([XDisplayCells XDestroySubwindows])
-
-  dnl Surviving an X disconnect needs libX11 1.8.14 or newer, which
-  dnl discards the output buffer after an I/O error (libX11 commit
-  dnl 572f5282).  Older versions can hang or crash during the teardown.
-  AC_CACHE_CHECK([for libX11 1.8.14 or newer], [emacs_cv_x11_xsend_fix],
-    [AS_IF([test -n "$PKG_CONFIG" \
-	    && $PKG_CONFIG --atleast-version=1.8.14 x11],
-       [emacs_cv_x11_xsend_fix=yes], [emacs_cv_x11_xsend_fix=no])])
-fi
-
-if test "${window_system}" = "x11"; then
-  AC_MSG_CHECKING([X11 version 6])
-  AC_CACHE_VAL([emacs_cv_x11_version_6],
-  [AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <X11/Xlib.h>]],
-[[#if XlibSpecificationRelease < 6
-fail;
-#endif
-]])], [emacs_cv_x11_version_6=yes],
-      [emacs_cv_x11_version_6=no])])
-  if test $emacs_cv_x11_version_6 = yes; then
-    AC_MSG_RESULT([6 or newer])
-    AC_DEFINE([HAVE_X11R6], [1],
-	      [Define to 1 if you have the X11R6 or newer version of Xlib.])
-    AC_DEFINE([HAVE_X_I18N], [1], [Define if you have usable i18n support.])
-    AC_CHECK_MEMBERS([XICCallback.callback], [], [], [#include <X11/Xlib.h>])
-    ## inoue@ainet.or.jp says Solaris has a bug related to X11R6-style
-    ## XIM support.
-    case "$opsys" in
-      solaris) : ;;
-      *) AC_DEFINE([HAVE_X11R6_XIM], [1],
-           [Define if you have usable X11R6-style XIM support.])
-         ;;
-    esac
-  else
-    AC_MSG_RESULT([before 6])
-  fi
-fi
-
-### Use -lrsvg-2 if available, unless '--with-rsvg=no' is specified.
-HAVE_RSVG=no
-if test "${HAVE_X11}" = "yes" || test "${HAVE_NS}" = "yes" \
-   || test "${opsys}" = "mingw32" || test "${HAVE_BE_APP}" = "yes" \
-   || test "${window_system}" = "pgtk" \
-   || test "${REALLY_ANDROID}" = "yes"; then
-  if test "${with_rsvg}" != "no"; then
-    RSVG_REQUIRED=2.14.0
-    AS_IF([test "${REALLY_ANDROID}" = "yes"],
-      [RSVG_MODULE="librsvg"],
-      [RSVG_MODULE="librsvg-2.0 >= $RSVG_REQUIRED"])
-
-    EMACS_CHECK_MODULES([RSVG], [$RSVG_MODULE])
-    AC_SUBST([RSVG_CFLAGS])
-    AC_SUBST([RSVG_LIBS])
-
-    if test $HAVE_RSVG = yes; then
-      AC_DEFINE([HAVE_RSVG], [1], [Define to 1 if using librsvg.])
-      CFLAGS="$CFLAGS $RSVG_CFLAGS"
-      # Windows loads librsvg dynamically
-      if test "${opsys}" = "mingw32"; then
-	RSVG_LIBS=
-      fi
-    fi
-  fi
-fi
-
-### Use -lwebp if available, unless '--with-webp=no'
-HAVE_WEBP=no
-if test "${with_webp}" != "no"; then
-   if test "${HAVE_X11}" = "yes" || test "${opsys}" = "mingw32" \
-   || test "${HAVE_W32}" = "yes" || test "${HAVE_NS}" = "yes" \
-   || test "${HAVE_BE_APP}" = "yes" || test "${HAVE_PGTK}" = "yes" \
-   || test "${REALLY_ANDROID}" = "yes"; then
-      WEBP_REQUIRED=0.6.0
-      # Definitions from webp/decode.h are in libwebp, and those from
-      # webp/demux.h in libwebpdemux, which depends on libwebp.
-      WEBP_MODULE="libwebpdemux >= $WEBP_REQUIRED libwebp >= $WEBP_REQUIRED"
-
-      EMACS_CHECK_MODULES([WEBP], [$WEBP_MODULE])
-
-      # If for some reason we still don't have functions from
-      # webp/decode.h, try libwebpdecoder as well, which is the
-      # decoder-only subset of libwebp (bug#61988, bug#66221).
-
-      OLD_CFLAGS=$CFLAGS
-      OLD_LIBS=$LIBS
-      CFLAGS="$CFLAGS $WEBP_CFLAGS"
-      LIBS="$WEBP_LIBS $LIBS"
-
-      AS_IF([test "$REALLY_ANDROID" != "yes"], [
-        AC_CHECK_FUNC([WebPDecodeRGBA], [],
-          [WEBP_MODULE="libwebpdemux >= $WEBP_REQUIRED"
-           WEBP_MODULE="$WEBP_MODULE libwebpdecoder >= $WEBP_REQUIRED"
-	   HAVE_WEBP=no
-	   AS_UNSET([WEBP_LIBS])
-	   AS_UNSET([WEBP_CFLAGS])
-	   EMACS_CHECK_MODULES([WEBP], [$WEBP_MODULE])])])
-
-      CFLAGS=$OLD_CFLAGS
-      LIBS=$OLD_LIBS
-
-      AC_SUBST([WEBP_CFLAGS])
-      AC_SUBST([WEBP_LIBS])
-   fi
-   if test $HAVE_WEBP = yes; then
-      AC_DEFINE([HAVE_WEBP], [1], [Define to 1 if using libwebp.])
-      # Windows loads libwebp dynamically
-      if test "${opsys}" = "mingw32"; then
-	WEBP_LIBS=
-      fi
-   fi
-fi
 
 ### Use -lsqlite3 if available, unless '--with-sqlite3=no'
 HAVE_SQLITE3=no
 SQLITE3_LIBS=
 SQLITE3_CFLAGS=
 if test "${with_sqlite3}" != "no"; then
-   if test "${REALLY_ANDROID}" = "yes"; then
-     ndk_SEARCH_MODULE([sqlite3], [SQLITE3], [HAVE_SQLITE3=yes])
-
-     if test "$HAVE_SQLITE3" = "yes"; then
-       SAVE_CFLAGS="$CFLAGS"
-       CFLAGS="$CFLAGS $SQLITE3_CFLAGS"
-       AC_CHECK_DECL([sqlite3_open_v2], [HAVE_SQLITE=yes],
-         [HAVE_SQLITE3=no], [#include <sqlite3.h>])
-       CFLAGS="$SAVE_CFLAGS"
-     fi
-   else
-     AC_CACHE_CHECK([for sqlite3],
-       [emacs_cv_have_sqlite3],
-       [OLIBS=$LIBS
+   AC_CACHE_CHECK([for sqlite3],
+     [emacs_cv_have_sqlite3],
+     [OLIBS=$LIBS
 	LIBS="-lsqlite3 $LIBS"
 	AC_LINK_IFELSE(
 	  [AC_LANG_PROGRAM([[#include <sqlite3.h>
@@ -3510,23 +1984,22 @@ if test "${with_sqlite3}" != "no"; then
 	  [emacs_cv_have_sqlite3=yes],
 	  [emacs_cv_have_sqlite3=no])
 	LIBS=$OLIBS])
-     HAVE_SQLITE3=$emacs_cv_have_sqlite3
-     if test "$HAVE_SQLITE3" = "yes"; then
-       SQLITE3_LIBS=-lsqlite3
-       LIBS="$SQLITE3_LIBS $LIBS"
-       # Windows loads libsqlite dynamically
-       if test "${opsys}" = "mingw32"; then
+   HAVE_SQLITE3=$emacs_cv_have_sqlite3
+   if test "$HAVE_SQLITE3" = "yes"; then
+     SQLITE3_LIBS=-lsqlite3
+     LIBS="$SQLITE3_LIBS $LIBS"
+     # Windows loads libsqlite dynamically
+     if test "${opsys}" = "mingw32"; then
 	  SQLITE3_LIBS=
-       fi
-       AC_CHECK_LIB([sqlite3], [sqlite3_load_extension],
+     fi
+     AC_CHECK_LIB([sqlite3], [sqlite3_load_extension],
 	 [HAVE_SQLITE3_LOAD_EXTENSION=yes],
 	 [HAVE_SQLITE3_LOAD_EXTENSION=no])
-       if test "$HAVE_SQLITE3_LOAD_EXTENSION" = "yes"; then
+     if test "$HAVE_SQLITE3_LOAD_EXTENSION" = "yes"; then
 	 AC_DEFINE([HAVE_SQLITE3_LOAD_EXTENSION], [1],
 	   [Define to 1 if sqlite3 supports loading extensions.])
-       fi
      fi
-  fi
+   fi
 
   if test "$HAVE_SQLITE3" = "yes"; then
     AC_DEFINE([HAVE_SQLITE3], [1],
@@ -3537,66 +2010,6 @@ fi
 AC_SUBST([SQLITE3_LIBS])
 AC_SUBST([SQLITE3_CFLAGS])
 
-HAVE_IMAGEMAGICK=no
-if test "${HAVE_X11}" = "yes" || test "${HAVE_NS}" = "yes" || test "${HAVE_W32}" = "yes" || \
-   test "${HAVE_BE_APP}" = "yes" || test "${window_system}" = "pgtk" || \
-   test "${REALLY_ANDROID}" = "yes"; then
-  if test "${with_imagemagick}" != "no"; then
-    if test -n "$BREW"; then
-      # Homebrew doesn't link ImageMagick 6 by default, so make sure
-      # pkgconfig can find it.
-      export PKG_CONFIG_PATH="$PKG_CONFIG_PATH$PATH_SEPARATOR`$BREW --prefix imagemagick@6 2>/dev/null`/lib/pkgconfig"
-    fi
-
-    EMACS_CHECK_MODULES([IMAGEMAGICK], [MagickWand >= 7])
-    if test $HAVE_IMAGEMAGICK = yes; then
-       AC_DEFINE([HAVE_IMAGEMAGICK7], [1],
-	 [Define to 1 if using ImageMagick7.])
-    else
-       ## 6.3.5 is the earliest version known to work; see Bug#17339.
-       ## 6.8.2 makes Emacs crash; see Bug#13867.
-       EMACS_CHECK_MODULES([IMAGEMAGICK], [Wand >= 6.3.5 Wand != 6.8.2])
-    fi
-
-    if test $HAVE_IMAGEMAGICK = yes; then
-      OLD_CFLAGS=$CFLAGS
-      OLD_LIBS=$LIBS
-      CFLAGS="$CFLAGS $IMAGEMAGICK_CFLAGS"
-      LIBS="$IMAGEMAGICK_LIBS $LIBS"
-      if test "$REALLY_ANDROID" != "yes"; then
-	AC_CHECK_FUNCS([MagickRelinquishMemory MagickExportImagePixels \
-			MagickMergeImageLayers MagickAutoOrientImage])
-      else
-        # AC_CHECK_FUNCS doesn't work for Android dependencies because
-	# they are built alongside Emacs.
-	AC_CHECK_DECLS([MagickRelinquishMemory,MagickExportImagePixels,
-MagickMergeImageLayers,MagickAutoOrientImage],
-		       [], [], [#include <MagickWand/MagickWand.h>])
-      fi
-      CFLAGS=$OLD_CFLAGS
-      LIBS=$OLD_LIBS
-      # Check that ImageMagick links.  It does not link on Fedora 25
-      # with './configure CC=clang', as pkg-config outputs flags like
-      # -lomp that work for GCC but not Clang.
-      if test "$ac_cv_func_MagickRelinquishMemory" != yes \
-         && test "$REALLY_ANDROID" != "yes"; then
-	HAVE_IMAGEMAGICK=no
-      fi
-    fi
-    if test $HAVE_IMAGEMAGICK = yes; then
-      AC_DEFINE([HAVE_IMAGEMAGICK], [1], [Define to 1 if using ImageMagick.])
-    else
-      if test "${with_imagemagick}" != "no"; then
-        AC_MSG_ERROR([ImageMagick wanted, but it does not compile.  Maybe some library files are missing?]);
-      fi
-      IMAGEMAGICK_CFLAGS=
-      IMAGEMAGICK_LIBS=
-    fi
-    AC_SUBST([IMAGEMAGICK_CFLAGS])
-    AC_SUBST([IMAGEMAGICK_LIBS])
-  fi
-fi
-
 AC_CHECK_LIB([anl], [getaddrinfo_a], [HAVE_GETADDRINFO_A=yes])
 if test "${HAVE_GETADDRINFO_A}" = "yes"; then
   AC_DEFINE([HAVE_GETADDRINFO_A], [1],
@@ -3604,163 +2017,6 @@ if test "${HAVE_GETADDRINFO_A}" = "yes"; then
   GETADDRINFO_A_LIBS="-lanl"
   AC_SUBST([GETADDRINFO_A_LIBS])
 fi
-
-HAVE_GTK=no
-GTK_OBJ=
-gtk_term_header=$term_header
-check_gtk2=no
-gtk3_pkg_errors=
-if test "${opsys}" != "mingw32"; then
-  if test "${with_gtk3}" = "yes" || test "${with_gtk}" = "yes" || test "$USE_X_TOOLKIT" = "maybe"; then
-    GLIB_REQUIRED=2.37.5
-    if test "${window_system}" = "x11"; then
-      GTK_REQUIRED=3.10
-    else
-      GTK_REQUIRED=3.22.23
-    fi
-    GTK_MODULES="gtk+-3.0 >= $GTK_REQUIRED glib-2.0 >= $GLIB_REQUIRED"
-
-    dnl Checks for libraries.
-    EMACS_CHECK_MODULES([GTK], [$GTK_MODULES],
-      [pkg_check_gtk=yes], [pkg_check_gtk=no])
-    if test "$pkg_check_gtk" = "no" && test "$with_gtk3" = "yes"; then
-       AC_MSG_ERROR([$GTK_PKG_ERRORS])
-    fi
-    if test "$pkg_check_gtk" = "yes"; then
-       AC_DEFINE([HAVE_GTK3], [1], [Define to 1 if using GTK 3 or later.])
-       GTK_OBJ=emacsgtkfixed.o
-       gtk_term_header=gtkutil.h
-       USE_GTK_TOOLKIT="GTK3"
-       if test "x$ac_enable_gtk_deprecation_warnings" = x; then
-	 AC_DEFINE([GDK_DISABLE_DEPRECATION_WARNINGS], [1],
-	   [Define to 1 to disable GTK+/GDK deprecation warnings.])
-	 AC_DEFINE([GLIB_DISABLE_DEPRECATION_WARNINGS], [1],
-	   [Define to 1 to disable Glib deprecation warnings.])
-       fi
-    else
-       check_gtk2=yes
-       gtk3_pkg_errors="$GTK_PKG_ERRORS "
-    fi
-  fi
-
-  if test "${with_gtk2}" = "yes" || test "$check_gtk2" = "yes"; then
-    GLIB_REQUIRED=2.28
-    GTK_REQUIRED=2.24
-    GTK_MODULES="gtk+-2.0 >= $GTK_REQUIRED glib-2.0 >= $GLIB_REQUIRED"
-
-    dnl Checks for libraries.
-    EMACS_CHECK_MODULES([GTK], [$GTK_MODULES],
-      [pkg_check_gtk=yes], [pkg_check_gtk=no])
-    if test "$pkg_check_gtk" = "no" &&
-       { test "$with_gtk" = yes || test "$with_gtk2" = "yes"; }
-    then
-      AC_MSG_ERROR([$gtk3_pkg_errors$GTK_PKG_ERRORS])
-    fi
-    test "$pkg_check_gtk" = "yes" && USE_GTK_TOOLKIT="GTK2"
-  fi
-fi
-
-OLD_CFLAGS=$CFLAGS
-OLD_LIBS=$LIBS
-
-if test x"$pkg_check_gtk" = xyes; then
-
-  AC_SUBST([GTK_LIBS])
-  CFLAGS="$CFLAGS $GTK_CFLAGS"
-  LIBS="$GTK_LIBS $LIBS"
-  dnl Try to compile a simple GTK program.
-  AC_CACHE_CHECK([whether GTK compiles], [emacs_cv_gtk_compiles],
-  [AC_LINK_IFELSE(
-    [AC_LANG_PROGRAM(
-       [[/* Check the Gtk and Glib APIs.  */
-	 #include <gtk/gtk.h>
-	 #include <glib-object.h>
-	 static void
-	 callback (GObject *go, GParamSpec *spec, gpointer user_data)
-	 {}
-       ]],
-       [[
-	 GtkSettings *gs = 0;
-	 /* Use G_CALLBACK to make sure function pointers can be cast to void *;
-	    strict C prohibits this.  Use gtk_main_iteration to test that the
-	    libraries are there.  */
-	 if (g_signal_handler_find (G_OBJECT (gs), G_SIGNAL_MATCH_FUNC,
-				    0, 0, 0, G_CALLBACK (callback), 0))
-	   gtk_main_iteration ();
-       ]])],
-    [emacs_cv_gtk_compiles=yes], [emacs_cv_gtk_compiles=no])])
-  if test "${emacs_cv_gtk_compiles}" != "yes"; then
-    GTK_OBJ=
-    if test "$USE_X_TOOLKIT" != "maybe"; then
-      AC_MSG_ERROR([Gtk+ wanted, but it does not compile, see config.log.  Maybe some x11-devel files missing?]);
-    fi
-  else
-    C_SWITCH_X_SITE="$C_SWITCH_X_SITE $GTK_CFLAGS"
-    HAVE_GTK=yes
-    AC_DEFINE([USE_GTK], [1], [Define to 1 if using GTK.])
-    GTK_OBJ="gtkutil.o $GTK_OBJ"
-    term_header=$gtk_term_header
-    USE_X_TOOLKIT=none
-  fi
-
-fi
-AC_SUBST([GTK_OBJ])
-
-X_DEFER_TEARDOWN=no
-if test "${HAVE_GTK}" = "yes" && test "${emacs_cv_x11_xsend_fix}" = "yes"; then
-  X_DEFER_TEARDOWN=yes
-  AC_DEFINE([X_DEFER_TEARDOWN], [1],
-    [Define to survive X disconnects by deferring display teardown
-    (needs libX11 1.8.14 or newer).])
-fi
-
-if test "${HAVE_GTK}" = "yes" && test "${X_DEFER_TEARDOWN}" != "yes"; then
-  AC_MSG_WARN([[Emacs built with GTK aborts when an X display is lost.
-    Build against libX11 1.8.14 or newer to avoid this; see etc/PROBLEMS.]])
-fi
-
-if test "${HAVE_GTK}" = "yes"; then
-
-  dnl  GTK scrollbars resemble toolkit scrollbars a lot, so to avoid
-  dnl  a lot if #ifdef:s, say we have toolkit scrollbars.
-  if test "$with_toolkit_scroll_bars" != no; then
-    with_toolkit_scroll_bars=yes
-  fi
-
-  term_header=gtkutil.h
-
-  if test "${USE_GTK_TOOLKIT}" = GTK2; then
-
-    dnl  Check if we have the old file selection dialog declared and
-    dnl  in the link library.  In 2.x it may be in the library,
-    dnl  but not declared if deprecated featured has been selected out.
-    dnl  AC_CHECK_DECL checks for a macro, so check for GTK_TYPE_FILE_SELECTION.
-    HAVE_GTK_FILE_SELECTION=no
-    AC_CHECK_DECL([GTK_TYPE_FILE_SELECTION],
-		  [HAVE_GTK_FILE_SELECTION=yes],
-		  [HAVE_GTK_FILE_SELECTION=no],
-		  [AC_INCLUDES_DEFAULT
-#include <gtk/gtk.h>])
-    if test "$HAVE_GTK_FILE_SELECTION" = yes; then
-      AC_CHECK_FUNCS([gtk_file_selection_new])
-    fi
-
-    dnl This procedure causes a bug on certain Ubuntu GTK+2 builds
-    AC_CHECK_FUNCS([gtk_window_set_has_resize_grip])
-  fi
-fi
-
-CFLAGS=$OLD_CFLAGS
-LIBS=$OLD_LIBS
-
-PGTK_OBJ=
-PGTK_LIBS=
-if test "$window_system" = "pgtk"; then
-  PGTK_OBJ="pgtkfns.o pgtkterm.o pgtkselect.o pgtkmenu.o pgtkim.o xsettings.o"
-  PGTK_LIBS="$GTK_LIBS"
-fi
-AC_SUBST([PGTK_OBJ])
-AC_SUBST([PGTK_LIBS])
 
 AC_CHECK_FUNCS([malloc_trim])
 
@@ -3793,75 +2049,6 @@ fi
 AC_SUBST([DBUS_CFLAGS])
 AC_SUBST([DBUS_LIBS])
 AC_SUBST([DBUS_OBJ])
-
-dnl GSettings has been tested under GNU/Linux only.
-HAVE_GSETTINGS=no
-if test "${HAVE_X11}" = "yes" -o "${window_system}" = "pgtk" && test "${with_gsettings}" = "yes"; then
-   EMACS_CHECK_MODULES([GSETTINGS], [gio-2.0 >= 2.26])
-   if test "$HAVE_GSETTINGS" = "yes"; then
-      old_CFLAGS=$CFLAGS
-      CFLAGS="$CFLAGS $GSETTINGS_CFLAGS"
-      old_LIBS=$LIBS
-      LIBS="$LIBS $GSETTINGS_LIBS"
-      AC_CACHE_CHECK([whether GSettings is in gio], [emacs_cv_gsettings_in_gio],
-      [AC_LINK_IFELSE(
-         [AC_LANG_PROGRAM(
-	     [[/* Check that gsettings really is present.  */
-	     #include <glib-object.h>
-	     #include <gio/gio.h>
-	     ]],
-	     [[
-	       GSettings *settings;
-	       GVariant *val = g_settings_get_value (settings, "");
-	     ]])],
-       [emacs_cv_gsettings_in_gio=yes], [emacs_cv_gsettings_in_gio=no])])
-
-      if test "$emacs_cv_gsettings_in_gio" = "yes"; then
-	AC_DEFINE([HAVE_GSETTINGS], [1], [Define to 1 if using GSettings.])
-	SETTINGS_CFLAGS="$GSETTINGS_CFLAGS"
-	SETTINGS_LIBS="$GSETTINGS_LIBS"
-	test "$with_gconf" = "yes" || with_gconf=no
-      fi
-      CFLAGS=$old_CFLAGS
-      LIBS=$old_LIBS
-   fi
-fi
-AC_SUBST([HAVE_GSETTINGS])
-
-dnl GConf has been tested under GNU/Linux only.
-dnl The version is really arbitrary, it is about the same age as Gtk+ 2.6.
-HAVE_GCONF=no
-if test "${HAVE_X11}" = "yes" -o "${window_system}" = "pgtk" && test "${with_gconf}" != "no"; then
-   EMACS_CHECK_MODULES([GCONF], [gconf-2.0 >= 2.13])
-   if test "$HAVE_GCONF" = yes; then
-      AC_DEFINE([HAVE_GCONF], [1], [Define to 1 if using GConf.])
-      dnl Newer GConf doesn't link with g_objects, so this is not defined.
-      SETTINGS_CFLAGS="$SETTINGS_CFLAGS $GCONF_CFLAGS"
-      SETTINGS_LIBS="$SETTINGS_LIBS $GCONF_LIBS"
-   fi
-fi
-
-if test "$HAVE_GSETTINGS" = "yes" || test "$HAVE_GCONF" = "yes"; then
-    EMACS_CHECK_MODULES([GOBJECT], [gobject-2.0 >= 2.0])
-    if test "$HAVE_GOBJECT" = "yes"; then
-       SETTINGS_CFLAGS="$SETTINGS_CFLAGS $GOBJECT_CFLAGS"
-       SETTINGS_LIBS="$SETTINGS_LIBS $GOBJECT_LIBS"
-    fi
-    SAVE_CFLAGS="$CFLAGS"
-    SAVE_LIBS="$LIBS"
-    CFLAGS="$SETTINGS_CFLAGS $CFLAGS"
-    LIBS="$SETTINGS_LIBS $LIBS"
-    CFLAGS="$SAVE_CFLAGS"
-    LIBS="$SAVE_LIBS"
-fi
-AC_SUBST([SETTINGS_CFLAGS])
-AC_SUBST([SETTINGS_LIBS])
-
-USE_STARTUP_NOTIFICATION=no
-if test "${HAVE_GTK}" = "yes"; then
-    USE_STARTUP_NOTIFICATION=yes
-fi
-AC_SUBST([USE_STARTUP_NOTIFICATION])
 
 HAVE_GNUTLS=no
 if test "${with_gnutls}" != "no" ; then
@@ -4015,18 +2202,13 @@ dnl has been added in glib 2.24.  It has been tested under
 dnl GNU/Linux only.
 case $with_file_notification,$NOTIFY_OBJ in
   gfile,* | yes,)
-    if test "${HAVE_NS}" = yes; then
-       AC_MSG_ERROR(['--with-file-notification=gfile' is not supported in NextStep builds.
-Consider kqueue instead.])
-    else
-       EMACS_CHECK_MODULES([GFILENOTIFY], [gio-2.0 >= 2.24])
-       if test "$HAVE_GFILENOTIFY" = "yes"; then
-	  AC_DEFINE([HAVE_GFILENOTIFY], [1], [Define to 1 if using GFile.])
-	  NOTIFY_CFLAGS=$GFILENOTIFY_CFLAGS
-	  NOTIFY_LIBS=$GFILENOTIFY_LIBS
-	  NOTIFY_OBJ=gfilenotify.o
-	  NOTIFY_SUMMARY="yes -lgio (gfile)"
-       fi
+    EMACS_CHECK_MODULES([GFILENOTIFY], [gio-2.0 >= 2.24])
+    if test "$HAVE_GFILENOTIFY" = "yes"; then
+       AC_DEFINE([HAVE_GFILENOTIFY], [1], [Define to 1 if using GFile.])
+       NOTIFY_CFLAGS=$GFILENOTIFY_CFLAGS
+       NOTIFY_LIBS=$GFILENOTIFY_LIBS
+       NOTIFY_OBJ=gfilenotify.o
+       NOTIFY_SUMMARY="yes -lgio (gfile)"
     fi ;;
 esac
 
@@ -4042,789 +2224,6 @@ fi
 AC_SUBST([NOTIFY_CFLAGS])
 AC_SUBST([NOTIFY_LIBS])
 AC_SUBST([NOTIFY_OBJ])
-
-dnl Do not put whitespace before the #include statements below.
-dnl Older compilers (eg sunos4 cc) choke on it.
-HAVE_XAW3D=no
-LUCID_LIBW=
-if test x"${USE_X_TOOLKIT}" = xmaybe || test x"${USE_X_TOOLKIT}" = xLUCID; then
-  if test "$with_xaw3d" != no; then
-    AC_CACHE_VAL([emacs_cv_xaw3d],
-    [AC_LINK_IFELSE([AC_LANG_PROGRAM([[
-#include <X11/Intrinsic.h>
-#include <X11/Xaw3d/Simple.h>]],
-      [[]])],
-      [AC_CHECK_LIB([Xaw3d], [XawScrollbarSetThumb],
-		    [emacs_cv_xaw3d=yes],
-		    [emacs_cv_xaw3d=no])],
-      [emacs_cv_xaw3d=no])])
-  else
-    emacs_cv_xaw3d=no
-  fi
-  if test $emacs_cv_xaw3d = yes; then
-    AC_MSG_CHECKING([for xaw3d])
-    AC_MSG_RESULT([yes; using Lucid toolkit])
-    USE_X_TOOLKIT=LUCID
-    HAVE_XAW3D=yes
-    LUCID_LIBW=-lXaw3d
-    AC_DEFINE([HAVE_XAW3D], [1],
-              [Define to 1 if you have the Xaw3d library (-lXaw3d).])
-  else
-    AC_MSG_CHECKING([for xaw3d])
-    AC_MSG_RESULT([no])
-    AC_MSG_CHECKING([for libXaw])
-    AC_CACHE_VAL([emacs_cv_xaw],
-    [AC_LINK_IFELSE([AC_LANG_PROGRAM([[
-#include <X11/Intrinsic.h>
-#include <X11/Xaw/Simple.h>]],
-      [[]])],
-      [emacs_cv_xaw=yes],
-      [emacs_cv_xaw=no])])
-    if test $emacs_cv_xaw = yes; then
-      AC_MSG_RESULT([yes; using Lucid toolkit])
-      USE_X_TOOLKIT=LUCID
-      LUCID_LIBW=-lXaw
-    elif test x"${USE_X_TOOLKIT}" = xLUCID; then
-      AC_MSG_ERROR([Lucid toolkit requires X11/Xaw include files])
-    else
-      AC_MSG_ERROR([No X toolkit could be found.
-If you are sure you want Emacs compiled without an X toolkit, pass
-  --with-x-toolkit=no
-to configure.  Otherwise, install the development libraries for the toolkit
-that you want to use (e.g. Gtk+) and re-run configure.])
-    fi
-  fi
-fi
-
-X_TOOLKIT_TYPE=$USE_X_TOOLKIT
-
-LIBXTR6=
-LIBXMU=
-if test "${USE_X_TOOLKIT}" != "none"; then
-  AC_MSG_CHECKING([X11 toolkit version])
-  AC_CACHE_VAL([emacs_cv_x11_toolkit_version_6],
-  [AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <X11/Intrinsic.h>]],
-[[#if XtSpecificationRelease < 6
-fail;
-#endif
-]])], [emacs_cv_x11_toolkit_version_6=yes],
-      [emacs_cv_x11_toolkit_version_6=no])])
-  HAVE_X11XTR6=$emacs_cv_x11_toolkit_version_6
-  if test $emacs_cv_x11_toolkit_version_6 = yes; then
-    AC_MSG_RESULT([6 or newer])
-    AC_DEFINE([HAVE_X11XTR6], [1],
-	      [Define to 1 if you have the X11R6 or newer version of Xt.])
-    LIBXTR6="-lSM -lICE"
-    case "$opsys" in
-      ## Use libw.a along with X11R6 Xt.
-      unixware) LIBXTR6="$LIBXTR6 -lw" ;;
-    esac
-  else
-    AC_MSG_RESULT([before 6])
-  fi
-
-dnl If using toolkit, check whether libXmu.a exists.
-dnl tranle@intellicorp.com says libXmu.a can need XtMalloc in libXt.a to link.
-  OLDLIBS="$LIBS"
-  if test x$HAVE_X11XTR6 = xyes; then
-    OTHERLIBS='-lXt -lSM -lICE'
-  else
-    OTHERLIBS='-lXt'
-  fi
-  AC_SEARCH_LIBS([XmuConvertStandardSelection], [Xmu], [], [], [$OTHERLIBS])
-  if test "X$LIBS" != "X$OLDLIBS"; then
-    LIBXMU=$ac_cv_search_XmuConvertStandardSelection
-  fi
-  LIBS=$OLDLIBS
-  dnl ac_cv_search_XmuConvertStandardSelection is also referenced below.
-fi
-AC_SUBST([LIBXTR6])
-AC_SUBST([LIBXMU])
-
-LIBXP=
-if test "${USE_X_TOOLKIT}" = "MOTIF"; then
-  # OpenMotif may be installed in such a way on some GNU/Linux systems.
-  if test -d /usr/include/openmotif; then
-    CPPFLAGS="-I/usr/include/openmotif $CPPFLAGS"
-    emacs_cv_openmotif=yes
-    case "$canonical" in
-      x86_64-*-linux-gnu* | powerpc64-*-linux-gnu* | sparc64-*-linux-gnu*)
-      test -d /usr/lib64/openmotif && LDFLAGS="-L/usr/lib64/openmotif $LDFLAGS"
-      ;;
-      *)
-      test -d /usr/lib/openmotif && LDFLAGS="-L/usr/lib/openmotif $LDFLAGS"
-    esac
-  else
-    emacs_cv_openmotif=no
-  fi
-  AC_CACHE_CHECK([for (Open)Motif version 2.1], [emacs_cv_motif_version_2_1],
-  [AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[#include <Xm/Xm.h>]],
-    [[#if XmVERSION > 2 || (XmVERSION == 2 && XmREVISION >= 1)
-int x = 5;
-#else
-Motif version prior to 2.1.
-#endif]])],
-     [emacs_cv_motif_version_2_1=yes],
-     [emacs_cv_motif_version_2_1=no])])
-  if test $emacs_cv_motif_version_2_1 = yes; then
-    AC_CHECK_LIB([Xp], [XpCreateContext], [LIBXP=-lXp])
-    if test x$emacs_cv_openmotif = xyes; then
-      REAL_CPPFLAGS="-I/usr/include/openmotif $REAL_CPPFLAGS"
-    fi
-  else
-    # We put this in CFLAGS temporarily to precede other -I options
-    # that might be in CFLAGS temporarily.
-    # We put this in CPPFLAGS where it precedes the other -I options.
-    OLD_CPPFLAGS=$CPPFLAGS
-    OLD_CFLAGS=$CFLAGS
-    CPPFLAGS="-I/usr/X11R6/LessTif/Motif1.2/include $CPPFLAGS"
-    CFLAGS="-I/usr/X11R6/LessTif/Motif1.2/include $CFLAGS"
-    AC_CACHE_CHECK([for LessTif where some systems put it], [emacs_cv_lesstif],
-      [AC_COMPILE_IFELSE(
-	 [AC_LANG_PROGRAM(
-	    [[#include </usr/X11R6/LessTif/Motif1.2/include/Xm/Xm.h>
-	    ]],
-	    [[int x = 5;]])],
-	 [emacs_cv_lesstif=yes],
-	 [emacs_cv_lesstif=no])])
-    if test $emacs_cv_lesstif = yes; then
-      # Make sure this -I option remains in CPPFLAGS after it is set
-      # back to REAL_CPPFLAGS.
-      # There is no need to change REAL_CFLAGS, because REAL_CFLAGS does not
-      # have those other -I options anyway.  Ultimately, having this
-      # directory ultimately in CPPFLAGS will be enough.
-      REAL_CPPFLAGS="-I/usr/X11R6/LessTif/Motif1.2/include $REAL_CPPFLAGS"
-      LDFLAGS="-L/usr/X11R6/LessTif/Motif1.2/lib $LDFLAGS"
-    else
-      CFLAGS=$OLD_CFLAGS
-      CPPFLAGS=$OLD_CPPFLAGS
-    fi
-  fi
-  AC_CHECK_HEADER([Xm/BulletinB.h], [],
-    [AC_MSG_ERROR([Motif toolkit requested but requirements not found.])])
-fi
-
-dnl Use toolkit scroll bars if configured for GTK or X toolkit and either
-dnl using Motif or Xaw3d is available, and unless
-dnl --with-toolkit-scroll-bars=no was specified.
-
-AH_TEMPLATE([USE_TOOLKIT_SCROLL_BARS],
-	    [Define to 1 if we should use toolkit scroll bars.])dnl
-USE_TOOLKIT_SCROLL_BARS=no
-if test "${with_toolkit_scroll_bars}" != "no"; then
-  if test "${USE_X_TOOLKIT}" != "none"; then
-    if test "${USE_X_TOOLKIT}" = "MOTIF"; then
-      AC_DEFINE([USE_TOOLKIT_SCROLL_BARS])
-      HAVE_XAW3D=no
-      USE_TOOLKIT_SCROLL_BARS=yes
-    elif test "${HAVE_XAW3D}" = "yes" || test "${USE_X_TOOLKIT}" = "LUCID"; then
-      AC_DEFINE([USE_TOOLKIT_SCROLL_BARS])
-      USE_TOOLKIT_SCROLL_BARS=yes
-    fi
-  elif test "${HAVE_GTK}" = "yes"; then
-    AC_DEFINE([USE_TOOLKIT_SCROLL_BARS])
-    USE_TOOLKIT_SCROLL_BARS=yes
-  elif test "${HAVE_NS}" = "yes"; then
-    AC_DEFINE([USE_TOOLKIT_SCROLL_BARS])
-    USE_TOOLKIT_SCROLL_BARS=yes
-  elif test "${HAVE_W32}" = "yes"; then
-    AC_DEFINE([USE_TOOLKIT_SCROLL_BARS])
-    USE_TOOLKIT_SCROLL_BARS=yes
-  elif test "${HAVE_BE_APP}" = "yes"; then
-    AC_DEFINE([USE_TOOLKIT_SCROLL_BARS])
-    USE_TOOLKIT_SCROLL_BARS=yes
-  fi
-elif test "${window_system}" != "x11" && test "${window_system}" != "none"; then
-  AC_MSG_ERROR([Non-toolkit scroll bars are not implemented for your system])
-fi
-
-dnl See if XIM is available.
-AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
-	  #include <X11/Xlib.h>
-	  #include <X11/Xresource.h>]],
-	 [[XIMProc  callback;]])],
-	 [HAVE_XIM=yes
-	 AC_DEFINE([HAVE_XIM], [1], [Define to 1 if XIM is available])],
-	 [HAVE_XIM=no])
-
-dnl Note this is non-standard.  --with-xim does not control whether
-dnl XIM support is compiled in, it only affects the runtime default of
-dnl use_xim in xterm.c.
-if test "${with_xim}" != "no"; then
-  AC_DEFINE([USE_XIM], [1],
-	    [Define to 1 to default runtime use of XIM to on.])
-fi
-
-# Check for XRender
-HAVE_XRENDER=no
-if test "${HAVE_X11}" = "yes"; then
-  AC_COMPILE_IFELSE(
-    [AC_LANG_PROGRAM(
-       [[#include <X11/Intrinsic.h>
-	 #include <X11/extensions/Xrender.h>
-       ]],
-       [[return !XRenderQueryExtension;]])],
-    [AC_CHECK_LIB([Xrender], [XRenderQueryExtension], [HAVE_XRENDER=yes])])
-  if test $HAVE_XRENDER = yes; then
-    XRENDER_LIBS="-lXrender"
-    AC_SUBST([XRENDER_LIBS])
-    AC_DEFINE([HAVE_XRENDER], [1], [Define to 1 if XRender is available.])
-  fi
-fi
-
-HAVE_CAIRO=no
-if test "${HAVE_X11}" = "yes"; then
-  if test "${with_cairo}" != "no"; then
-    CAIRO_REQUIRED=1.8.0
-    CAIRO_MODULE="cairo >= $CAIRO_REQUIRED"
-    EMACS_CHECK_MODULES([CAIRO], [$CAIRO_MODULE])
-    if test $HAVE_CAIRO = yes; then
-      AS_IF([test "x$with_cairo_xcb" = "xyes"], [
-	CAIRO_XCB_MODULE="cairo-xcb >= $CAIRO_REQUIRED"
-	EMACS_CHECK_MODULES([CAIRO_XCB], [$CAIRO_XCB_MODULE])
-	AS_IF([test "x$HAVE_CAIRO_XCB" = "xyes"], [
-	  CAIRO_CFLAGS="$CAIRO_CFLAGS $CAIRO_XCB_CFLAGS"
-	  CAIRO_LIBS="$CAIRO_LIBS $CAIRO_XCB_LIBS"
-	  AC_DEFINE([USE_CAIRO_XCB], [1],
-	    [Define to 1 if cairo XCB surfaces are available.])])])
-      AC_DEFINE([USE_CAIRO], [1], [Define to 1 if using cairo.])
-      CFLAGS="$CFLAGS $CAIRO_CFLAGS"
-      LIBS="$LIBS $CAIRO_LIBS"
-      AC_SUBST([CAIRO_CFLAGS])
-      AC_SUBST([CAIRO_LIBS])
-    else
-      AC_MSG_WARN([cairo requested but not found.])
-    fi
-  fi
-fi
-
-dnl Enable xwidgets if GTK3 and WebKitGTK+ are available.
-dnl Enable xwidgets if macOS Cocoa and WebKit framework are available.
-HAVE_XWIDGETS=no
-XWIDGETS_OBJ=
-if test "$with_xwidgets" != "no"; then
-  if test "$USE_GTK_TOOLKIT" = "GTK3" && test "$window_system" != "none"; then
-    WEBKIT_REQUIRED=2.12
-    WEBKIT_MODULES="webkit2gtk-4.1 >= $WEBKIT_REQUIRED"
-    EMACS_CHECK_MODULES([WEBKIT], [$WEBKIT_MODULES])
-    if test "$HAVE_WEBKIT" = "no"; then
-      WEBKIT_MODULES="webkit2gtk-4.0 >= $WEBKIT_REQUIRED"
-      EMACS_CHECK_MODULES([WEBKIT], [$WEBKIT_MODULES])
-    fi
-    HAVE_XWIDGETS=$HAVE_WEBKIT
-    XWIDGETS_OBJ="xwidget.o"
-    if test "$HAVE_X_WINDOWS" = "yes" && test "${with_cairo}" = "no"; then
-      CAIRO_XLIB_MODULES="cairo >= 1.8.0 cairo-xlib >= 1.8.0"
-      EMACS_CHECK_MODULES([CAIRO_XLIB], [$CAIRO_XLIB_MODULES])
-      if test $HAVE_CAIRO_XLIB = "yes"; then
-        CAIRO_CFLAGS="$CAIRO_XLIB_CFLAGS"
-	CAIRO_LIBS="$CAIRO_XLIB_LIBS"
-	AC_SUBST([CAIRO_CFLAGS])
-	AC_SUBST([CAIRO_LIBS])
-      else
-        AC_MSG_ERROR([xwidgets requested, but a suitable cairo installation wasn't found])
-      fi
-    fi
-  elif test "${NS_IMPL_COCOA}" = "yes"; then
-    dnl FIXME: Check framework WebKit2
-    dnl WEBKIT_REQUIRED=M.m.p
-    WEBKIT_LIBS="-Wl,-framework -Wl,WebKit"
-    WEBKIT_HEADERS="/System/Library/Frameworks/WebKit.framework/Headers"
-    if test -z "$xcsdkdir" -a -n "$XCRUN" -a ! -d "${WEBKIT_HEADERS}"; then
-      dnl WebKit headers not found.  Try Xcode SDK dir if it is sane.
-      xcsdkdir=`$XCRUN --show-sdk-path 2>/dev/null`
-      case $xcsdkdir in
-	*[[\\\"\#\$\&\'\`$am_lf\ \	]]*)
-	xcsdkdir="" ;;
-      esac
-    fi
-    WEBKIT_CFLAGS="-I${xcsdkdir}${WEBKIT_HEADERS}"
-    HAVE_WEBKIT="yes"
-    HAVE_XWIDGETS=$HAVE_WEBKIT
-    XWIDGETS_OBJ="xwidget.o"
-    NS_OBJC_OBJ="$NS_OBJC_OBJ nsxwidget.o"
-    dnl Update NS_OBJC_OBJ with added nsxwidget.o
-    AC_SUBST([NS_OBJC_OBJ])
-  else
-    AC_MSG_ERROR([xwidgets requested, it requires GTK3 as X window toolkit or macOS Cocoa as window system.])
-  fi
-
-  test $HAVE_XWIDGETS = yes ||
-    AC_MSG_ERROR([xwidgets requested but WebKitGTK+ or WebKit framework not found.])
-
-  AC_DEFINE([HAVE_XWIDGETS], [1], [Define to 1 if you have xwidgets support.])
-fi
-AC_SUBST([XWIDGETS_OBJ])
-
-if test "$window_system" = "pgtk"; then
-  CAIRO_REQUIRED=1.12.0
-  CAIRO_MODULE="cairo >= $CAIRO_REQUIRED"
-  EMACS_CHECK_MODULES([CAIRO], [$CAIRO_MODULE])
-  if test $HAVE_CAIRO = yes; then
-    AC_DEFINE([USE_CAIRO], [1], [Define to 1 if using cairo.])
-  else
-    AC_MSG_ERROR([cairo required but not found.])
-  fi
-
-  CFLAGS="$CFLAGS $CAIRO_CFLAGS"
-  LIBS="$LIBS $CAIRO_LIBS"
-  AC_SUBST([CAIRO_CFLAGS])
-  AC_SUBST([CAIRO_LIBS])
-fi
-
-if test "${HAVE_BE_APP}" = "yes"; then
-  if test "${with_be_cairo}" != "no"; then
-    CAIRO_REQUIRED=1.8.0
-    CAIRO_MODULE="cairo >= $CAIRO_REQUIRED"
-    EMACS_CHECK_MODULES([CAIRO], [$CAIRO_MODULE])
-    if test $HAVE_CAIRO = yes; then
-      AC_DEFINE([USE_BE_CAIRO], [1], [Define to 1 if using cairo on Haiku.])
-      CFLAGS="$CFLAGS $CAIRO_CFLAGS"
-      LIBS="$LIBS $CAIRO_LIBS"
-      AC_SUBST([CAIRO_CFLAGS])
-      AC_SUBST([CAIRO_LIBS])
-    else
-      AC_MSG_WARN([cairo requested but not found.])
-    fi
-  fi
-fi
-
-### Start of font-backend (under any platform) section.
-# (nothing here yet -- this is a placeholder)
-### End of font-backend (under any platform) section.
-
-### Start of font-backend (under X11) section.
-is_xft_version_outdated=no
-if test "${HAVE_X11}" = "yes"; then
-  if test $HAVE_CAIRO = yes; then
-    dnl Strict linkers fail with
-    dnl ftfont.o: undefined reference to symbol 'FT_New_Face'
-    dnl if -lfreetype is not specified.
-    dnl The following is needed to set FREETYPE_LIBS.
-    EMACS_CHECK_MODULES([FREETYPE], [freetype2])
-
-    test "$HAVE_FREETYPE" = "no" && AC_MSG_ERROR([cairo requires libfreetype])
-
-    EMACS_CHECK_MODULES([FONTCONFIG], [fontconfig >= 2.2.0])
-
-    test "$HAVE_FONTCONFIG" = "no" &&
-      AC_MSG_ERROR([cairo requires libfontconfig])
-    dnl For the "Does Emacs use" message at the end.
-    HAVE_XFT=no
-  else
-    ## Use -lXft if available, unless '--with-xft=no'.
-    HAVE_XFT=maybe
-    if test "x${with_x}" = "xno"; then
-      with_xft="no";
-    fi
-
-    if test "$with_xft" != no; then
-      EMACS_CHECK_MODULES([FONTCONFIG], [fontconfig >= 2.2.0])
-      with_xft=$HAVE_FONTCONFIG
-    fi
-
-    if test "x${with_xft}" != "xno"; then
-
-      EMACS_CHECK_MODULES([XFT], [xft >= 0.13.0], [], [HAVE_XFT=no])
-      ## Because xterm.c uses XRenderQueryExtension when XFT is
-      ## enabled, we also need to link to -lXrender.
-      if test "$HAVE_XFT" != no && test "$HAVE_XRENDER" != no; then
-	OLD_CPPFLAGS="$CPPFLAGS"
-	OLD_CFLAGS="$CFLAGS"
-	OLD_LIBS="$LIBS"
-	CPPFLAGS="$CPPFLAGS $XFT_CFLAGS"
-	CFLAGS="$CFLAGS $XFT_CFLAGS"
-	LIBS="$XFT_LIBS $LIBS"
-	AC_CHECK_HEADER([X11/Xft/Xft.h],
-	  [AC_CHECK_LIB([Xft], [XftFontOpen], [HAVE_XFT=yes],
-	     [], [$XFT_LIBS])],
-	  [],
-          [[#include <X11/X.h>]])
-
-	if test "${HAVE_XFT}" = "yes"; then
-	  AC_DEFINE([HAVE_XFT], [1], [Define to 1 if you have the Xft library.])
-	  AC_SUBST([XFT_LIBS])
-	  AC_CACHE_CHECK([whether libXft is not recent enough to support color fonts],
-	    [emacs_cv_is_xft_version_outdated],
-	    [AC_COMPILE_IFELSE([AC_LANG_PROGRAM(
-	      [[
-		#include <X11/Xlib.h>
-	        #include <X11/Xft/Xft.h>
-		#if XftVersion < 20306
-		#error "Xft < 2.3.6"
-		#endif /* XftVersion < 20306 */
-	      ]], [])],
-	      [emacs_cv_is_xft_version_outdated=no],
-	      [emacs_cv_is_xft_version_outdated=yes])])
-	  is_xft_version_outdated=$emacs_cv_is_xft_version_outdated
-	  C_SWITCH_X_SITE="$C_SWITCH_X_SITE $XFT_CFLAGS"
-	fi                        # "${HAVE_XFT}" = "yes"
-	CPPFLAGS=$OLD_CPPFLAGS
-	CFLAGS=$OLD_CFLAGS
-	LIBS=$OLD_LIBS
-      else
-      # Make sure XFT is disabled if we found XFT but not XRender
-	HAVE_XFT=no
-      fi                          # "$HAVE_XFT" != no
-    fi                            # "x${with_xft}" != "xno"
-
-    if test "$HAVE_XFT" != "yes"; then
-       dnl For the "Does Emacs use" message at the end.
-       HAVE_XFT=no
-       HAVE_FREETYPE=no
-    else
-       dnl Strict linkers fail with
-       dnl ftfont.o: undefined reference to symbol 'FT_New_Face'
-       dnl if -lfreetype is not specified.
-       dnl The following is needed to set FREETYPE_LIBS.
-       EMACS_CHECK_MODULES([FREETYPE], [freetype2])
-
-       test "$HAVE_FREETYPE" = "no" &&
-	 AC_MSG_ERROR([libxft requires libfreetype])
-    fi
-  fi				  # $HAVE_CAIRO != yes
-
-  HAVE_LIBOTF=no
-  if test "${HAVE_FREETYPE}" = "yes"; then
-    AC_DEFINE([HAVE_FREETYPE], [1],
-	      [Define to 1 if using the freetype and fontconfig libraries.])
-    OLD_CFLAGS=$CFLAGS
-    OLD_LIBS=$LIBS
-    CFLAGS="$CFLAGS $FREETYPE_CFLAGS"
-    LIBS="$FREETYPE_LIBS $LIBS"
-    AC_CHECK_FUNCS([FT_Face_GetCharVariantIndex])
-    CFLAGS=$OLD_CFLAGS
-    LIBS=$OLD_LIBS
-    if test "${with_libotf}" != "no"; then
-      EMACS_CHECK_MODULES([LIBOTF], [libotf])
-      if test "$HAVE_LIBOTF" = "yes"; then
-	AC_DEFINE([HAVE_LIBOTF], [1], [Define to 1 if using libotf.])
-	AC_CHECK_LIB([otf], [OTF_get_variation_glyphs],
-		     [HAVE_OTF_GET_VARIATION_GLYPHS=yes],
-		     [HAVE_OTF_GET_VARIATION_GLYPHS=no])
-	if test "${HAVE_OTF_GET_VARIATION_GLYPHS}" = "yes"; then
-	  AC_DEFINE([HAVE_OTF_GET_VARIATION_GLYPHS], [1],
-		    [Define to 1 if libotf has OTF_get_variation_glyphs.])
-	fi
-	if $PKG_CONFIG --atleast-version=0.9.16 libotf; then :; else
-	  AC_DEFINE([HAVE_OTF_KANNADA_BUG], [1],
-[Define to 1 if libotf is affected by https://debbugs.gnu.org/28110.])
-	fi
-      fi
-    fi
-  dnl FIXME should there be an error if HAVE_FREETYPE != yes?
-  dnl Does the new font backend require it, or can it work without it?
-  fi
-
-  HAVE_M17N_FLT=no
-  if test "${HAVE_LIBOTF}" = yes; then
-    if test "${with_m17n_flt}" != "no"; then
-      EMACS_CHECK_MODULES([M17N_FLT], [m17n-flt])
-      if test "$HAVE_M17N_FLT" = "yes"; then
-	AC_DEFINE([HAVE_M17N_FLT], [1], [Define to 1 if using libm17n-flt.])
-      fi
-    fi
-  fi
-else # "${HAVE_X11}" != "yes"
-  if test $window_system = pgtk; then
-    EMACS_CHECK_MODULES([FONTCONFIG], [fontconfig >= 2.2.0])
-    EMACS_CHECK_MODULES([FREETYPE], [freetype2])
-    if test "$HAVE_FONTCONFIG" != yes -o "$HAVE_FREETYPE" != yes; then
-      AC_MSG_ERROR([fontconfig and freetype is required.])
-    fi
-    HAVE_LIBOTF=no
-    AC_DEFINE([HAVE_FREETYPE], [1],
-	      [Define to 1 if using the freetype and fontconfig libraries.])
-    if test "${with_libotf}" != "no"; then
-      EMACS_CHECK_MODULES([LIBOTF], [libotf])
-      if test "$HAVE_LIBOTF" = "yes"; then
-	AC_DEFINE([HAVE_LIBOTF], [1], [Define to 1 if using libotf.])
-	AC_CHECK_LIB([otf], [OTF_get_variation_glyphs],
-		     [HAVE_OTF_GET_VARIATION_GLYPHS=yes],
-		     [HAVE_OTF_GET_VARIATION_GLYPHS=no])
-	if test "${HAVE_OTF_GET_VARIATION_GLYPHS}" = "yes"; then
-	  AC_DEFINE([HAVE_OTF_GET_VARIATION_GLYPHS], [1],
-		    [Define to 1 if libotf has OTF_get_variation_glyphs.])
-	fi
-      fi
-    fi
-  else
-    HAVE_XFT=no
-    HAVE_FREETYPE=no
-    HAVE_LIBOTF=no
-    HAVE_M17N_FLT=no
-  fi
-fi   # "${HAVE_X11}" != "yes"
-
-HAVE_HARFBUZZ=no
-### On MS-Windows we use hb_font_get_nominal_glyph, which appeared
-### in HarfBuzz version 1.2.3
-if test "${HAVE_W32}" = "yes"; then
-  harfbuzz_required_ver=1.2.3
-else
-  harfbuzz_required_ver=0.9.42
-fi
-if test "${HAVE_X11}" = "yes" && test "${HAVE_FREETYPE}" = "yes" \
-        || test "$window_system" = "pgtk" \
-        || test "${HAVE_W32}" = "yes" \
-	|| test "$REALLY_ANDROID" = "yes"; then
-  if test "${with_harfbuzz}" != "no"; then
-    EMACS_CHECK_MODULES([HARFBUZZ], [harfbuzz >= $harfbuzz_required_ver])
-    AS_IF([test "$HAVE_HARFBUZZ" = "yes"],[
-      AC_DEFINE([HAVE_HARFBUZZ], [1], [Define to 1 if using HarfBuzz.])
-      ### mingw32 and Cygwin-w32 don't use -lharfbuzz, since they load
-      ### the library dynamically.
-      AS_IF([test "${HAVE_W32}" = "yes"], [HARFBUZZ_LIBS=])
-      ## Now check for `hb_font_set_var_named_instance'.
-      OLD_CFLAGS=$CFLAGS
-      CFLAGS="$HARFBUZZ_CFLAGS $CFLAGS"
-      EMACS_CHECK_LIB([harfbuzz], [hb_font_set_var_named_instance],
-        [AC_DEFINE([HAVE_HB_FONT_SET_VAR_NAMED_INSTANCE], [1],
-	  [Define to 1 if `hb_font_set_var_named_instance' is present.])],
-	[], [$HARFBUZZ_LIBS], [#include <hb.h>])
-      CFLAGS=$OLD_CFLAGS])
-  fi
-fi
-
-### Start of font-backend (under Haiku) selectionn.
-if test "${HAVE_BE_APP}" = "yes"; then
-  if test $HAVE_CAIRO = "yes"; then
-      EMACS_CHECK_MODULES([FREETYPE], [freetype2 >= 2.5.0])
-      test "$HAVE_FREETYPE" = "no" &&
-	AC_MSG_ERROR([cairo on Haiku requires libfreetype])
-      EMACS_CHECK_MODULES([FONTCONFIG], [fontconfig >= 2.2.0])
-      test "$HAVE_FONTCONFIG" = "no" &&
-	AC_MSG_ERROR([cairo on Haiku requires libfontconfig])
-  fi
-
-  HAVE_LIBOTF=no
-
-  if test "${HAVE_FREETYPE}" = "yes"; then
-    AC_DEFINE([HAVE_FREETYPE], [1],
-	      [Define to 1 if using the freetype and fontconfig libraries.])
-    OLD_CFLAGS=$CFLAGS
-    OLD_LIBS=$LIBS
-    CFLAGS="$CFLAGS $FREETYPE_CFLAGS"
-    LIBS="$FREETYPE_LIBS $LIBS"
-    AC_CHECK_FUNCS([FT_Face_GetCharVariantIndex])
-    CFLAGS=$OLD_CFLAGS
-    LIBS=$OLD_LIBS
-    if test "${with_libotf}" != "no"; then
-      EMACS_CHECK_MODULES([LIBOTF], [libotf])
-      if test "$HAVE_LIBOTF" = "yes"; then
-	AC_DEFINE([HAVE_LIBOTF], [1], [Define to 1 if using libotf.])
-	AC_CHECK_LIB([otf], [OTF_get_variation_glyphs],
-		     [HAVE_OTF_GET_VARIATION_GLYPHS=yes],
-		     [HAVE_OTF_GET_VARIATION_GLYPHS=no])
-	if test "${HAVE_OTF_GET_VARIATION_GLYPHS}" = "yes"; then
-	  AC_DEFINE([HAVE_OTF_GET_VARIATION_GLYPHS], [1],
-		    [Define to 1 if libotf has OTF_get_variation_glyphs.])
-	fi
-	if $PKG_CONFIG --atleast-version=0.9.16 libotf; then :; else
-	  AC_DEFINE([HAVE_OTF_KANNADA_BUG], [1],
-[Define to 1 if libotf is affected by https://debbugs.gnu.org/28110.])
-	fi
-      fi
-    fi
-  dnl FIXME should there be an error if HAVE_FREETYPE != yes?
-  dnl Does the new font backend require it, or can it work without it?
-  fi
-fi
-
-if test "${HAVE_BE_APP}" = "yes" && test "${HAVE_FREETYPE}" = "yes"; then
-  if test "${with_harfbuzz}" != "no"; then
-    EMACS_CHECK_MODULES([HARFBUZZ], [harfbuzz >= $harfbuzz_required_ver])
-    if test "$HAVE_HARFBUZZ" = "yes"; then
-      AC_DEFINE([HAVE_HARFBUZZ], [1], [Define to 1 if using HarfBuzz.])
-    fi
-  fi
-fi
-
-### End of font-backend section.
-
-AC_SUBST([FREETYPE_CFLAGS])
-AC_SUBST([FREETYPE_LIBS])
-AC_SUBST([FONTCONFIG_CFLAGS])
-AC_SUBST([FONTCONFIG_LIBS])
-AC_SUBST([HARFBUZZ_CFLAGS])
-AC_SUBST([HARFBUZZ_LIBS])
-AC_SUBST([LIBOTF_CFLAGS])
-AC_SUBST([LIBOTF_LIBS])
-AC_SUBST([M17N_FLT_CFLAGS])
-AC_SUBST([M17N_FLT_LIBS])
-
-XCB_LIBS=
-if test "${HAVE_X11}" = "yes"; then
-  AC_CHECK_HEADER([X11/Xlib-xcb.h],
-    [AC_CHECK_LIB([xcb], [xcb_translate_coordinates], [HAVE_XCB=yes])])
-  if test "${HAVE_XCB}" = "yes"; then
-    AC_CHECK_LIB([X11-xcb], [XGetXCBConnection], [HAVE_X11_XCB=yes])
-    if test "${HAVE_X11_XCB}" = "yes"; then
-      AC_DEFINE([USE_XCB], [1],
-[Define to 1 if you have the XCB library and X11-XCB library for mixed
-X11/XCB programming.])
-      XCB_LIBS="-lX11-xcb -lxcb"
-    fi
-  fi
-fi
-AC_SUBST([XCB_LIBS])
-
-### Use -lXpm if available, unless '--with-xpm=no'.
-### mingw32 doesn't use -lXpm, since it loads the library dynamically.
-### The Cygwin-w32 build uses <noX/xpm.h> instead of <X11/xpm.h>, so
-### we need to set LDFLAGS accordingly.
-HAVE_XPM=no
-LIBXPM=
-if test "${HAVE_W32}" = "yes" && test "${opsys}" = "cygwin"; then
-  if test "${with_xpm}" != "no"; then
-    SAVE_LDFLAGS="$LDFLAGS"
-    LDFLAGS="$LDFLAGS -L/usr/lib/noX"
-    AC_CHECK_HEADER([noX/xpm.h],
-      [AC_CHECK_LIB([Xpm], [XpmReadFileToImage], [HAVE_XPM=yes])])
-    if test "${HAVE_XPM}" = "yes"; then
-      AC_CACHE_CHECK([for XpmReturnAllocPixels preprocessor define],
-      [emacs_cv_cpp_xpm_return_alloc_pixels],
-      [AC_EGREP_CPP([no_return_alloc_pixels],
-      [#include "noX/xpm.h"
-#ifndef XpmReturnAllocPixels
-no_return_alloc_pixels
-#endif
-      ], [emacs_cv_cpp_xpm_return_alloc_pixels=no],
-	 [emacs_cv_cpp_xpm_return_alloc_pixels=yes])])
-
-      if test "$emacs_cv_cpp_xpm_return_alloc_pixels" = "no"; then
-        HAVE_XPM=no
-        LDFLAGS="$SAVE_LDFLAGS"
-      fi
-    fi
-  fi
-
-  if test "${HAVE_XPM}" = "yes"; then
-    AC_DEFINE([HAVE_XPM], [1],
-      [Define to 1 if you have the Xpm library (-lXpm).])
-    LIBXPM=-lXpm
-  fi
-fi
-
-if test "${HAVE_X11}" = "yes"; then
-  dnl Avoid Xpm on AIX unless requested, as it crashes; see Bug#17598.
-  case $opsys,$with_xpm_set,$with_xpm in
-    aix4-2,set,yes) ;;
-    aix4-2,*) with_xpm=no;;
-  esac
-
-  if test "${with_xpm}" != "no"; then
-    AC_CHECK_HEADER([X11/xpm.h],
-      [AC_CHECK_LIB([Xpm], [XpmReadFileToPixmap],
-	 [HAVE_XPM=yes], [], [-lX11])])
-    if test "${HAVE_XPM}" = "yes"; then
-      AC_CACHE_CHECK([for XpmReturnAllocPixels preprocessor define],
-      [emacs_cv_cpp_xpm_return_alloc_pixels],
-      [AC_EGREP_CPP([no_return_alloc_pixels],
-      [#include "X11/xpm.h"
-#ifndef XpmReturnAllocPixels
-no_return_alloc_pixels
-#endif
-      ], [emacs_cv_cpp_xpm_return_alloc_pixels=no],
-	 [emacs_cv_cpp_xpm_return_alloc_pixels=yes])])
-
-      if test "$emacs_cv_cpp_xpm_return_alloc_pixels" = "no"; then
-	HAVE_XPM=no
-      fi
-    fi
-  fi
-
-  if test "${HAVE_XPM}" = "yes"; then
-    AC_DEFINE([HAVE_XPM], [1],
-      [Define to 1 if you have the Xpm library (-lXpm).])
-    LIBXPM=-lXpm
-  elif test "$opsys,$LUCID_LIBW" = aix4-2,-lXaw; then
-    dnl AIX -lXaw needs -lXpm linked too; see Bug#17598 Message#152.
-    LIBXPM=-lXpm
-  fi
-fi
-
-### FIXME: Perhaps regroup to minimize code duplication due to MinGW's
-### slightly different requirements wrt image libraries (it doesn't
-### use -lXpm because it loads the xpm shared library dynamically at
-### run time).
-if test "${opsys}" = "mingw32"; then
-  if test "${with_xpm}" != "no"; then
-    AC_CHECK_HEADER([X11/xpm.h], [HAVE_XPM=yes], [HAVE_XPM=no], [
-#define FOR_MSW 1])
-  fi
-
-  if test "${HAVE_XPM}" = "yes"; then
-    AC_DEFINE([HAVE_XPM], [1],
-      [Define to 1 if you have the Xpm library (-lXpm).])
-  fi
-fi
-
-AC_SUBST([LIBXPM])
-
-### Use -ljpeg if available, unless '--with-jpeg=no'.
-HAVE_JPEG=no
-LIBJPEG=
-JPEG_CFLAGS=
-if test "${HAVE_X11}" = "yes" || test "${HAVE_W32}" = "yes" \
-   || test "${HAVE_NS}" = "yes" || test "${HAVE_BE_APP}" = "yes" \
-   || test "$window_system" = "pgtk" \
-   || test "${REALLY_ANDROID}" = "yes"; then
-  if test "${with_jpeg}" != "no"; then
-    if test "${REALLY_ANDROID}" = "yes"; then
-      # Look for libjpeg using the NDK.
-      ndk_SEARCH_MODULE([libjpeg], [JPEG], [HAVE_JPEG=yes])
-
-      if test "$HAVE_JPEG" = "yes"; then
-        LIBJPEG="$JPEG_LIBS"
-
-	AC_DEFINE([HAVE_JPEG], [1],
-	  [Define to 1 if you have the jpeg library (typically -ljpeg).])
-      fi
-    else
-      AC_CACHE_CHECK([for jpeglib 6b or later],
-	[emacs_cv_jpeglib],
-	[OLD_LIBS=$LIBS
-	 for emacs_cv_jpeglib in yes -ljpeg no; do
-	   case $emacs_cv_jpeglib in
-	     yes) ;;
-	     no) break;;
-	     *) LIBS="$LIBS $emacs_cv_jpeglib";;
-	   esac
-	   AC_LINK_IFELSE(
-	     [AC_LANG_PROGRAM(
-		[[#undef HAVE_STDLIB_H /* Avoid config.h/jpeglib.h collision.  */
-		  #include <stdio.h> /* jpeglib.h needs FILE and size_t.  */
-		  #include <jpeglib.h>
-		  #include <jerror.h>
-		  char verify[JPEG_LIB_VERSION < 62 ? -1 : 1];
-		  struct jpeg_decompress_struct cinfo;
-		]],
-		[[
-		  jpeg_create_decompress (&cinfo);
-		  WARNMS (&cinfo, JWRN_JPEG_EOF);
-		  jpeg_destroy_decompress (&cinfo);
-		]])],
-	     [emacs_link_ok=yes],
-	     [emacs_link_ok=no])
-	   LIBS=$OLD_LIBS
-	   test $emacs_link_ok = yes && break
-	 done])
-      if test "$emacs_cv_jpeglib" != no; then
-	HAVE_JPEG=yes
-	AC_DEFINE([HAVE_JPEG], [1],
-	  [Define to 1 if you have the jpeg library (typically -ljpeg).])
-	### mingw32 doesn't use -ljpeg, since it loads the library
-	### dynamically when needed, and doesn't want a run-time
-	### dependency on the jpeglib DLL.
-	test "$emacs_cv_jpeglib" != yes && test "${opsys}" != "mingw32" \
-	&& LIBJPEG=$emacs_cv_jpeglib
-      fi
-    fi
-  fi
-fi
-AC_SUBST([LIBJPEG])
-AC_SUBST([JPEG_CFLAGS])
 
 HAVE_LCMS2=no
 LCMS2_CFLAGS=
@@ -4895,15 +2294,6 @@ MODULES_OBJ=
 MODULES_SUFFIX="${DYNAMIC_LIB_SUFFIX}"
 MODULES_SECONDARY_SUFFIX="${DYNAMIC_LIB_SECONDARY_SUFFIX}"
 
-# pgtkterm.c uses dlsym
-if test $window_system = pgtk; then
-  case $opsys in
-    gnu|gnu-linux)
-    LIBMODULES="-ldl"
-    ;;
-  esac
-fi
-
 AS_IF([test "x$with_modules" != "xno"],
   [AS_CASE(["$opsys"],
     [gnu|gnu-linux],
@@ -4940,7 +2330,7 @@ AC_SUBST([HAVE_MODULES])
 AC_SUBST([MODULES_SUFFIX])
 AC_SUBST([MODULES_SECONDARY_SUFFIX])
 
-ARCH_INDEPENDENT_CONFIG_FILES([src/emacs-module.h:src/emacs-module.in.h])
+AC_CONFIG_FILES([src/emacs-module.h:src/emacs-module.in.h])
 AC_SUBST_FILE([module_env_snippet_25])
 AC_SUBST_FILE([module_env_snippet_26])
 AC_SUBST_FILE([module_env_snippet_27])
@@ -5179,208 +2569,9 @@ if test "${NEED_DYNLIB}" = yes; then
 fi
 AC_SUBST([DYNLIB_OBJ])
 
-### Use -lpng if available, unless '--with-png=no'.
-HAVE_PNG=no
-LIBPNG=
-PNG_CFLAGS=
-if test "${with_png}" != no; then
-  # mingw32 loads the library dynamically.
-  if test "$opsys" = mingw32; then
-    AC_CHECK_HEADER([png.h], [HAVE_PNG=yes])
-  elif test "${HAVE_X11}" = "yes" || test "${HAVE_W32}" = "yes" \
-       || test "${HAVE_NS}" = "yes" || test "${HAVE_BE_APP}" = "yes" \
-       || test "$window_system" = "pgtk" \
-       || test "${REALLY_ANDROID}" = "yes"; then
-    EMACS_CHECK_MODULES([PNG], [libpng >= 1.0.0])
-    if test $HAVE_PNG = yes; then
-      LIBPNG=$PNG_LIBS
-    else
-      # Test old way in case pkg-config doesn't have it (older machines).
-      AC_MSG_CHECKING([for libpng not configured by pkg-config])
-
-      png_cflags=`(libpng-config --cflags) 2>&AS_MESSAGE_LOG_FD` &&
-      png_ldflags=`(libpng-config --ldflags) 2>&AS_MESSAGE_LOG_FD` || {
-	# libpng-config does not work; configure by hand.
-	# Debian unstable as of July 2003 has multiple libpngs, and puts png.h
-	# in /usr/include/libpng.
-	if test -r /usr/include/libpng/png.h &&
-	   test ! -r /usr/include/png.h; then
-	  png_cflags=-I/usr/include/libpng
-	else
-	  png_cflags=
-	fi
-	png_ldflags='-lpng'
-      }
-      SAVE_CFLAGS=$CFLAGS
-      SAVE_LIBS=$LIBS
-      CFLAGS="$CFLAGS $png_cflags"
-      LIBS="$png_ldflags -lz -lm $LIBS"
-      AC_LINK_IFELSE(
-	[AC_LANG_PROGRAM([[#include <png.h>]],
-	   [[return !png_get_channels (0, 0);]])],
-	[HAVE_PNG=yes
-	 PNG_CFLAGS=`AS_ECHO(["$png_cflags"]) | sed -e "$edit_cflags"`
-	 LIBPNG=$png_ldflags])
-      CFLAGS=$SAVE_CFLAGS
-      LIBS=$SAVE_LIBS
-      AC_MSG_RESULT([$HAVE_PNG])
-    fi
-
-    # $LIBPNG requires explicit -lz in some cases.
-    # We don't know what those cases are, exactly, so play it safe and
-    # append -lz to any nonempty $LIBPNG, unless we're already using LIBZ.
-    case " $LIBPNG ",$LIBZ in
-      *' -lz '*, | *' ',?*) ;;
-      *) LIBPNG="$LIBPNG -lz" ;;
-    esac
-  fi
-fi
-if test $HAVE_PNG = yes; then
-  AC_DEFINE([HAVE_PNG], [1], [Define to 1 if you have the png library.])
-
-  SAVE_CFLAGS=$CFLAGS
-  CFLAGS="$CFLAGS $PNG_CFLAGS"
-  AC_CHECK_DECL([png_longjmp],
-    [],
-    [AC_DEFINE([PNG_DEPSTRUCT], [],
-       [Define to empty to suppress deprecation warnings when building
-	with --enable-gcc-warnings and with libpng versions before 1.5,
-	which lack png_longjmp.])],
-    [[#include <png.h>
-    ]])
-  CFLAGS=$SAVE_CFLAGS
-fi
-AC_SUBST([LIBPNG])
-AC_SUBST([PNG_CFLAGS])
-
-### Use -ltiff if available, unless '--with-tiff=no'.
-### mingw32 doesn't use -ltiff, since it loads the library dynamically.
-HAVE_TIFF=no
-LIBTIFF=
-TIFF_CFLAGS=
-if test "${opsys}" = "mingw32"; then
-  if test "${with_tiff}" != "no"; then
-    AC_CHECK_HEADER([tiffio.h], [HAVE_TIFF=yes], [HAVE_TIFF=no])
-  fi
-  if test "${HAVE_TIFF}" = "yes"; then
-    AC_DEFINE([HAVE_TIFF], [1],
-      [Define to 1 if you have the tiff library (-ltiff).])
-  fi
-elif test "${HAVE_X11}" = "yes" || test "${HAVE_W32}" = "yes" \
-     || test "${HAVE_NS}" = "yes" || test "${HAVE_BE_APP}" = "yes" \
-     || test "$window_system" = "pgtk" \
-     || test "${REALLY_ANDROID}" = "yes"; then
-  if test "${with_tiff}" != "no"; then
-    if test "${REALLY_ANDROID}" != "yes"; then
-      AC_CHECK_HEADER([tiffio.h],
-	[tifflibs="-lz -lm"
-	# At least one tiff package requires the jpeg library.
-	if test "${HAVE_JPEG}" = yes; then tifflibs="-ljpeg $tifflibs"; fi
-	AC_CHECK_LIB([tiff], [TIFFGetVersion], [HAVE_TIFF=yes], [],
-	  [$tifflibs])])
-    else
-      ndk_SEARCH_MODULE([libtiff], [TIFF], [HAVE_TIFF=yes])
-
-      if test "$HAVE_TIFF" = "yes"; then
-        LIBTIFF="$TIFF_LIBS"
-      fi
-    fi
-  fi
-
-  if test "${HAVE_TIFF}" = "yes"; then
-    AC_DEFINE([HAVE_TIFF], [1],
-      [Define to 1 if you have the tiff library (-ltiff).])
-
-    if test "$REALLY_ANDROID" != "yes"; then
-      dnl FIXME -lz -lm, as per libpng?
-      LIBTIFF=-ltiff
-    fi
-  fi
-fi
-AC_SUBST([LIBTIFF])
-AC_SUBST([TIFF_CFLAGS])
-
-### Use -lgif or -lungif if available, unless '--with-gif=no'.
-### mingw32 doesn't use -lgif/-lungif, since it loads the library dynamically.
-HAVE_GIF=no
-GIF_CFLAGS=
-LIBGIF=
-if test "${opsys}" = "mingw32"; then
-  if test "${with_gif}" != "no"; then
-    AC_CHECK_HEADER([gif_lib.h], [HAVE_GIF=yes], [HAVE_GIF=no])
-  fi
-  if test "${HAVE_GIF}" = "yes"; then
-    AC_DEFINE([HAVE_GIF], [1],
-      [Define to 1 if you have a gif (or ungif) library.])
-  fi
-elif test "${HAVE_X11}" = "yes" && test "${with_gif}" != "no" \
-        || test "${HAVE_W32}" = "yes" || test "${HAVE_NS}" = "yes" \
-	|| test "${HAVE_BE_APP}" = "yes" || test "$window_system" = "pgtk" \
-	|| test "${REALLY_ANDROID}" = "yes" \
-	&& test "${with_gif}" != "no"; then
-  AC_CHECK_HEADER([gif_lib.h],
-# EGifPutExtensionLast only exists from version libungif-4.1.0b1.
-# Earlier versions can crash Emacs, but version 5.0 removes EGifPutExtensionLast.
-    [AC_CHECK_LIB([gif], [GifMakeMapObject], [HAVE_GIF=yes],
-	[AC_CHECK_LIB([gif], [EGifPutExtensionLast],
-	   [HAVE_GIF=yes],
-	   [HAVE_GIF=maybe])])])
-
-  if test "$HAVE_GIF" = yes; then
-    LIBGIF=-lgif
-  elif test "$HAVE_GIF" = maybe; then
-# If gif_lib.h but no libgif, try libungif.
-    AC_CHECK_LIB([ungif], [EGifPutExtensionLast],
-      [HAVE_GIF=yes],
-      [HAVE_GIF=no])
-    test "$HAVE_GIF" = yes && LIBGIF=-lungif
-  fi
-
-# Finally, try ndk-build on Android.
-  if test "$REALLY_ANDROID" = "yes"; then
-    ndk_SEARCH_MODULE([libgif], [GIF], [HAVE_GIF=yes],
-      [HAVE_GIF=no])
-    test "$HAVE_GIF" = yes && LIBGIF="$GIF_LIBS"
-  fi
-
-  if test "${HAVE_GIF}" = "yes"; then
-    AC_DEFINE([HAVE_GIF], [1],
-      [Define to 1 if you have a gif (or ungif) library.])
-  fi
-fi
-AC_SUBST([LIBGIF])
-AC_SUBST([GIF_CFLAGS])
-
 dnl Check for required libraries.
 MISSING=
 WITH_IFAVAILABLE=
-if test "${HAVE_X11}" = "yes"; then
-  case $with_xpm,$HAVE_XPM in
-    no,* | ifavailable,* | *,yes) ;;
-    *) MISSING="libXpm"
-       WITH_IFAVAILABLE="--with-xpm=ifavailable";;
-  esac
-  case $with_jpeg,$HAVE_JPEG in
-    no,* | ifavailable,* | *,yes) ;;
-    *) MISSING="$MISSING libjpeg"
-       WITH_IFAVAILABLE="$WITH_IFAVAILABLE --with-jpeg=ifavailable";;
-  esac
-  case $with_png,$HAVE_PNG in
-    no,* | ifavailable,* | *,yes) ;;
-    *) MISSING="$MISSING libpng"
-       WITH_IFAVAILABLE="$WITH_IFAVAILABLE --with-png=ifavailable";;
-  esac
-  case $with_gif,$HAVE_GIF in
-    no,* | ifavailable,* | *,yes) ;;
-    *) MISSING="$MISSING libgif/libungif"
-       WITH_IFAVAILABLE="$WITH_IFAVAILABLE --with-gif=ifavailable";;
-  esac
-  case $with_tiff,$HAVE_TIFF in
-    no,* | ifavailable,* | *,yes) ;;
-    *) MISSING="$MISSING libtiff"
-       WITH_IFAVAILABLE="$WITH_IFAVAILABLE --with-tiff=ifavailable";;
-  esac
-fi
 case $with_dbus,$HAVE_DBUS in
   no,* | ifavailable,* | *,yes) ;;
   *) MISSING="$MISSING dbus-1"
@@ -5428,236 +2619,6 @@ AC_SUBST([LIBGPM])
 
 dnl Check for malloc/malloc.h on darwin
 AC_CHECK_HEADERS_ONCE([malloc/malloc.h])
-
-GNUSTEP_CFLAGS=
-### Use NeXTstep API to implement GUI.
-if test "${HAVE_NS}" = "yes"; then
-  AC_DEFINE([HAVE_NS], [1],
-    [Define to 1 if you are using the NeXTstep API,
-     either GNUstep or Cocoa on macOS.])
-  if test "${NS_IMPL_COCOA}" = "yes"; then
-    AC_DEFINE([NS_IMPL_COCOA], [1],
-      [Define to 1 if you are using NS windowing under macOS.])
-  fi
-  if test "${NS_IMPL_GNUSTEP}" = "yes"; then
-    AC_DEFINE([NS_IMPL_GNUSTEP], [1],
-      [Define to 1 if you are using NS windowing under GNUstep.])
-    if test $NS_GNUSTEP_CONFIG != yes; then
-      # See also .m.o rule in src/Makefile.in.  */
-      # FIXME: are all these flags really needed?  Document here why.  */
-      GNUSTEP_CFLAGS="-D_REENTRANT -fPIC -fno-strict-aliasing -I${GNUSTEP_SYSTEM_HEADERS} ${GNUSTEP_LOCAL_HEADERS}"
-      ## Extra CFLAGS applied to src/*.m files.
-      GNU_OBJC_CFLAGS="$GNU_OBJC_CFLAGS -fgnu-runtime -Wno-import -fconstant-string-class=NSConstantString -DGNUSTEP_BASE_LIBRARY=1 -DGNU_GUI_LIBRARY=1 -DGNU_RUNTIME=1 -DGSWARN -DGSDIAGNOSE"
-    fi
-  fi
-  OTHER_FILES=ns-app
-fi
-
-### Use session management (-lSM -lICE) if available
-HAVE_X_SM=no
-LIBXSM=
-if test "${HAVE_X11}" = "yes"; then
-  AC_CHECK_HEADER([X11/SM/SMlib.h],
-    [AC_CHECK_LIB([SM], [SmcOpenConnection], [HAVE_X_SM=yes], [], [-lICE])])
-
-  if test "${HAVE_X_SM}" = "yes"; then
-    AC_DEFINE([HAVE_X_SM], [1],
-      [Define to 1 if you have the SM library (-lSM).])
-    LIBXSM="-lSM -lICE"
-  fi
-fi
-AC_SUBST([LIBXSM])
-
-### Use XRandr (-lXrandr) if available
-HAVE_XRANDR=no
-if test "${HAVE_X11}" = "yes"; then
-  XRANDR_REQUIRED=1.2.2
-  XRANDR_MODULES="xrandr >= $XRANDR_REQUIRED"
-  EMACS_CHECK_MODULES([XRANDR], [$XRANDR_MODULES])
-  if test $HAVE_XRANDR = no; then
-    # Test old way in case pkg-config doesn't have it (older machines).
-    # Include Xrender.h by hand to work around bug in older Xrandr.h
-    # (e.g. RHEL5) and silence (harmless) configure warning (bug#18465).
-    AC_CHECK_HEADER([X11/extensions/Xrandr.h],
-      [AC_CHECK_LIB([Xrandr], [XRRGetScreenResources], [HAVE_XRANDR=yes])],
-      [], [AC_INCLUDES_DEFAULT
-#include <X11/extensions/Xrender.h>])
-    if test $HAVE_XRANDR = yes; then
-      XRANDR_LIBS=-lXrandr
-    fi
-  fi
-  if test $HAVE_XRANDR = yes; then
-    AC_DEFINE([HAVE_XRANDR], [1],
-      [Define to 1 if you have the XRandr extension.])
-  fi
-fi
-AC_SUBST([XRANDR_CFLAGS])
-AC_SUBST([XRANDR_LIBS])
-
-### Use Xinerama (-lXinerama) if available
-HAVE_XINERAMA=no
-if test "${HAVE_X11}" = "yes"; then
-  XINERAMA_REQUIRED=1.0.2
-  XINERAMA_MODULES="xinerama >= $XINERAMA_REQUIRED"
-  EMACS_CHECK_MODULES([XINERAMA], [$XINERAMA_MODULES])
-  if test $HAVE_XINERAMA = no; then
-    # Test old way in case pkg-config doesn't have it (older machines).
-    AC_CHECK_HEADER([X11/extensions/Xinerama.h],
-      [AC_CHECK_LIB([Xinerama], [XineramaQueryExtension],
-	 [HAVE_XINERAMA=yes])])
-    if test $HAVE_XINERAMA = yes; then
-      XINERAMA_LIBS=-lXinerama
-    fi
-  fi
-  if test $HAVE_XINERAMA = yes; then
-    AC_DEFINE([HAVE_XINERAMA], [1],
-      [Define to 1 if you have the Xinerama extension.])
-  fi
-fi
-AC_SUBST([XINERAMA_CFLAGS])
-AC_SUBST([XINERAMA_LIBS])
-
-### Use Xfixes (-lXfixes) if available
-HAVE_XFIXES=no
-if test "${HAVE_X11}" = "yes"; then
-  XFIXES_REQUIRED=1.0.0
-  XFIXES_MODULES="xfixes >= $XFIXES_REQUIRED"
-  EMACS_CHECK_MODULES([XFIXES], [$XFIXES_MODULES])
-  if test $HAVE_XFIXES = no; then
-    # Test old way in case pkg-config doesn't have it (older machines).
-    AC_CHECK_HEADER([X11/extensions/Xfixes.h],
-      [AC_CHECK_LIB([Xfixes], [XFixesHideCursor], [HAVE_XFIXES=yes])])
-    if test $HAVE_XFIXES = yes; then
-      XFIXES_LIBS=-lXfixes
-    fi
-  fi
-  if test $HAVE_XFIXES = yes; then
-    AC_DEFINE([HAVE_XFIXES], [1],
-      [Define to 1 if you have the Xfixes extension.])
-  fi
-fi
-AC_SUBST([XFIXES_CFLAGS])
-AC_SUBST([XFIXES_LIBS])
-
-## Use XInput 2.0 if available
-HAVE_XINPUT2=no
-if test "${HAVE_X11}" = "yes" && test "${with_xinput2}" != "no"; then
-   EMACS_CHECK_MODULES([XINPUT], [xi])
-   if test $HAVE_XINPUT = yes; then
-     # Now check for XInput2.h
-     AC_CHECK_HEADER([X11/extensions/XInput2.h],
-       [AC_CHECK_LIB([Xi], [XIGrabButton], [HAVE_XINPUT2=yes])])
-   fi
-   if test $HAVE_XINPUT2 = yes; then
-     AC_DEFINE([HAVE_XINPUT2], [1],
-       [Define to 1 if the X Input Extension version 2.0 or later is present.])
-     if test "$USE_GTK_TOOLKIT" = "GTK2"; then
-       AC_MSG_WARN([You are building Emacs with GTK+ 2 and the X Input Extension version 2.
-This might lead to problems if your version of GTK+ is not built with support for XInput 2.])
-     fi
-
-     # Now check for some members (which used in conjunction with
-     # protocol definitions) can be used to determine the version of
-     # XInput supported.
-     AC_CHECK_MEMBERS([XIScrollClassInfo.type, XITouchClassInfo.type,
-       XIBarrierReleasePointerInfo.deviceid, XIGestureClassInfo.type],
-       [], [], [#include <X11/extensions/XInput2.h>])
-   fi
-fi
-AC_SUBST([XINPUT_CFLAGS])
-AC_SUBST([XINPUT_LIBS])
-
-XSYNC_LIBS=
-XSYNC_CFLAGS=
-HAVE_XSYNC=no
-if test "${HAVE_X11}" = "yes"; then
-   AC_CHECK_HEADER([X11/extensions/sync.h],
-     [AC_CHECK_LIB([Xext], [XSyncQueryExtension], [HAVE_XSYNC=yes])],
-     [], [#include <X11/Xlib.h>])
-
-  if test "${HAVE_XSYNC}" = "yes"; then
-    AC_DEFINE([HAVE_XSYNC], [1],
-      [Define to 1 if the X Synchronization Extension is available.])
-    XSYNC_LIBS="-lXext"
-    OLDLIBS="$LIBS"
-    LIBS="-lXext $LIBS" # Set this temporarily for AC_CHECK_FUNC
-    AC_CHECK_FUNCS([XSyncTriggerFence]) # Check for version 3.1
-    LIBS="$OLDLIBS"
-  fi
-fi
-AC_SUBST([XSYNC_LIBS])
-AC_SUBST([XSYNC_CFLAGS])
-
-### Use Xdbe (-lXdbe) if available
-HAVE_XDBE=no
-if test "${HAVE_X11}" = "yes"; then
-  if test "${with_xdbe}" != "no"; then
-    AC_CHECK_HEADER([X11/extensions/Xdbe.h],
-      [AC_CHECK_LIB([Xext], [XdbeAllocateBackBufferName], [HAVE_XDBE=yes])],
-      [],
-      [#include <X11/Xlib.h>
-      ])
-  fi
-  if test $HAVE_XDBE = yes; then
-    XDBE_LIBS=-lXext
-  fi
-  if test $HAVE_XDBE = yes; then
-    AC_DEFINE([HAVE_XDBE], [1], [Define to 1 if you have the Xdbe extension.])
-  fi
-fi
-AC_SUBST([XDBE_CFLAGS])
-AC_SUBST([XDBE_LIBS])
-
-### Use the Nonrectangular Window Shape extension if available.
-HAVE_XSHAPE=no
-HAVE_XCB_SHAPE=no
-if test "${HAVE_X11}" = "yes"; then
-  AC_CHECK_HEADER([X11/extensions/shape.h],
-    [AC_CHECK_LIB([Xext], [XShapeQueryVersion], [HAVE_XSHAPE=yes])],
-    [],
-    [#include <X11/extensions/shape.h>
-    ])
-  if test $HAVE_XSHAPE = yes; then
-    XSHAPE_LIBS=-lXext
-    AC_CHECK_HEADER([xcb/shape.h],
-      [AC_CHECK_LIB([xcb-shape], [xcb_shape_combine], [HAVE_XCB_SHAPE=yes])],
-      [],
-      [#include <xcb/shape.h>])
-
-    if test $HAVE_XCB_SHAPE = yes && test "$XCB_LIBS" != ""; then
-      XSHAPE_LIBS="$XSHAPE_LIBS -lxcb-shape"
-      AC_DEFINE([HAVE_XCB_SHAPE], [1],
-	[Define to 1 if XCB supports the
-	 Nonrectangular Window Shape extension.])
-    fi
-  fi
-  if test $HAVE_XSHAPE = yes; then
-    AC_DEFINE([HAVE_XSHAPE], [1],
-      [Define to 1 if you have the Nonrectangular Window Shape extension.])
-  fi
-fi
-AC_SUBST([XSHAPE_CFLAGS])
-AC_SUBST([XSHAPE_LIBS])
-
-### Use Xcomposite (-lXcomposite) if available
-HAVE_XCOMPOSITE=no
-if test "${HAVE_X11}" = "yes"; then
-  AC_CHECK_HEADER([X11/extensions/Xcomposite.h],
-    [AC_CHECK_LIB([Xcomposite], [XCompositeRedirectWindow],
-       [HAVE_XCOMPOSITE=yes])],
-    [],
-    [#include <X11/extensions/Xcomposite.h>
-    ])
-  if test $HAVE_XCOMPOSITE = yes; then
-    XCOMPOSITE_LIBS=-lXcomposite
-  fi
-  if test $HAVE_XCOMPOSITE = yes; then
-    AC_DEFINE([HAVE_XCOMPOSITE], [1],
-      [Define to 1 if you have the XCOMPOSITE extension.])
-  fi
-fi
-AC_SUBST([XCOMPOSITE_CFLAGS])
-AC_SUBST([XCOMPOSITE_LIBS])
 
 ### Use libxml (-lxml2) if available
 ### mingw32 doesn't use -lxml2, since it loads the library dynamically.
@@ -5959,7 +2920,7 @@ AC_DEFUN([tputs_link_source], [
 # than to expect to find it in ncurses.
 # Also we need tputs and friends to be able to build at all.
 AC_CACHE_CHECK([for library containing tputs], [emacs_cv_tputs_lib],
-[if test "${opsys}" = "mingw32" || test x"$REALLY_ANDROID" = "xyes"; then
+[if test "${opsys}" = "mingw32"; then
   emacs_cv_tputs_lib='none required'
 else
   # curses precedes termcap because of AIX (Bug#9736#35) and OpenIndiana.
@@ -5997,7 +2958,7 @@ TERMINFO=yes
 ## LIBS_TERMCAP="-lncurses", this overrides LIBS_TERMCAP = -ltinfo,
 ## if that was found above to have tputs.
 ## Should we use the gnu* logic everywhere?
-case "$opsys$REALLY_ANDROID" in
+case "$opsys" in
   ## darwin: Prevents crashes when running Emacs in Terminal.app under 10.2.
   ##  The ncurses library has been moved out of the System framework in
   ##  Mac OS X 10.2.  So if configure detects it, set the command-line
@@ -6026,10 +2987,7 @@ fail;
     fi
     ;;
 
-  # The case condition is a concatenation of both $opsys and
-  # $REALLY_ANDROID.  Only disable termcap if building a GUI program.
-  # (bug#65340)
-  mingw32 | androidyes)
+  mingw32)
     TERMINFO=no
     LIBS_TERMCAP=
     ;;
@@ -6256,15 +3214,13 @@ dnl needs for its own purposes, when glib is present Emacs needs to
 dnl use primitives like g_main_context_query to avoid clashing with
 dnl glib at a low level.
 dnl
-dnl Check this late, since it depends on $GTK_CFLAGS etc.
+dnl Check this late, since it depends on $DBUS_CFLAGS etc.
 XGSELOBJ=
 AC_CACHE_CHECK([whether GLib is linked in], [emacs_cv_links_glib],
 [OLDCFLAGS="$CFLAGS"
 OLDLIBS="$LIBS"
-CFLAGS="$CFLAGS $GTK_CFLAGS $RSVG_CFLAGS $DBUS_CFLAGS $SETTINGS_CFLAGS"
-LIBS="$LIBS $GTK_LIBS $RSVG_LIBS $DBUS_LIBS $SETTINGS_LIBS"
-CFLAGS="$CFLAGS $NOTIFY_CFLAGS $CAIRO_CFLAGS"
-LIBS="$LIBS $NOTIFY_LIBS $CAIRO_LIBS"
+CFLAGS="$CFLAGS $DBUS_CFLAGS $NOTIFY_CFLAGS"
+LIBS="$LIBS $DBUS_LIBS $NOTIFY_LIBS"
 AC_LINK_IFELSE([AC_LANG_PROGRAM(
 	[[#include <glib.h>
 	]],
@@ -6275,9 +3231,7 @@ CFLAGS="$OLDCFLAGS"
 LIBS="$OLDLIBS"])
 if test "${emacs_cv_links_glib}" = "yes"; then
   AC_DEFINE([HAVE_GLIB], [1], [Define to 1 if GLib is linked in.])
-  if test "$HAVE_NS" = no ; then
-    XGSELOBJ=xgselect.o
-  fi
+  XGSELOBJ=xgselect.o
 fi
 AC_SUBST([XGSELOBJ])
 
@@ -6385,33 +3339,6 @@ else
 
   AC_DEFINE([IS_ANY_SEP(_c_)], [(IS_DIRECTORY_SEP (_c_))],
     [Returns true if character is any form of separator.])
-fi
-
-if test "$USE_X_TOOLKIT" != "none"; then
-  have_editres=yes
-  case $opsys in
-    hpux*)
-      dnl Assar Westerlund <assar@sics.se> says this is necessary
-      dnl for HP-UX 10.20, and that it works for HP-UX 0 as well.
-      have_editres=no
-    ;;
-  esac
-  if test "$have_editres" != no && test ! -z "$LIBXMU"; then
-    OLDLIBS="$LIBS"
-    dnl See libXmu.a check above.
-    if test x$HAVE_X11XTR6 = xyes; then
-      LIBS="-lXt -lSM -lICE $LIBXMU"
-    else
-      OTHERLIBS="-lXt -$LIBXMU"
-    fi
-    AC_LINK_IFELSE([AC_LANG_PROGRAM(
-      [[#include <X11/Intrinsic.h>
-       #include <X11/Xmu/Editres.h>]],
-      [[_XEditResCheckMessages (0, 0, 0, 0);]])],
-      [AC_DEFINE([X_TOOLKIT_EDITRES], [1],
-        [Define to 1 if we should use XEditRes.])])
-    LIBS=$OLDLIBS
-  fi
 fi
 
 case $opsys in
@@ -6992,7 +3919,6 @@ AC_SUBST([prefix])
 AC_SUBST([exec_prefix])
 AC_SUBST([bindir])
 AC_SUBST([datadir])
-AC_SUBST([gsettingsschemadir])
 AC_SUBST([sharedstatedir])
 AC_SUBST([libexecdir])
 AC_SUBST([mandir])
@@ -7002,156 +3928,21 @@ AC_SUBST([lispdir])
 AC_SUBST([standardlisppath])
 AC_SUBST([locallisppath])
 AC_SUBST([lisppath])
-AC_SUBST([x_default_search_path])
 AC_SUBST([etcdir])
 AC_SUBST([archlibdir])
 AC_SUBST([etcdocdir])
-AC_SUBST([bitmapdir])
 AC_SUBST([gamedir])
 AC_SUBST([gameuser])
 AC_SUBST([gamegroup])
-## FIXME? Nothing uses @LD_SWITCH_X_SITE@.
-## src/Makefile.in did add LD_SWITCH_X_SITE (as a cpp define) to the
-## end of LIBX_BASE, but nothing ever set it.
-AC_SUBST([LD_SWITCH_X_SITE])
-AC_SUBST([C_SWITCH_X_SITE])
-AC_SUBST([GNUSTEP_CFLAGS])
 AC_SUBST([CFLAGS])
-## Used in lwlib/Makefile.in.
-AC_SUBST([X_TOOLKIT_TYPE])
-AC_SUBST([ns_appdir])
-AC_SUBST([ns_appbindir])
-AC_SUBST([ns_applibexecdir])
-AC_SUBST([ns_applibdir])
-AC_SUBST([ns_appresdir])
-AC_SUBST([ns_appsrc])
-AC_SUBST([GNU_OBJC_CFLAGS])
-AC_SUBST([OTHER_FILES])
 
 AS_IF([test $prefix = "NONE"], [_prefix=/usr/local], [_prefix=$prefix])
 AC_DEFINE_UNQUOTED([BINDIR], ["${_prefix}/bin/"], [Executables directory.])
-
-if test -n "${term_header}"; then
-    AC_DEFINE_UNQUOTED([TERM_HEADER], ["${term_header}"],
-        [Define to the header for the built-in window system.])
-fi
 
 AC_DEFINE_UNQUOTED([EMACS_CONFIGURATION],  ["${canonical}"],
 		   [Define to the canonical Emacs configuration name.])
 AC_DEFINE_UNQUOTED([EMACS_CONFIG_OPTIONS], "${emacs_config_options}",
 		   [Define to the options passed to configure.])
-
-XMENU_OBJ=
-XOBJ=
-FONT_OBJ=
-if test "${HAVE_X_WINDOWS}" = "yes" ; then
-  AC_DEFINE([HAVE_X_WINDOWS], [1],
-	    [Define to 1 if you want to use the X window system.])
-  XMENU_OBJ=xmenu.o
-  XOBJ="xterm.o xfns.o xselect.o xrdb.o xsmfns.o xsettings.o"
-  FONT_OBJ=xfont.o
-  if test "$HAVE_CAIRO" = "yes"; then
-    FONT_OBJ="$FONT_OBJ ftfont.o ftcrfont.o"
-  elif test "$HAVE_XFT" = "yes"; then
-    FONT_OBJ="$FONT_OBJ ftfont.o xftfont.o"
-  elif test "$HAVE_FREETYPE" = "yes"; then
-    FONT_OBJ="$FONT_OBJ ftfont.o"
-  fi
-fi
-
-if test "${window_system}" = "pgtk"; then
-   FONT_OBJ="ftfont.o ftcrfont.o"
-fi
-
-if test "${HAVE_BE_APP}" = "yes" ; then
-  if test "${HAVE_CAIRO}" = "yes"; then
-    FONT_OBJ="$FONT_OBJ ftfont.o ftcrfont.o"
-  fi
-fi
-
-if test "${HAVE_HARFBUZZ}" = "yes" ; then
-  FONT_OBJ="$FONT_OBJ hbfont.o"
-fi
-AC_SUBST([FONT_OBJ])
-AC_SUBST([XMENU_OBJ])
-AC_SUBST([XOBJ])
-AC_SUBST([FONT_OBJ])
-
-WIDGET_OBJ=
-MOTIF_LIBW=
-if test "${USE_X_TOOLKIT}" != "none" ; then
-  WIDGET_OBJ=widget.o
-  AC_DEFINE([USE_X_TOOLKIT], [1], [Define to 1 if using an X toolkit.])
-  if test "${USE_X_TOOLKIT}" = "LUCID"; then
-    AC_DEFINE([USE_LUCID], [1], [Define to 1 if using the Lucid X toolkit.])
-  elif test "${USE_X_TOOLKIT}" = "MOTIF"; then
-    AC_DEFINE([USE_MOTIF], [1], [Define to 1 if using the Motif X toolkit.])
-    MOTIF_LIBW=-lXm
-    case "$opsys" in
-      gnu-linux)
-        ## Paul Abrahams <abrahams at equinox.shaysnet.com> says this is needed.
-        MOTIF_LIBW="$MOTIF_LIBW -lXpm"
-        ;;
-
-      unixware)
-        ## Richard Anthony Ryan <ryanr at ellingtn.ftc.nrcs.usda.gov>
-        ## says -lXimp is needed in UNIX_SV ... 4.2 1.1.2.
-        MOTIF_LIBW="MOTIF_LIBW -lXimp"
-        ;;
-
-      aix4-2)
-        ## olson@mcs.anl.gov says -li18n is needed by -lXm.
-        MOTIF_LIBW="$MOTIF_LIBW -li18n"
-        ;;
-    esac
-    MOTIF_LIBW="$MOTIF_LIBW $LIBXP"
-  fi
-fi
-AC_SUBST([WIDGET_OBJ])
-
-TOOLKIT_LIBW=
-case "$USE_X_TOOLKIT" in
-  MOTIF) TOOLKIT_LIBW="$MOTIF_LIBW" ;;
-  LUCID) TOOLKIT_LIBW="$LUCID_LIBW" ;;
-  none) test "x$HAVE_GTK" = "xyes" && TOOLKIT_LIBW="$GTK_LIBS" ;;
-esac
-if test "$HAVE_XWIDGETS" = "yes"; then
-  TOOLKIT_LIBW="$TOOLKIT_LIBW -lXcomposite"
-fi
-AC_SUBST([TOOLKIT_LIBW])
-
-if test "${opsys}" != "mingw32"; then
-  if test "$USE_X_TOOLKIT" = "none"; then
-    LIBXT_OTHER="\$(LIBXSM)"
-  else
-    LIBXT_OTHER="\$(LIBXMU) -lXt \$(LIBXTR6) -lXext"
-  fi
-fi
-AC_SUBST([LIBXT_OTHER])
-
-if test "${HAVE_X11}" = "yes" ; then
-  AC_DEFINE([HAVE_X11], [1],
-	    [Define to 1 if you want to use version 11 of X windows.])
-  AC_DEFINE([_CONST_X_STRING], [1],
-    [Define to 1 for X11 headers to use the 'const' keyword of C89 or later.])
-  LIBX_OTHER="\$(LIBXT) \$(LIBX_EXTRA)"
-else
-  LIBX_OTHER=
-fi
-AC_SUBST([LIBX_OTHER])
-
-HAVE_OLDXMENU=no
-if test "$HAVE_GTK" = yes || test "$HAVE_X11" != yes; then
-  LIBXMENU=
-elif test "$USE_X_TOOLKIT" = none; then
-  HAVE_OLDXMENU=yes
-  LIBXMENU='$(oldXMenudir)/libXMenu11.a'
-  AUTODEPEND_PARENTS="$AUTODEPEND_PARENTS oldXMenu"
-else
-  LIBXMENU='$(lwlibdir)/liblw.a'
-  AUTODEPEND_PARENTS="$AUTODEPEND_PARENTS lwlib"
-fi
-AC_SUBST([LIBXMENU])
 
 AC_C_RESTRICT
 AC_C_TYPEOF
@@ -7216,36 +4007,7 @@ gl_INIT
 CFLAGS=$SAVE_CFLAGS
 LIBS=$SAVE_LIBS
 
-# Set up libgmp on Android.  Make sure to override what gnulib has
-# found.
 LIBGMP_CFLAGS=
-if test "$REALLY_ANDROID" = "yes" && test "$with_libgmp" != "no"; then
-  HAVE_LIBGMP=no
-  ndk_SEARCH_MODULE([libgmp], [LIBGMP], [HAVE_LIBGMP=yes])
-
-  if test "$HAVE_LIBGMP" = "yes"; then
-    SAVE_CFLAGS="$CFLAGS"
-    CFLAGS="$CFLAGS $LIBGMP_CFLAGS"
-    unset ac_cv_header_gmp_h
-    unset ac_cv_header_gmp_gmp_h
-    AC_CHECK_HEADERS([gmp.h gmp/gmp.h], [break])
-    CFLAGS="$SAVE_CFLAGS"
-    GL_GENERATE_GMP_H=
-    GL_GENERATE_GMP_H_CONDITION=
-    GL_GENERATE_GMP_GMP_H=
-    GL_GENERATE_GMP_GMP_H_CONDITION=
-    GL_GENERATE_MINI_GMP_H=
-    GL_GENERATE_MINI_GMP_H_CONDITION=
-
-    if test "$ac_cv_header_gmp_h" != "no" \
-       || test "$ac_cv_header_gmp_gmp_h" != "no"; then
-       HAVE_LIBGMP=yes
-       GL_GENERATE_GMP_H=false
-       LIBGMP="$LIBGMP_LIBS"
-       GMP_H=
-    fi
-  fi
-fi
 AC_SUBST([LIBGMP_CFLAGS])
 
 dnl SELinux is available for Linux kernel based systems only.
@@ -7255,19 +4017,12 @@ HAVE_LIBSELINUX=no
 LIBSELINUX_LIBS=
 LIBSELINUX_CFLAGS=
 if test "${with_selinux}" = "yes"; then
-   if test "$REALLY_ANDROID" = "yes"; then
-     ndk_SEARCH_MODULE([libselinux], [LIBSELINUX],
-       [HAVE_LIBSELINUX=yes])
-   else
-     AC_CHECK_LIB([selinux], [lgetfilecon],
-       [HAVE_LIBSELINUX=yes],
-       [HAVE_LIBSELINUX=no])
-   fi
+   AC_CHECK_LIB([selinux], [lgetfilecon],
+     [HAVE_LIBSELINUX=yes],
+     [HAVE_LIBSELINUX=no])
    if test "$HAVE_LIBSELINUX" = yes; then
       AC_DEFINE([HAVE_LIBSELINUX], [1], [Define to 1 if using SELinux.])
-      if test "$REALLY_ANDROID" != "yes"; then
-        LIBSELINUX_LIBS=-lselinux
-      fi
+      LIBSELINUX_LIBS=-lselinux
    fi
 fi
 AC_SUBST([LIBSELINUX_LIBS])
@@ -7291,19 +4046,7 @@ case "$opsys" in
   cygwin) LD_SWITCH_SYSTEM_TEMACS="-Wl,-stack,0x00800000" ;;
 
   darwin)
-   if test "$HAVE_NS" = "yes"; then
-     libs_nsgui="-framework AppKit"
-     if test "$NS_IMPL_COCOA" = "yes"; then
-        libs_nsgui="$libs_nsgui -framework IOKit -framework Carbon \
-                    -framework IOSurface -framework QuartzCore"
-        if test "$emacs_cv_macosx_12_0" = "yes"; then
-	  libs_nsgui="$libs_nsgui -framework UniformTypeIdentifiers"
-	fi
-     fi
-   else
-     libs_nsgui=
-   fi
-   LD_SWITCH_SYSTEM_TEMACS=$libs_nsgui
+   LD_SWITCH_SYSTEM_TEMACS=
    ## The -headerpad option tells ld (see man page) to leave room at the
    ## end of the header for adding load commands.  Needed for dumping.
    ## 0x1000 is enough for roughly 52 load commands on the x86_64
@@ -7319,15 +4062,6 @@ case "$opsys" in
    test "x$LD_SWITCH_SYSTEM" = "x" && test "x$GCC" != "xyes" && \
      LD_SWITCH_SYSTEM_TEMACS="-X $LD_SWITCH_SYSTEM_TEMACS"
    ;;
-
-  ## LD_SWITCH_X_SITE_RPATH is a -rpath option saying where to
-  ## find X at run-time.
-  ## When handled by cpp, this was in LD_SWITCH_SYSTEM.  However, at the
-  ## point where configure sourced the s/*.h file, LD_SWITCH_X_SITE_RPATH
-  ## had not yet been defined and was expanded to null.  Hence LD_SWITCH_SYSTEM
-  ## had different values in configure (in ac_link) and src/Makefile.in.
-  ## It seems clearer therefore to put this piece in LD_SWITCH_SYSTEM_TEMACS.
-  gnu*) LD_SWITCH_SYSTEM_TEMACS="\$(LD_SWITCH_X_SITE_RPATH)" ;;
 
   mingw32)
    ## Is it any better under MinGW64 to relocate emacs into higher addresses?
@@ -7352,22 +4086,6 @@ fi
 LD_SWITCH_SYSTEM_TEMACS="$LDFLAGS_NOCOMBRELOC $LD_SWITCH_SYSTEM_TEMACS"
 
 AC_SUBST([LD_SWITCH_SYSTEM_TEMACS])
-
-## Common for all window systems
-if test "$window_system" != "none"; then
-  AC_DEFINE([HAVE_WINDOW_SYSTEM], [1], [Define if you have a window system.])
-  AC_DEFINE([POLL_FOR_INPUT], [1],
-    [Define if you poll periodically to detect C-g.])
-  WINDOW_SYSTEM_OBJ="fontset.o fringe.o image.o"
-
-  if test "$window_system" = "x11" || test "$REALLY_ANDROID" = "yes"; then
-    AC_DEFINE([HAVE_TEXT_CONVERSION], [1],
-      [Define if the window system has text conversion support.])
-    WINDOW_SYSTEM_OBJ="$WINDOW_SYSTEM_OBJ textconv.o"
-  fi
-fi
-
-AC_SUBST([WINDOW_SYSTEM_OBJ])
 
 AH_TOP([/* GNU Emacs site configuration template file.
 
@@ -7403,12 +4121,6 @@ End:
 ])dnl
 
 #### Report on what we decided to do.
-#### Report GTK as a toolkit, even if it doesn't use Xt.
-#### It makes printing result more understandable as using GTK sets
-#### toolkit_scroll_bars to yes by default.
-if test "${HAVE_GTK}" = "yes"; then
-  USE_X_TOOLKIT="$USE_GTK_TOOLKIT"
-fi
 
 if test $USE_ACL -ne 0; then
   ACL_SUMMARY="yes"
@@ -7430,28 +4142,20 @@ Configured for '${canonical}'.
 
   Where should the build process find the source code?    ${srcdir}
   What compiler should emacs be built with?               ${CC} ${CFLAGS}
-  Should Emacs use mmap(2) for buffer allocation?         $use_mmap_for_buffers
-  What window system should Emacs use?                    ${window_system}
-  What toolkit should Emacs use?                          ${USE_X_TOOLKIT}
-  Where do we find X Windows header files?                ${x_includes:-$emacs_standard_dirs}
-  Where do we find X Windows libraries?                   ${x_libraries:-$emacs_standard_dirs}"])
+  Should Emacs use mmap(2) for buffer allocation?         $use_mmap_for_buffers"])
 
 #### Please respect alphabetical ordering when making additions.
 optsep=
 emacs_config_features=
-for opt in ACL BE_APP CAIRO DBUS FREETYPE GCONF GIF GLIB GMP GNUTLS GPM GSETTINGS \
- HARFBUZZ IMAGEMAGICK JPEG LCMS2 LIBOTF LIBSELINUX LIBSYSTEMD LIBXML2 \
- M17N_FLT MODULES NATIVE_COMP NOTIFY NS OLDXMENU PDUMPER PGTK PNG RSVG SECCOMP \
- SOUND SQLITE3 THREADS TIFF TOOLKIT_SCROLL_BARS TREE_SITTER \
- UNEXEC WEBP X11 XAW3D XDBE XFT XIM XINERAMA XINPUT2 XPM XRANDR XWIDGETS \
- X_TOOLKIT ZLIB; do
+for opt in ACL DBUS GLIB GMP GNUTLS GPM LCMS2 LIBSELINUX LIBSYSTEMD LIBXML2 \
+ MODULES NATIVE_COMP NOTIFY PDUMPER SECCOMP SOUND SQLITE3 THREADS \
+ TREE_SITTER UNEXEC ZLIB; do
 
     case $opt in
       PDUMPER) val=${with_pdumper} ;;
       UNEXEC) val=no ;;
       GLIB) val=${emacs_cv_links_glib} ;;
       NOTIFY|ACL) eval val=\${${opt}_SUMMARY} ;;
-      TOOLKIT_SCROLL_BARS|X_TOOLKIT) eval val=\${USE_$opt} ;;
       THREADS) val=${threads_enabled} ;;
       *) eval val=\${HAVE_$opt} ;;
     esac
@@ -7459,12 +4163,6 @@ for opt in ACL BE_APP CAIRO DBUS FREETYPE GCONF GIF GLIB GMP GNUTLS GPM GSETTING
       xno|xnone|x) continue ;;
     esac
     case $opt in
-      X_TOOLKIT)
-        case $val in
-          GTK*|LUCID|MOTIF) opt=$val ;;
-          *) continue ;;
-        esac
-      ;;
       NOTIFY)
         case $val in
           *lkqueue*) opt="$opt LIBKQUEUE" ;;
@@ -7481,60 +4179,26 @@ done
 AC_DEFINE_UNQUOTED([EMACS_CONFIG_FEATURES], ["${emacs_config_features}"],
   [Summary of some of the main features enabled by configure.])
 
-# This is just a printable representation of the shared user ID.
-android_shared_user=
-AS_IF([test -n "$with_shared_user_id"],[android_shared_user="($with_shared_user_id)"])
-
-dnl Builds without GTK have always survived X disconnects.
-X_SURVIVES_DISCONNECT=$X_DEFER_TEARDOWN
-if test "${HAVE_X_WINDOWS}" = "yes" && test "${HAVE_GTK}" != "yes"; then
-  X_SURVIVES_DISCONNECT=yes
-fi
-
-AS_ECHO(["  Does Emacs use -lXaw3d?                                 ${HAVE_XAW3D}
-  Is Emacs being built for Android?                       ${ANDROID} ${android_shared_user}
-  Does Emacs use the X Double Buffer Extension?           ${HAVE_XDBE}
-  Does Emacs use -lXpm?                                   ${HAVE_XPM}
-  Does Emacs use -ljpeg?                                  ${HAVE_JPEG}
-  Does Emacs use -ltiff?                                  ${HAVE_TIFF}
-  Does Emacs use a gif library?                           ${HAVE_GIF} $LIBGIF
-  Does Emacs use a png library?                           ${HAVE_PNG} $LIBPNG
-  Does Emacs use -lrsvg-2?                                ${HAVE_RSVG}
-  Does Emacs use -lwebp?                                  ${HAVE_WEBP}
-  Does Emacs use -lsqlite3?                               ${HAVE_SQLITE3}
-  Does Emacs use cairo?                                   ${HAVE_CAIRO}
+AS_ECHO(["  Does Emacs use -lsqlite3?                               ${HAVE_SQLITE3}
   Does Emacs use -llcms2?                                 ${HAVE_LCMS2}
-  Does Emacs use imagemagick?                             ${HAVE_IMAGEMAGICK}
-  Does Emacs use native APIs for images?                  ${NATIVE_IMAGE_API}
   Does Emacs support sound?                               ${HAVE_SOUND}
   Does Emacs use -lgpm?                                   ${HAVE_GPM}
   Does Emacs use -ldbus?                                  ${HAVE_DBUS}
-  Does Emacs use -lgconf?                                 ${HAVE_GCONF}
-  Does Emacs use GSettings?                               ${HAVE_GSETTINGS}
   Does Emacs use a file notification library?             ${NOTIFY_SUMMARY}
   Does Emacs use access control lists?                    ${ACL_SUMMARY}
   Does Emacs use -lselinux?                               ${HAVE_LIBSELINUX}
   Does Emacs use -lgnutls?                                ${HAVE_GNUTLS}
   Does Emacs use -lxml2?                                  ${HAVE_LIBXML2}
-  Does Emacs use -lfreetype?                              ${HAVE_FREETYPE}
-  Does Emacs use HarfBuzz?                                ${HAVE_HARFBUZZ}
-  Does Emacs use -lm17n-flt?                              ${HAVE_M17N_FLT}
-  Does Emacs use -lotf?                                   ${HAVE_LIBOTF}
-  Does Emacs use -lxft?                                   ${HAVE_XFT}
   Does Emacs use -lsystemd?                               ${HAVE_LIBSYSTEMD}
   Does Emacs use -ltree-sitter?                           ${HAVE_TREE_SITTER}
   Does Emacs use the GMP library?                         ${HAVE_GMP}
   Does Emacs directly use zlib?                           ${HAVE_ZLIB}
   Does Emacs have dynamic modules support?                ${HAVE_MODULES}
-  Does Emacs use toolkit scroll bars?                     ${USE_TOOLKIT_SCROLL_BARS}
-  Does Emacs support Xwidgets?                            ${HAVE_XWIDGETS}
   Does Emacs have threading support in lisp?              ${threads_enabled}
   Does Emacs support the portable dumper?                 ${with_pdumper}
   Which dumping strategy does Emacs use?                  ${with_dumping}
   Does Emacs have native lisp compiler?                   ${HAVE_NATIVE_COMP}
-  Does Emacs use version 2 of the X Input Extension?      ${HAVE_XINPUT2}
   Does Emacs generate a smaller-size Japanese dictionary? ${with_small_ja_dic}
-  Does Emacs survive X disconnects?                       ${X_SURVIVES_DISCONNECT}
 "])
 
 if test -n "${EMACSDATA}"; then
@@ -7545,22 +4209,6 @@ if test -n "${EMACSDOC}"; then
 fi
 
 echo
-
-if test "$HAVE_NS" = "yes"; then
-   echo
-   AS_ECHO(["Run '${MAKE-make}' to build Emacs, then run 'src/emacs' to test it.
-Run '${MAKE-make} install' in order to build an application bundle.
-The application will go to nextstep/Emacs.app and can be run or moved
-from there."])
-   if test "$EN_NS_SELF_CONTAINED" = "yes"; then
-      echo "The application will be fully self-contained."
-    else
-      AS_ECHO(["The lisp resources for the application will be installed under ${prefix}.
-You may need to run \"${MAKE-make} install\" with sudo.  The application will fail
-to run if these resources are not installed."])
-   fi
-   echo
-fi
 
 case $opsys,$emacs_uname_r in
   cygwin,1.5.*)
@@ -7580,31 +4228,17 @@ case $exec_prefix in
   */) exec_prefix=`AS_DIRNAME(["$exec_prefix."])`;;
 esac
 
-if test "$HAVE_NS" = "yes"; then
-  if test "$NS_IMPL_GNUSTEP" = yes; then
-    AC_CONFIG_FILES([nextstep/GNUstep/Emacs.base/Resources/Info-gnustep.plist:nextstep/templates/Info-gnustep.plist.in \
-      nextstep/GNUstep/Emacs.base/Resources/Emacs.desktop:nextstep/templates/Emacs.desktop.in])
-    ns_check_file=Resources/Info-gnustep.plist
-  else
-    AC_CONFIG_FILES([nextstep/Cocoa/Emacs.base/Contents/Info.plist:nextstep/templates/Info.plist.in \
-      nextstep/Cocoa/Emacs.base/Contents/Resources/English.lproj/InfoPlist.strings:nextstep/templates/InfoPlist.strings.in])
-    ns_check_file=Contents/Info.plist
-  fi
-  AC_SUBST([ns_check_file])
-fi
-
 AC_CONFIG_FILES([Makefile lib/gnulib.mk])
 
 dnl config.status treats $srcdir specially, so I think this is ok...
-ARCH_INDEPENDENT_CONFIG_FILES([$srcdir/doc/man/emacs.1])
+AC_CONFIG_FILES([$srcdir/doc/man/emacs.1])
 
-AC_CONFIG_FILES([lib/Makefile lib-src/Makefile oldXMenu/Makefile src/Makefile
-                 lwlib/Makefile nextstep/Makefile nt/Makefile])
-ARCH_INDEPENDENT_CONFIG_FILES([doc/emacs/Makefile doc/misc/Makefile
+AC_CONFIG_FILES([lib/Makefile lib-src/Makefile src/Makefile nt/Makefile])
+AC_CONFIG_FILES([doc/emacs/Makefile doc/misc/Makefile
                                doc/lispintro/Makefile doc/lispref/Makefile
 			       lisp/Makefile leim/Makefile])
 
-SUBDIR_MAKEFILES="lib/Makefile lib-src/Makefile oldXMenu/Makefile src/Makefile lwlib/Makefile nextstep/Makefile nt/Makefile doc/emacs/Makefile doc/misc/Makefile doc/lispintro/Makefile doc/lispref/Makefile lisp/Makefile leim/Makefile"
+SUBDIR_MAKEFILES="lib/Makefile lib-src/Makefile src/Makefile nt/Makefile doc/emacs/Makefile doc/misc/Makefile doc/lispintro/Makefile doc/lispref/Makefile lisp/Makefile leim/Makefile"
 
 dnl The test/ directory is missing if './make-dist --no-tests' was used.
 opt_makefile=test/Makefile
@@ -7612,27 +4246,23 @@ if test -f "$srcdir/$opt_makefile.in"; then
   SUBDIR_MAKEFILES="$SUBDIR_MAKEFILES $opt_makefile"
   dnl Again, it's best not to use a variable.  Though you can add
   dnl ", [], [opt_makefile='$opt_makefile']" and it should work.
-  ARCH_INDEPENDENT_CONFIG_FILES([test/Makefile])
-  ARCH_INDEPENDENT_CONFIG_FILES([test/manual/noverlay/Makefile])
+  AC_CONFIG_FILES([test/Makefile])
+  AC_CONFIG_FILES([test/manual/noverlay/Makefile])
 fi
 opt_makefile=test/infra/Makefile
 if test -f "$srcdir/$opt_makefile.in"; then
   SUBDIR_MAKEFILES="$SUBDIR_MAKEFILES $opt_makefile"
   dnl Again, it's best not to use a variable.  Though you can add
   dnl ", [], [opt_makefile='$opt_makefile']" and it should work.
-  ARCH_INDEPENDENT_CONFIG_FILES([test/infra/Makefile])
-fi
-
-if test "$ANDROID" = "yes"; then
-  SUBDIR_MAKEFILES="$SUBDIR_MAKEFILES java/Makefile cross/Makefile"
+  AC_CONFIG_FILES([test/infra/Makefile])
 fi
 
 dnl The admin/ directory used to be excluded from tarfiles.
 if test -d $srcdir/admin; then
   SUBDIR_MAKEFILES="$SUBDIR_MAKEFILES admin/charsets/Makefile admin/unidata/Makefile admin/grammars/Makefile"
-  ARCH_INDEPENDENT_CONFIG_FILES([admin/charsets/Makefile])
-  ARCH_INDEPENDENT_CONFIG_FILES([admin/unidata/Makefile])
-  ARCH_INDEPENDENT_CONFIG_FILES([admin/grammars/Makefile])
+  AC_CONFIG_FILES([admin/charsets/Makefile])
+  AC_CONFIG_FILES([admin/unidata/Makefile])
+  AC_CONFIG_FILES([admin/grammars/Makefile])
 fi                              dnl -d admin
 
 
@@ -7646,109 +4276,62 @@ AC_SUBST([SMALL_JA_DIC])
 dnl The following commands are run on the build system when building
 dnl Emacs.
 
-if test "$XCONFIGURE" != "android"; then
-  dnl You might wonder (I did) why epaths.h is generated by running
-  dnl make, rather than just letting configure generate it from
-  dnl epaths.in.  One reason is that the various paths are not fully
-  dnl expanded (see above); e.g.,
-  dnl gamedir='${localstatedir}/games/emacs'.  Secondly, the GNU
-  dnl Coding standards require that one should be able to run 'make
-  dnl prefix=/some/where/else' and override the values set by
-  dnl configure.  This also explains the 'move-if-change' test and the
-  dnl use of force in the 'epaths-force' rule in Makefile.in.
-  AC_CONFIG_COMMANDS([src/epaths.h], [
-  if test "${opsys}" = "mingw32"; then
-    ${MAKE-make} MAKEFILE_NAME=do-not-make-Makefile epaths-force-w32
-  elif test "$HAVE_NS" = "yes" && test "$EN_NS_SELF_CONTAINED" = "yes"; then
-    ${MAKE-make} MAKEFILE_NAME=do-not-make-Makefile epaths-force-ns-self-contained
-  else
-    ${MAKE-make} MAKEFILE_NAME=do-not-make-Makefile epaths-force
-  fi || AC_MSG_ERROR(['src/epaths.h' could not be made.])
-  ], [GCC="$GCC" CPPFLAGS="$CPPFLAGS" opsys="$opsys" HAVE_NS="$HAVE_NS"
-      EN_NS_SELF_CONTAINED="$EN_NS_SELF_CONTAINED"])
+dnl You might wonder (I did) why epaths.h is generated by running
+dnl make, rather than just letting configure generate it from
+dnl epaths.in.  One reason is that the various paths are not fully
+dnl expanded (see above); e.g.,
+dnl gamedir='${localstatedir}/games/emacs'.  Secondly, the GNU
+dnl Coding standards require that one should be able to run 'make
+dnl prefix=/some/where/else' and override the values set by
+dnl configure.  This also explains the 'move-if-change' test and the
+dnl use of force in the 'epaths-force' rule in Makefile.in.
+AC_CONFIG_COMMANDS([src/epaths.h], [
+if test "${opsys}" = "mingw32"; then
+  ${MAKE-make} MAKEFILE_NAME=do-not-make-Makefile epaths-force-w32
+else
+  ${MAKE-make} MAKEFILE_NAME=do-not-make-Makefile epaths-force
+fi || AC_MSG_ERROR(['src/epaths.h' could not be made.])
+], [GCC="$GCC" CPPFLAGS="$CPPFLAGS" opsys="$opsys"])
 
-  dnl NB we have to cheat and use the ac_... version because abs_top_srcdir
-  dnl is not yet set, sigh.  Or we could use ../$srcdir/src/.gdbinit,
-  dnl or a symlink?
-  AC_CONFIG_COMMANDS([src/.gdbinit], [
-  if test ! -f src/.gdbinit && test -f "$srcdir/src/.gdbinit"; then
-    AS_ECHO(["source $ac_abs_top_srcdir/src/.gdbinit"]) > src/.gdbinit
-  fi
-  ])
-
-  dnl Perhaps this would be better named doc-emacs-emacsver.texi?
-  dnl See comments for etc-refcards-emacsver.tex.
-  dnl Since we get a doc/emacs directory generated anyway, for the Makefile,
-  dnl it is not quite the same.  But we are generating in $srcdir.
-  AC_CONFIG_COMMANDS([doc/emacs/emacsver.texi], [
-  ${MAKE-make} -s --no-print-directory -C doc/emacs doc-emacsver || \
-  AC_MSG_ERROR(['doc/emacs/emacsver.texi' could not be made.])
-  ])
-
-  dnl If we give this the more natural name, etc/refcards/emacsver.texi,
-  dnl then a directory etc/refcards is created in the build directory,
-  dnl which is probably harmless, but confusing (in out-of-tree builds).
-  dnl (If we were to generate etc/refcards/Makefile, this might change.)
-  dnl It is really $srcdir/etc/refcards/emacsver.tex that we generate.
-  AC_CONFIG_COMMANDS([etc-refcards-emacsver.tex], [
-  ${MAKE-make} -s MAKEFILE_NAME=do-not-make-Makefile etc-emacsver || \
-  AC_MSG_ERROR(['etc/refcards/emacsver.tex' could not be made.])
-  ])
-
-  if test $AUTO_DEPEND = yes; then
-     for dir in $AUTODEPEND_PARENTS; do
-       AS_MKDIR_P([$dir/deps])
-       AS_MKDIR_P([cross/$dir/deps])
-     done
-  fi
-  if $gl_gnulib_enabled_dynarray || $gl_gnulib_enabled_scratch_buffer; then
-    AS_MKDIR_P([lib/malloc])
-    AS_MKDIR_P([cross/lib/malloc])
-    if test $AUTO_DEPEND = yes; then
-      AS_MKDIR_P([lib/deps/malloc])
-      AS_MKDIR_P([cross/lib/deps/malloc])
-    fi
-  fi
-
-  dnl Make cross/lib, which various Makefiles in cross expect to
-  dnl always exist.
-  AS_MKDIR_P([cross/lib])
-  AS_MKDIR_P([cross/lib/malloc])
-  AS_MKDIR_P([cross/lib/sys])
-  AS_MKDIR_P([cross/lib-src])
-
-  dnl Make cross/etc; this directory will hold the documentation file
-  dnl holding doc strings for Android specific C files that aren't
-  dnl built during the initial compilation of Emacs for the build
-  dnl machine.
-  AS_MKDIR_P([cross/etc])
-
-  AS_IF([test "x$with_android" != "xno"], [
-    dnl Link gnulib files to cross/lib as well.
-    dnl lib/save-cwd.h is copied manually from gnulib,
-    dnl and as such isn't specified in gl_FILE_LIST.
-    emacs_files='gl_FILE_LIST lib/save-cwd.h'
-    dnl These files are specific to Emacs.
-    emacs_files="$emacs_files lib/fingerprint.c lib/fingerprint.h \
-		   lib/save-cwd.c lib/openat-die.c lib/save-cwd.c \
-		   lib/min-max.h"
-    for file in $emacs_files; do
-      AS_IF([expr "X${file}J" : "Xlib/.*[[ch]]J" >/dev/null],
-	[AS_IF([test -f "$srcdir/$file"],
-	  [AC_CONFIG_LINKS([cross/$file:$file])])])
-    done])
+dnl NB we have to cheat and use the ac_... version because abs_top_srcdir
+dnl is not yet set, sigh.  Or we could use ../$srcdir/src/.gdbinit,
+dnl or a symlink?
+AC_CONFIG_COMMANDS([src/.gdbinit], [
+if test ! -f src/.gdbinit && test -f "$srcdir/src/.gdbinit"; then
+  AS_ECHO(["source $ac_abs_top_srcdir/src/.gdbinit"]) > src/.gdbinit
 fi
+])
 
-# Make java/Makefile
-ARCH_INDEPENDENT_CONFIG_FILES([java/Makefile])
-ARCH_INDEPENDENT_CONFIG_FILES([cross/Makefile])
+dnl Perhaps this would be better named doc-emacs-emacsver.texi?
+dnl See comments for etc-refcards-emacsver.tex.
+dnl Since we get a doc/emacs directory generated anyway, for the Makefile,
+dnl it is not quite the same.  But we are generating in $srcdir.
+AC_CONFIG_COMMANDS([doc/emacs/emacsver.texi], [
+${MAKE-make} -s --no-print-directory -C doc/emacs doc-emacsver || \
+AC_MSG_ERROR(['doc/emacs/emacsver.texi' could not be made.])
+])
 
-# Make java/AndroidManifest.xml
-ARCH_INDEPENDENT_CONFIG_FILES([java/AndroidManifest.xml])
+dnl If we give this the more natural name, etc/refcards/emacsver.texi,
+dnl then a directory etc/refcards is created in the build directory,
+dnl which is probably harmless, but confusing (in out-of-tree builds).
+dnl (If we were to generate etc/refcards/Makefile, this might change.)
+dnl It is really $srcdir/etc/refcards/emacsver.tex that we generate.
+AC_CONFIG_COMMANDS([etc-refcards-emacsver.tex], [
+${MAKE-make} -s MAKEFILE_NAME=do-not-make-Makefile etc-emacsver || \
+AC_MSG_ERROR(['etc/refcards/emacsver.tex' could not be made.])
+])
 
-# Make ndk-build Makefiles.  This is only done inside the recursive
-# configure.
-ndk_CONFIG_FILES
+if test $AUTO_DEPEND = yes; then
+   for dir in $AUTODEPEND_PARENTS; do
+     AS_MKDIR_P([$dir/deps])
+   done
+fi
+if $gl_gnulib_enabled_dynarray || $gl_gnulib_enabled_scratch_buffer; then
+  AS_MKDIR_P([lib/malloc])
+  if test $AUTO_DEPEND = yes; then
+    AS_MKDIR_P([lib/deps/malloc])
+  fi
+fi
 
 AC_OUTPUT
 
@@ -7778,20 +4361,6 @@ you can continue to support by using '$0 --with-pop'.])
       esac
       AC_MSG_NOTICE([You might want to $emacs_fix_movemail.]);;
   esac
-fi
-
-if test "${HAVE_XFT}" = yes && test "$is_xft_version_outdated" = "yes"; then
-  AC_MSG_WARN([This configuration uses a version of libXft earlier than 2.3.6,
-    which is impacted by a number of rendering issues up to and including
-    crashes.  Please consider using Cairo graphics instead (they are
-    auto-detected if the relevant development headers are installed).])
-fi
-
-if test "${HAVE_CAIRO}" = "yes" && test "${HAVE_HARFBUZZ}" = no; then
-  AC_MSG_WARN([This configuration uses the Cairo graphics library,
-    but not the HarfBuzz font shaping library (minimum version $harfbuzz_required_ver).
-    We recommend the use of HarfBuzz when using Cairo, please install
-    appropriate HarfBuzz development packages.])
 fi
 
 # Let plain 'make' work.

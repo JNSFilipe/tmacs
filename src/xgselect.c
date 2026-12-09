@@ -116,22 +116,12 @@ xg_select (int fds_lim, fd_set *rfds, fd_set *wfds, fd_set *efds,
   int n_gfds, retval = 0, our_fds = 0, max_fds = fds_lim - 1;
   int i, nfds, tmo_in_millisec, must_free = 0;
   bool need_to_dispatch;
-#ifdef USE_GTK
-  bool already_has_events;
-#endif
 
   if (xg_select_suppress_count)
     return pselect (fds_lim, rfds, wfds, efds, timeout, sigmask);
 
   context = g_main_context_default ();
   acquire_select_lock (context);
-
-#ifdef USE_GTK
-  already_has_events = g_main_context_pending (context);
-#ifndef HAVE_PGTK
-  already_has_events = already_has_events && x_gtk_use_native_input;
-#endif
-#endif
 
   if (rfds) all_rfds = *rfds;
   else FD_ZERO (&all_rfds);
@@ -179,45 +169,10 @@ xg_select (int fds_lim, fd_set *rfds, fd_set *wfds, fd_set *efds,
 	tmop = &tmo;
     }
 
-#ifndef USE_GTK
   fds_lim = max_fds + 1;
   nfds = thread_select (pselect, fds_lim,
 			&all_rfds, have_wfds ? &all_wfds : NULL, efds,
 			tmop, sigmask);
-#else
-  /* On PGTK, when you type a key, the key press event are received,
-     and one more key press event seems to be received internally.
-
-     The same can happen with GTK native input, which makes input
-     slow.
-
-     The second event is not sent via the display connection, so the
-     following is the case:
-
-       - socket read buffer is empty
-       - a key press event is pending
-
-     In that case, we should not sleep in pselect, and dispatch the
-     event immediately.  (Bug#52761) */
-  if (!already_has_events)
-    {
-      fds_lim = max_fds + 1;
-      nfds = thread_select (pselect, fds_lim,
-			    &all_rfds, have_wfds ? &all_wfds : NULL, efds,
-			    tmop, sigmask);
-    }
-  else
-    {
-      /* Emulate return values */
-      nfds = 1;
-      FD_ZERO (&all_rfds);
-      if (have_wfds)
-	FD_ZERO (&all_wfds);
-      if (efds)
-	FD_ZERO (efds);
-      our_fds++;
-    }
-#endif
 
   if (nfds < 0)
     retval = nfds;
@@ -248,11 +203,7 @@ xg_select (int fds_lim, fd_set *rfds, fd_set *wfds, fd_set *efds,
 
   /* If Gtk+ is in use eventually gtk_main_iteration will be called,
      unless retval is zero.  */
-#ifdef USE_GTK
-  need_to_dispatch = retval == 0;
-#else
   need_to_dispatch = true;
-#endif
 
   /* xwidgets make heavy use of GLib subprocesses, which add their own
      SIGCHLD handler at arbitrary locations.  That doesn't play well
@@ -263,10 +214,6 @@ xg_select (int fds_lim, fd_set *rfds, fd_set *wfds, fd_set *efds,
      There is an obvious race condition, but we can't really do
      anything about that, except hope a SIGCHLD arrives soon to clear
      up the situation.  */
-
-#ifdef HAVE_XWIDGETS
-  catch_child_signal ();
-#endif
 
   if (need_to_dispatch)
     {

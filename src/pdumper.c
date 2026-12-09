@@ -4080,12 +4080,10 @@ types.  */)
 {
   eassert (initialized);
 
-#ifndef HAVE_ANDROID
   if (! noninteractive)
     error ("Dumping Emacs currently works only in batch mode.  "
            "If you'd like it to work interactively, please consider "
            "contributing a patch to Emacs.");
-#endif
 
   if (!main_thread_p (current_thread))
     error ("This function can be called only in the main thread");
@@ -5585,24 +5583,13 @@ pdumper_set_emacs_execdir (char *emacs_executable)
     --p;
   eassert (p > emacs_executable);
 
-#if HAVE_NS && !NS_SELF_CONTAINED
-  if (strcmp (p, "Emacs") == 0)
-    {
-      /* This is the Emacs executable from the non-self-contained app
-	 bundle which can be anywhere on the system.  Fortunately, the
-	 location of the Lisp resources is known.  */
-      emacs_execdir = (char *) BINDIR;
-      execdir_len = strlen (BINDIR);
-    }
-  else
-#endif
-    {
-      emacs_execdir = xpalloc (emacs_execdir, &execdir_size,
-			       p - emacs_executable + 1 - execdir_size, -1, 1);
-      memcpy (emacs_execdir, emacs_executable, p - emacs_executable);
-      execdir_len = p - emacs_executable;
-      emacs_execdir[execdir_len] = '\0';
-    }
+  {
+    emacs_execdir = xpalloc (emacs_execdir, &execdir_size,
+			     p - emacs_executable + 1 - execdir_size, -1, 1);
+    memcpy (emacs_execdir, emacs_executable, p - emacs_executable);
+    execdir_len = p - emacs_executable;
+    emacs_execdir[execdir_len] = '\0';
+  }
 }
 #endif
 

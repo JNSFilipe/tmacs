@@ -55,7 +55,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
    into the same 1-, 2-, or 4-byte allocation unit in the MinGW
    builds.  It was also needed to port to pre-C99 compilers, although
    we don't care about that any more.  */
-#if NS_IMPL_GNUSTEP || defined __MINGW32__
+#ifdef __MINGW32__
 typedef unsigned int bool_bf;
 #else
 typedef bool bool_bf;
@@ -153,24 +153,6 @@ You lose; /* Emacs for DOS must be compiled with DJGPP */
 
 # define emacs_raise(sig) msdos_fatal_signal (sig)
 #endif  /* MSDOS */
-
-#if defined HAVE_NTGUI && !defined DebPrint
-# ifdef EMACSDEBUG
-extern void _DebPrint (const char *fmt, ...);
-#  define DebPrint(stuff) _DebPrint stuff
-# else
-#  define DebPrint(stuff) ((void) 0)
-# endif
-#endif
-
-#if defined CYGWIN && defined HAVE_NTGUI
-# define NTGUI_UNICODE /* Cygwin runs only on UNICODE-supporting systems */
-# define _WIN32_WINNT 0x500 /* Win2k */
-/* The following was in /usr/include/string.h prior to Cygwin 1.7.33.  */
-# ifndef strnicmp
-#  define strnicmp strncasecmp
-# endif
-#endif
 
 /* Tell time_rz.c to use Emacs's getter and setter for TZ.
    Only Emacs uses time_rz so this is OK.  */

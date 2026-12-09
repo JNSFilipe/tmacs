@@ -43,10 +43,6 @@ char *w32_getenv (const char *);
 
 #else /* !WINDOWSNT */
 
-# ifdef HAVE_NTGUI
-#  include <windows.h>
-# endif
-
 # include "syswait.h"
 
 # include <arpa/inet.h>
@@ -621,31 +617,10 @@ decode_options (int argc, char **argv)
      display in DISPLAY (if any).  */
   if (create_frame && !tty && !display)
     {
-#ifndef HAVE_ANDROID
       /* Set these here so we use a default_display only when the user
          didn't give us an explicit display.  */
-#if defined (NS_IMPL_COCOA)
-      alt_display = "ns";
-#elif defined (HAVE_NTGUI)
-      alt_display = "w32";
-#elif defined (HAVE_HAIKU)
-      alt_display = "be";
-#endif /* NS_IMPL_COCOA */
 
-#ifdef HAVE_PGTK
-      display = egetenv ("WAYLAND_DISPLAY");
-      alt_display = egetenv ("DISPLAY");
-#else /* !HAVE_PGTK */
       display = egetenv ("DISPLAY");
-#endif /* HAVE_PGTK */
-#else /* HAVE_ANDROID */
-      /* Disregard the DISPLAY environment variable under Android.
-         Several terminal emulator programs furnish their own X
-         servers and set DISPLAY, but an Android build is incapable of
-         displaying X frames.  */
-      alt_display = NULL;
-      display = "android";
-#endif /* !HAVE_ANDROID */
     }
 
   if (!display)
@@ -1682,7 +1657,6 @@ set_local_socket (char const *server_name)
     }
   else
     {
-#ifndef HAVE_ANDROID
       /* socket_name is a file name component.  */
       char const *xdg_runtime_dir = egetenv ("XDG_RUNTIME_DIR");
       if (xdg_runtime_dir)
@@ -1717,30 +1691,6 @@ set_local_socket (char const *server_name)
 					uid, server_name);
 	  tmpdir_used = true;
 	}
-#else /* HAVE_ANDROID */
-      char const *tmpdir;
-      int socknamelen;
-      uintmax_t uidmax;
-
-      /* The TMPDIR of any process to which this binary is
-	 accessible must be reserved for Emacs, so the checks in
-	 local_sockname and the like are redundant.  */
-      tmpdir = egetenv ("TMPDIR");
-
-      /* Resort to the usual location of the cache directory, though
-	 this location is not guaranteed to remain stable over
-	 future releases of Android.  */
-      if (!tmpdir)
-	tmpdir = "/data/data/org.gnu.emacs/cache";
-
-      uidmax = uid;
-      socknamelen = snprintf (sockname, socknamesize,
-			      "%s/emacs%"PRIuMAX"/%s",
-			      tmpdir, uidmax, server_name);
-      sock_status = (0 <= socknamelen && socknamelen < socknamesize
-		     ? connect_socket (AT_FDCWD, sockname, s, 0)
-		     : ENAMETOOLONG);
-#endif /* !HAVE_ANDROID */
     }
 
   if (sock_status == 0)
@@ -1888,97 +1838,6 @@ set_socket (bool no_exit_if_error)
            progname);
   exit (EXIT_FAILURE);
 }
-
-#ifdef HAVE_NTGUI
-typedef void (* VOIDFNPTR) (void);
-typedef BOOL (WINAPI *AllowSetForegroundWindow_proc) (DWORD);
-/* Pointer to AllowSetForegroundWindow.  */
-static AllowSetForegroundWindow_proc set_fg;
-typedef UINT (WINAPI *RealGetWindowClassA_proc) (HWND, LPSTR, UINT);
-/* Pointer to RealGetWindowClassA.  */
-static RealGetWindowClassA_proc get_wc;
-
-void w32_set_user_model_id (void);
-
-void
-w32_set_user_model_id (void)
-{
-  HMODULE shell;
-  HRESULT (WINAPI * set_user_model) (const wchar_t * id);
-
-  /* On Windows 7 and later, we need to set the user model ID
-     to associate emacsclient launched files with Emacs frames
-     in the UI.  */
-  shell = LoadLibrary ("shell32.dll");
-  if (shell)
-    {
-      set_user_model
-	= (void *) GetProcAddress (shell,
-				   "SetCurrentProcessExplicitAppUserModelID");
-      /* If the function is defined, then we are running on Windows 7
-	 or newer, and the UI uses this to group related windows
-	 together.  Since emacs, runemacs, emacsclient are related, we
-	 want them grouped even though the executables are different,
-	 so we need to set a consistent ID between them.  */
-      if (set_user_model)
-	set_user_model (L"GNU.Emacs");
-
-      FreeLibrary (shell);
-    }
-}
-
-BOOL CALLBACK w32_find_emacs_process (HWND, LPARAM);
-
-BOOL CALLBACK
-w32_find_emacs_process (HWND hWnd, LPARAM lParam)
-{
-  DWORD pid;
-  char class[6];
-
-  /* Reject any window not of class "Emacs".  */
-  if (! get_wc (hWnd, class, sizeof (class))
-      || strcmp (class, "Emacs"))
-    return TRUE;
-
-  /* We only need the process id, not the thread id.  */
-  (void) GetWindowThreadProcessId (hWnd, &pid);
-
-  /* Not the one we're looking for.  */
-  if (pid != (DWORD) emacs_pid) return TRUE;
-
-  /* OK, let's raise it.  */
-  set_fg (emacs_pid);
-
-  /* Stop enumeration.  */
-  return FALSE;
-}
-
-/* Search for a window of class "Emacs" and owned by a process with
-   process id = emacs_pid.  If found, allow it to grab the focus.  */
-void w32_give_focus (void);
-
-void
-w32_give_focus (void)
-{
-  HANDLE user32;
-
-  /* It shouldn't happen when dealing with TCP sockets.  */
-  if (!emacs_pid) return;
-
-  user32 = GetModuleHandle ("user32.dll");
-
-  if (!user32)
-    return;
-
-  /* Modern Windows restrict which processes can set the foreground window.
-     emacsclient can allow Emacs to grab the focus by calling the function
-     AllowSetForegroundWindow.  Unfortunately, older Windows (W95, W98 and
-     NT) lack this function, so we have to check its availability.  */
-  if ((set_fg = (AllowSetForegroundWindow_proc) (VOIDFNPTR) GetProcAddress (user32, "AllowSetForegroundWindow"))
-      && (get_wc = (RealGetWindowClassA_proc) (VOIDFNPTR) GetProcAddress (user32, "RealGetWindowClassA")))
-    EnumWindows (w32_find_emacs_process, (LPARAM) 0);
-}
-#endif /* HAVE_NTGUI */
 
 /* Start the emacs daemon and try to connect to it.  */
 
@@ -2164,14 +2023,6 @@ main (int argc, char **argv)
 
   int exit_status = EXIT_SUCCESS;
 
-#ifdef HAVE_NTGUI
-  /* On Windows 7 and later, we need to explicitly associate
-     emacsclient with emacs so the UI behaves sensibly.  This
-     association does no harm if we're not actually connecting to an
-     Emacs using a window display.  */
-  w32_set_user_model_id ();
-#endif
-
   /* Process options.  */
   decode_options (argc, argv);
 
@@ -2213,11 +2064,6 @@ main (int argc, char **argv)
 	       "Cannot get current working directory");
       fail ();
     }
-
-#ifdef HAVE_NTGUI
-  if (display && !strcmp (display, "w32"))
-  w32_give_focus ();
-#endif
 
   /* Send over our environment and current directory. */
   if (create_frame)

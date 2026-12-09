@@ -288,38 +288,6 @@
 (load "emacs-lisp/tabulated-list")
 (load "buff-menu")
 
-(if (fboundp 'x-create-frame)
-    (progn
-      (load "fringe")
-      ;; Needed by `imagemagick-register-types'
-      (load "emacs-lisp/regexp-opt")
-      (load "image")
-      (load "international/fontset")
-      (load "dnd")
-      (load "tool-bar")))
-
-(if (featurep 'dynamic-setting)
-    (load "dynamic-setting"))
-
-(if (featurep 'x)
-    (progn
-      (load "touch-screen")
-      (load "x-dnd")
-      (load "term/common-win")
-      (load "term/x-win")))
-
-(if (featurep 'haiku)
-    (progn
-      (load "term/common-win")
-      (load "term/haiku-win")))
-
-(if (featurep 'android)
-    (progn
-      (load "ls-lisp")
-      (load "touch-screen")
-      (load "term/common-win")
-      (load "term/android-win")))
-
 (if (or (eq system-type 'windows-nt)
         (featurep 'w32))
     (progn
@@ -344,26 +312,6 @@
       (load "term/pc-win")
       (load "ls-lisp")
       (load "disp-table"))) ; needed to setup ibm-pc char set, see internal.el
-(if (featurep 'ns)
-    (progn
-      (load "term/common-win")
-      ;; Don't load ucs-normalize.el unless uni-*.el files were
-      ;; already produced, because it needs uni-*.el files that might
-      ;; not be built early enough during bootstrap.
-      (when (featurep 'charprop)
-        (load "international/mule-util")
-        (load "international/ucs-normalize")
-        (load "term/ns-win"))))
-(if (featurep 'pgtk)
-    (progn
-      (load "pgtk-dnd")
-      (load "touch-screen")
-      (load "term/common-win")
-      (load "term/pgtk-win")))
-(if (fboundp 'x-create-frame)
-    ;; Do it after loading term/foo-win.el since the value of the
-    ;; mouse-wheel-*-event vars depends on those files being loaded or not.
-    (load "mwheel"))
 
 ;; progmodes/elisp-mode.el must be after w32-fns.el, to avoid this:
 ;;"Eager macro-expansion failure: (void-function w32-convert-standard-filename)"
@@ -576,107 +524,74 @@ directory got moved.  This is set to be a pair in the form of:
 
 
 
-(if (and (eq system-type 'android)
-         (featurep 'android))
-    (progn
-      ;; Dumping Emacs on Android works slightly differently from
-      ;; everywhere else.  The first time Emacs starts, Emacs dumps
-      ;; itself to "emacs-%s.pdump", and then proceeds with loadup,
-      ;; where %s is replaced by the dump fingerprint.
-      ;; EmacsApplication.java removes any pdump files with a
-      ;; different build fingerprint upon being created, which happens
-      ;; the moment the Android system starts Emacs.  Then, it passes
-      ;; the appropriate "--dump-file" to libemacs.so as it starts.
-      (when (not noninteractive)
-        (let ((temp-dir (getenv "TEMP"))
-              (dump-file-name (format "%semacs-%s.pdmp"
-                                      (file-name-as-directory "~")
-                                      pdumper-fingerprint))
-              (dump-temp-file-name (format "%s~emacs-%s.pdmp"
-                                           (file-name-as-directory "~")
-                                           pdumper-fingerprint)))
-          (unless (pdumper-stats)
-            (condition-case ()
-                (progn
-                  (dump-emacs-portable dump-temp-file-name)
-                  ;; Move the dumped file to the actual dump file name.
-                  (rename-file dump-temp-file-name dump-file-name)
-                  ;; Continue with loadup.
-                  nil)
-              (error nil))))))
-  (if dump-mode
-      (let ((output (cond ((equal dump-mode "pdump")
-                           (if (eq system-type 'ms-dos)
-                               "emacs.dmp"
-                             "emacs.pdmp"))
-                          ((equal dump-mode "pbootstrap")
-                           (if (eq system-type 'ms-dos)
-                               "b-emacs.dmp"
-                             "bootstrap-emacs.pdmp"))
-                          (t (error "Unrecognized dump mode %s" dump-mode)))))
-        (when (and (featurep 'native-compile)
-                   (equal dump-mode "pdump"))
-          ;; Don't enable this before bootstrap is completed, as the
-          ;; compiler infrastructure may not be usable yet.
-          (setq native-comp-enable-subr-trampolines t))
-        (message "Dumping under the name %s" output)
-        (condition-case ()
-            (delete-file output)
-          (file-error nil))
-        ;; On MS-Windows, the current directory is not necessarily the
-        ;; same as invocation-directory.
-        (let (success)
-          (unwind-protect
-              (let ((tmp-dump-mode dump-mode)
-                    (dump-mode nil)
-                    ;; Set `lexical-binding' to its default value
-                    ;; in the dumped Emacs.
-                    (lexical-binding (default-toplevel-value 'lexical-binding)))
-                (if (member tmp-dump-mode '("pdump" "pbootstrap"))
-                    (dump-emacs-portable (expand-file-name output invocation-directory))
-                  (dump-emacs output (if (eq system-type 'ms-dos)
-                                         "temacs.exe"
-                                       "temacs")))
-                (setq success t))
-            (unless success
-              (ignore-errors
-                (delete-file output)))))
-        ;; Recompute NAME now, so that it isn't set when we dump.
-        (if (not (or (eq system-type 'ms-dos)
-                     (eq system-type 'haiku) ;; BFS doesn't support hard links
-                     ;; There's no point keeping old dumps around for
-                     ;; the binary used to build Lisp on the build
-                     ;; machine.
-                     (or (featurep 'android)
-                         ;; And if this branch is reached with
-                         ;; `system-type' set to Android, this is a
-                         ;; regular Emacs TTY build.  (bug#65339)
-                         (eq system-type 'android))
-                     ;; Don't bother adding another name if we're just
-                     ;; building bootstrap-emacs.
-                     (member dump-mode '("pbootstrap"))))
-            (let ((name (format "emacs-%s.%d" emacs-version emacs-build-number))
-                  (exe (if (eq system-type 'windows-nt) ".exe" "")))
-              (while (string-match "[^-+_.a-zA-Z0-9]+" name)
-                (setq name (concat (downcase (substring name 0 (match-beginning 0)))
-                                   "-"
-                                   (substring name (match-end 0)))))
-              (message "Adding name %s" (concat name exe))
-              ;; When this runs on Windows, invocation-directory is not
-              ;; necessarily the current directory.
-              (add-name-to-file (expand-file-name (concat "emacs" exe)
+(if dump-mode
+    (let ((output (cond ((equal dump-mode "pdump")
+                         (if (eq system-type 'ms-dos)
+                             "emacs.dmp"
+                           "emacs.pdmp"))
+                        ((equal dump-mode "pbootstrap")
+                         (if (eq system-type 'ms-dos)
+                             "b-emacs.dmp"
+                           "bootstrap-emacs.pdmp"))
+                        (t (error "Unrecognized dump mode %s" dump-mode)))))
+      (when (and (featurep 'native-compile)
+                 (equal dump-mode "pdump"))
+        ;; Don't enable this before bootstrap is completed, as the
+        ;; compiler infrastructure may not be usable yet.
+        (setq native-comp-enable-subr-trampolines t))
+      (message "Dumping under the name %s" output)
+      (condition-case ()
+          (delete-file output)
+        (file-error nil))
+      ;; On MS-Windows, the current directory is not necessarily the
+      ;; same as invocation-directory.
+      (let (success)
+        (unwind-protect
+            (let ((tmp-dump-mode dump-mode)
+                  (dump-mode nil)
+                  ;; Set `lexical-binding' to its default value
+                  ;; in the dumped Emacs.
+                  (lexical-binding (default-toplevel-value 'lexical-binding)))
+              (if (member tmp-dump-mode '("pdump" "pbootstrap"))
+                  (dump-emacs-portable (expand-file-name output invocation-directory))
+                (dump-emacs output (if (eq system-type 'ms-dos)
+                                       "temacs.exe"
+                                     "temacs")))
+              (setq success t))
+          (unless success
+            (ignore-errors
+              (delete-file output)))))
+      ;; Recompute NAME now, so that it isn't set when we dump.
+      (if (not (or (eq system-type 'ms-dos)
+                   (eq system-type 'haiku) ;; BFS doesn't support hard links
+                   ;; This is a regular Emacs TTY build on
+                   ;; Android.  (bug#65339)
+                   (eq system-type 'android)
+                   ;; Don't bother adding another name if we're just
+                   ;; building bootstrap-emacs.
+                   (member dump-mode '("pbootstrap"))))
+          (let ((name (format "emacs-%s.%d" emacs-version emacs-build-number))
+                (exe (if (eq system-type 'windows-nt) ".exe" "")))
+            (while (string-match "[^-+_.a-zA-Z0-9]+" name)
+              (setq name (concat (downcase (substring name 0 (match-beginning 0)))
+                                 "-"
+                                 (substring name (match-end 0)))))
+            (message "Adding name %s" (concat name exe))
+            ;; When this runs on Windows, invocation-directory is not
+            ;; necessarily the current directory.
+            (add-name-to-file (expand-file-name (concat "emacs" exe)
+                                                invocation-directory)
+                              (expand-file-name (concat name exe)
+                                                invocation-directory)
+                              t)
+            (when (equal dump-mode "pdump")
+              (message "Adding name %s" (concat name ".pdmp"))
+              (add-name-to-file (expand-file-name "emacs.pdmp"
                                                   invocation-directory)
-                                (expand-file-name (concat name exe)
+                                (expand-file-name (concat name ".pdmp")
                                                   invocation-directory)
-                                t)
-              (when (equal dump-mode "pdump")
-                (message "Adding name %s" (concat name ".pdmp"))
-                (add-name-to-file (expand-file-name "emacs.pdmp"
-                                                    invocation-directory)
-                                  (expand-file-name (concat name ".pdmp")
-                                                    invocation-directory)
-                                  t))))
-        (kill-emacs))))
+                                t))))
+      (kill-emacs)))
 
 ;; This file must be loaded each time Emacs is run from scratch, e.g., temacs.
 ;; So run the startup code now.  First, remove `-l loadup' from args.

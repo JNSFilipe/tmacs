@@ -160,7 +160,6 @@ The current keyboard layout is available in dos-keyboard-code.  */)
   return Qt;
 }
 
-#ifndef HAVE_X_WINDOWS
 /* Later we might want to control the mouse interface with this function,
    e.g., with respect to non-80 column screen modes.  */
 
@@ -173,7 +172,6 @@ DEFUN ("msdos-mouse-p", Fmsdos_mouse_p, Smsdos_mouse_p, 0, 0, 0,
   else
     return Qnil;
 }
-#endif
 
 DEFUN ("msdos-mouse-init", Fmsdos_mouse_init, Smsdos_mouse_init, 0, 0, "",
        doc: /* Initialize and enable mouse if available.  */)
@@ -249,7 +247,6 @@ static unsigned char usa_country_info[DOS_COUNTRY_INFO] = {
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0	/* reserved */
 };
 
-#ifndef HAVE_X_WINDOWS
 static unsigned dos_windows_version;
 char parent_vm_title[50];	/* Ralf Brown says 30 is enough */
 int w95_set_virtual_machine_title (const char *);
@@ -263,7 +260,6 @@ restore_parent_vm_title (void)
     w95_set_virtual_machine_title (parent_vm_title);
   delay (50);
 }
-#endif /* !HAVE_X_WINDOWS */
 
 void
 init_dosfns (void)
@@ -318,7 +314,6 @@ init_dosfns (void)
   else
     dos_codepage = regs.x.bx & 0xffff;
 
-#ifndef HAVE_X_WINDOWS
   parent_vm_title[0] = '\0';
 
   /* If we are running from DOS box on MS-Windows, get Windows version.  */
@@ -364,7 +359,6 @@ init_dosfns (void)
       dos_windows_version = 0;
       Vdos_windows_version = Qnil;
     }
-#endif /* !HAVE_X_WINDOWS */
 
   /* Without this, we never see hidden files.
      Don't OR it with the previous value, so the value recorded at dump
@@ -372,8 +366,6 @@ init_dosfns (void)
   __opendir_flags = __OPENDIR_FIND_HIDDEN;
 }
 
-#ifndef HAVE_X_WINDOWS
-
 /* Emulation of some X window features from xfns.c and xfaces.c.  */
 
 /* Standard VGA colors, in the order of their standard numbering
@@ -477,7 +469,6 @@ x_set_title (struct frame *f, Lisp_Object name)
       unblock_input ();
     }
 }
-#endif /* !HAVE_X_WINDOWS */
 
 DEFUN ("file-system-info", Ffile_system_info, Sfile_system_info, 1, 1, 0,
        doc: /* SKIP: real doc in fileio.c.  */)
@@ -672,9 +663,7 @@ dos_cleanup (void)
 {
   struct tty_display_info *tty;
 
-#ifndef HAVE_X_WINDOWS
   restore_parent_vm_title ();
-#endif
   /* Make sure the termscript file is committed, in case we are
      crashing and some vital info was written there.  */
   if (FRAMEP (selected_frame))
@@ -708,9 +697,7 @@ syms_of_dosfns (void)
   defsubr (&Sinsert_startup_screen);
   defsubr (&Smsdos_mouse_disable);
   defsubr (&Sfile_system_info);
-#ifndef HAVE_X_WINDOWS
   defsubr (&Smsdos_mouse_p);
-#endif
 
   DEFVAR_INT ("dos-country-code", dos_country_code,
 	      doc: /* The country code returned by Dos when Emacs was started.
@@ -735,10 +722,8 @@ Implicitly modified when the TZ variable is changed.  */);
   DEFVAR_LISP ("dos-version", Vdos_version,
 	       doc: /* The (MAJOR . MINOR) Dos version (subject to modification with setver).  */);
 
-#ifndef HAVE_X_WINDOWS
   DEFVAR_LISP ("dos-windows-version", Vdos_windows_version,
 	       doc: /* The (MAJOR . MINOR) Windows version for DOS session on MS-Windows.  */);
-#endif
 
   DEFVAR_LISP ("dos-display-scancodes", Vdos_display_scancodes,
 	       doc: /* Whether DOS raw keyboard events are displayed as you type.

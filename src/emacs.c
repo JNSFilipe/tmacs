@@ -34,14 +34,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "lisp.h"
 #include "sysstdio.h"
 
-#ifdef HAVE_ANDROID
-#include "androidterm.h"
-#endif
-
-#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
-#include "sfntfont.h"
-#endif
-
 #ifdef WINDOWSNT
 #include <fcntl.h>
 #include <sys/socket.h>
@@ -51,7 +43,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "w32heap.h"
 #endif
 
-#if defined WINDOWSNT || defined HAVE_NTGUI
+#ifdef WINDOWSNT
 #include "w32select.h"
 #include "w32font.h"
 #include "w32common.h"
@@ -86,10 +78,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 # include <sys/syscall.h>
 #endif
 
-#ifdef HAVE_WINDOW_SYSTEM
-#include TERM_HEADER
-#endif /* HAVE_WINDOW_SYSTEM */
-
 #include "bignum.h"
 #include "itree.h"
 #include "intervals.h"
@@ -117,10 +105,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "getpagesize.h"
 #include "gnutls.h"
 
-#ifdef HAVE_HAIKU
-#include <kernel/OS.h>
-#endif
-
 #ifdef PROFILING
 # include <sys/gmon.h>
 extern void moncontrol (int mode);
@@ -138,10 +122,6 @@ extern char etext;
 #ifdef HAVE_SETRLIMIT
 #include <sys/time.h>
 #include <sys/resource.h>
-#endif
-
-#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
-#include "android.h"
 #endif
 
 /* We don't guard this with HAVE_TREE_SITTER because treesit.o is
@@ -189,11 +169,6 @@ bool inhibit_window_system;
    data on the first attempt to change it inside asynchronous code.  */
 bool running_asynch_code;
 
-#if defined (HAVE_X_WINDOWS) || defined (HAVE_PGTK) || defined (HAVE_NS)
-/* If true, -d was specified, meaning we're using some window system.  */
-bool display_arg;
-#endif
-
 /* To run as a background daemon under Cocoa or Windows,
    we must do a fork+exec, not a simple fork.
 
@@ -210,7 +185,7 @@ bool display_arg;
 
    On Haiku, the table of semaphores used for looper locks doesn't
    persist across forked processes.  */
-#if defined NS_IMPL_COCOA || defined CYGWIN || defined HAVE_HAIKU
+#ifdef CYGWIN
 # define DAEMON_MUST_EXEC
 #endif
 
@@ -419,15 +394,7 @@ using_utf8 (void)
      the result is known in advance anyway...  */
 #if defined HAVE_WCHAR_H && !defined WINDOWSNT
   wchar_t wc;
-#ifndef HAVE_ANDROID
   mbstate_t mbs = { 0 };
-#else
-  mbstate_t mbs;
-
-  /* Not sure how mbstate works on Android, but this seems to be
-     required.  */
-  memset (&mbs, 0, sizeof mbs);
-#endif
   return mbrtowc (&wc, "\xc4\x80", 2, &mbs) == 2 && wc == 0x100;
 #else
   return false;
@@ -784,8 +751,6 @@ default_PATH (void)
   return path;
 }
 
-#if !defined HAVE_ANDROID || defined ANDROID_STUBIFY
-
 # ifndef WINDOWSNT
 /* If NAME is a symlink return a non-symlink name of the file it points to,
    allocated as if by malloc.  Otherwise, or if there is an error
@@ -899,8 +864,6 @@ find_emacs_executable (char const *argv0, ptrdiff_t *candidate_size)
 #endif	/* !WINDOWSNT */
 }
 
-#endif
-
 #ifdef HAVE_PDUMPER
 
 static const char *
@@ -937,29 +900,6 @@ dump_error_to_string (int result)
 static char *
 load_pdump (int argc, char **argv, char *dump_file)
 {
-#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
-  int skip_args = 0, result;
-
-  while (skip_args < argc - 1)
-    {
-      if (argmatch (argv, argc, "-dump-file", "--dump-file",
-		    6, &dump_file, &skip_args)
-	  || argmatch (argv, argc, "--", NULL, 2, NULL,
-		       &skip_args))
-	break;
-      skip_args++;
-    }
-
-  if (!dump_file)
-    return argv[0];
-
-  result = pdumper_load (dump_file, argv[0]);
-
-  if (result != PDUMPER_LOAD_SUCCESS)
-    fatal ("could not load dump file \"%s\": %s",
-	   dump_file, dump_error_to_string (result));
-  return argv[0];
-#else
 
 #ifdef MSDOS
   const char *const suffix = ".dmp";
@@ -978,11 +918,7 @@ load_pdump (int argc, char **argv, char *dump_file)
 #endif
     ;
   const char *argv0_base =
-#ifdef NS_SELF_CONTAINED
-    "Emacs"
-#else
     "emacs"
-#endif
     ;
 
   /* Look for an explicitly-specified dump file.  */
@@ -1055,8 +991,6 @@ load_pdump (int argc, char **argv, char *dump_file)
   /* On MS-Windows, PATH_EXEC normally starts with a literal
      "%emacs_dir%", so it will never work without some tweaking.  */
   path_exec = w32_relocate (path_exec);
-#elif defined (HAVE_NS)
-  path_exec = ns_relocate (path_exec);
 #endif
 
   /* Look for "emacs-FINGERPRINT.pdmp" in PATH_EXEC.  We hardcode
@@ -1080,7 +1014,6 @@ load_pdump (int argc, char **argv, char *dump_file)
     }
   sprintf (dump_file, "%s%c%s-%s%s",
            path_exec, DIRECTORY_SEP, argv0_base, hexbuf, suffix);
-#if !defined (NS_SELF_CONTAINED)
   if (!(emacs_executable && *emacs_executable))
     {
       /* If we didn't find the Emacs binary, assume that it lives in a
@@ -1099,7 +1032,6 @@ load_pdump (int argc, char **argv, char *dump_file)
 	       path_exec, DIRECTORY_SEP, go_up, argv0_base,
 	       strip_suffix ? strip_suffix : "");
     }
-#endif
   result = pdumper_load (dump_file, emacs_executable);
 
   if (result == PDUMPER_LOAD_FILE_NOT_FOUND)
@@ -1149,7 +1081,6 @@ load_pdump (int argc, char **argv, char *dump_file)
   xfree (dump_file);
 
   return emacs_executable;
-#endif
 }
 #endif /* HAVE_PDUMPER */
 
@@ -1312,19 +1243,14 @@ maybe_load_seccomp (int argc, char **argv)
 
 #endif  /* SECCOMP_USABLE */
 
-#if !defined HAVE_ANDROID || defined ANDROID_STUBIFY
 int
 main (int argc, char **argv)
-#else
-int
-android_emacs_init (int argc, char **argv, char *dump_file)
-#endif
 {
   /* Variable near the bottom of the stack, and aligned appropriately
      for pointers.  */
   void *stack_bottom_variable;
   int old_argc;
-#if defined HAVE_PDUMPER && !(defined HAVE_ANDROID && !defined ANDROID_STUBIFY)
+#ifdef HAVE_PDUMPER
   char *dump_file;
 
   /* This is just a dummy argument used to avoid extra defines.  */
@@ -1398,7 +1324,7 @@ android_emacs_init (int argc, char **argv, char *dump_file)
   init_heap ();
   initial_cmdline = GetCommandLine ();
 #endif
-#if defined WINDOWSNT || defined HAVE_NTGUI
+#ifdef WINDOWSNT
   /* Set global variables used to detect Windows version.  Do this as
      early as possible.  (w32proc.c calls this function as well, but
      the additional call here is harmless.) */
@@ -1419,11 +1345,6 @@ android_emacs_init (int argc, char **argv, char *dump_file)
   w32_init_current_directory ();
 #endif
   w32_init_main_thread ();
-#endif
-
-#ifdef HAVE_NS
-  /* Initialize the Obj C autorelease pool.  */
-  ns_init_pool ();
 #endif
 
 #ifdef HAVE_PDUMPER
@@ -1642,9 +1563,6 @@ android_emacs_init (int argc, char **argv, char *dump_file)
   char *lc_all = getenv ("LC_ALL");
   if (! (lc_all && strcmp (lc_all, "C") == 0))
     {
-      #ifdef HAVE_NS
-        ns_init_locale ();
-      #endif
       setlocale (LC_ALL, "");
       fixup_locale ();
     }
@@ -1678,9 +1596,6 @@ android_emacs_init (int argc, char **argv, char *dump_file)
 	  fprintf (stderr, "Using %s\n", term);
 	  xfree (dev_tty);
 	  dev_tty = xstrdup (term);
-#ifdef HAVE_WINDOW_SYSTEM
-	  inhibit_window_system = true; /* -t => -nw */
-#endif
 	}
       else
 	break;
@@ -1811,20 +1726,6 @@ android_emacs_init (int argc, char **argv, char *dump_file)
          X or Wayland.  Display different messages depending on the
          window system to avoid referring users to the wrong GTK bug
          report.  */
-#ifdef HAVE_PGTK
-      fputs ("Due to a limitation in GTK 3, Emacs built with PGTK will simply exit when a\n"
-	     "display connection is closed.  The problem is especially difficult to fix,\n"
-	     "such that Emacs on Wayland with multiple displays is unlikely ever to be able\n"
-	     "to survive disconnects.\n",
-	     stderr);
-#elif defined USE_GTK
-#ifndef X_DEFER_TEARDOWN
-      fputs ("\nWarning: Emacs will abort when the X11 connection is unexpectedly lost.\n"
-	     "An Emacs built with --with-x-toolkit=lucid, or with GTK and libX11 1.8.14\n"
-	     "or newer, does not have this problem.\n",
-	     stderr);
-#endif
-#endif
 
       if (daemon_type == 2)
         {
@@ -1993,12 +1894,6 @@ android_emacs_init (int argc, char **argv, char *dump_file)
 	 pointer allocated on the system heap.  */
       init_bignum ();
       init_window_once ();	/* Init the window system.  */
-#ifdef HAVE_WINDOW_SYSTEM
-      init_fringe_once ();	/* Swap bitmaps if necessary.  */
-#endif /* HAVE_WINDOW_SYSTEM */
-#ifdef HAVE_TEXT_CONVERSION
-      syms_of_textconv ();
-#endif
     }
 
   init_alloc ();
@@ -2038,77 +1933,12 @@ android_emacs_init (int argc, char **argv, char *dump_file)
   init_module_assertions (module_assertions);
 #endif
 
-#ifdef HAVE_NS
-  if (!noninteractive)
-    {
-#ifdef NS_IMPL_COCOA
-      /* Started from GUI? */
-      bool go_home = (!ch_to_dir && !inhibit_window_system
-		      && !isatty (STDIN_FILENO));
-      if (skip_args < argc)
-        {
-          if (!strncmp (argv[skip_args], "-psn", 4))
-            {
-              skip_args += 1;
-	      go_home |= !ch_to_dir;
-            }
-          else if (skip_args+1 < argc && !strncmp (argv[skip_args+1], "-psn", 4))
-            {
-              skip_args += 2;
-	      go_home |= !ch_to_dir;
-            }
-        }
-      if (go_home)
-	{
-	  char const *home = get_homedir ();
-	  if (*home && chdir (home) == 0)
-	    emacs_wd = emacs_get_current_dir_name ();
-	}
-#endif  /* COCOA */
-    }
-#endif /* HAVE_NS */
-
   /* Stupid kludge to catch command-line display spec.  We can't
      handle this argument entirely in window system dependent code
      because we don't even know which window system dependent code
      to run until we've recognized this argument.  */
   {
     int count_before = skip_args;
-
-#if defined (HAVE_X_WINDOWS) || defined (HAVE_PGTK)
-    char *displayname = 0;
-
-    /* Skip any number of -d options, but only use the last one.  */
-    while (!only_version)
-      {
-	int count_before_this = skip_args;
-
-	if (argmatch (argv, argc, "-d", "--display", 3, &displayname, &skip_args))
-	  display_arg = 1;
-	else if (argmatch (argv, argc, "-display", 0, 3, &displayname, &skip_args))
-	  display_arg = 1;
-	else
-	  break;
-
-	count_before = count_before_this;
-      }
-
-    /* If we have the form --display=NAME,
-       convert it into  -d name.
-       This requires inserting a new element into argv.  */
-    if (displayname && count_before < skip_args)
-      {
-	if (skip_args == count_before + 1)
-	  {
-	    memmove (argv + count_before + 3, argv + count_before + 2,
-		     (argc - (count_before + 2)) * sizeof *argv);
-	    argv[count_before + 2] = displayname;
-	    argc++;
-	  }
-	static char const d_option[] = "-d";
-	argv[count_before + 1] = (char *) d_option;
-      }
-#endif	/* HAVE_X_WINDOWS */
 
     if (! no_site_lisp)
       {
@@ -2280,13 +2110,6 @@ android_emacs_init (int argc, char **argv, char *dump_file)
   check_windows_init_file ();
 #endif
 
-#ifdef HAVE_NS
-  /* For early calls to ns_lisp_to_color or Fns_list_colors.
-     Must follow init_callproc which sets data-directory.  */
-  if (!dump_mode)
-    ns_init_colors ();
-#endif
-
   /* Intern the names of all standard functions and variables;
      define standard keys.  */
 
@@ -2352,28 +2175,6 @@ android_emacs_init (int argc, char **argv, char *dump_file)
       syms_of_xdisp ();
       syms_of_sqlite ();
       syms_of_font ();
-#ifdef HAVE_WINDOW_SYSTEM
-      syms_of_fringe ();
-      syms_of_image ();
-#ifdef HAVE_NTGUI
-# if WINDOWSNT
-      syms_of_w32image ();
-# endif
-#endif	/* HAVE_NTGUI */
-#endif /* HAVE_WINDOW_SYSTEM */
-#ifdef HAVE_X_WINDOWS
-      syms_of_xterm ();
-      syms_of_xfns ();
-      syms_of_xmenu ();
-      syms_of_fontset ();
-      syms_of_xsettings ();
-#ifdef HAVE_X_SM
-      syms_of_xsmfns ();
-#endif
-#ifdef HAVE_X11
-      syms_of_xselect ();
-#endif
-#endif /* HAVE_X_WINDOWS */
 
       syms_of_xml ();
 
@@ -2387,19 +2188,8 @@ android_emacs_init (int argc, char **argv, char *dump_file)
 
       syms_of_menu ();
 
-#ifdef HAVE_NTGUI
-      syms_of_w32term ();
-      syms_of_w32fns ();
-      syms_of_w32menu ();
-      syms_of_fontset ();
-#endif /* HAVE_NTGUI */
-
-#if defined HAVE_NTGUI || defined CYGWIN
+#ifdef CYGWIN
       syms_of_w32cygwinx ();
-#endif
-
-#if defined WINDOWSNT || defined HAVE_NTGUI
-      syms_of_w32select ();
 #endif
 
 #ifdef MSDOS
@@ -2408,48 +2198,6 @@ android_emacs_init (int argc, char **argv, char *dump_file)
       syms_of_msdos ();
       syms_of_win16select ();
 #endif	/* MSDOS */
-
-#ifdef HAVE_NS
-      syms_of_nsterm ();
-      syms_of_nsfns ();
-      syms_of_nsmenu ();
-      syms_of_nsselect ();
-      syms_of_fontset ();
-#endif /* HAVE_NS */
-
-#ifdef HAVE_PGTK
-      syms_of_pgtkterm ();
-      syms_of_pgtkfns ();
-      syms_of_pgtkselect ();
-      syms_of_pgtkmenu ();
-      syms_of_pgtkim ();
-      syms_of_fontset ();
-      syms_of_xsettings ();
-#endif /* HAVE_PGTK */
-#ifdef HAVE_HAIKU
-      syms_of_haikuterm ();
-      syms_of_haikufns ();
-      syms_of_haikumenu ();
-      syms_of_haikufont ();
-      syms_of_haikuselect ();
-#ifdef HAVE_NATIVE_IMAGE_API
-      syms_of_haikuimage ();
-#endif
-      syms_of_fontset ();
-#endif /* HAVE_HAIKU */
-#ifdef HAVE_ANDROID
-      syms_of_androidterm ();
-      syms_of_androidfns ();
-      syms_of_androidmenu ();
-      syms_of_fontset ();
-#if !defined ANDROID_STUBIFY
-      syms_of_androidfont ();
-      syms_of_androidselect ();
-      syms_of_androidvfs ();
-      syms_of_sfntfont ();
-      syms_of_sfntfont_android ();
-#endif /* !ANDROID_STUBIFY */
-#endif /* HAVE_ANDROID */
 
       syms_of_gnutls ();
 
@@ -2494,23 +2242,8 @@ android_emacs_init (int argc, char **argv, char *dump_file)
     {
       /* Initialization that must be done even if the global variable
 	 initialized is non zero.  */
-#ifdef HAVE_NTGUI
-      globals_of_w32font ();
-      globals_of_w32fns ();
-      globals_of_w32menu ();
-# if WINDOWSNT
-      globals_of_w32image ();
-# endif
-#endif  /* HAVE_NTGUI */
 
-#if defined WINDOWSNT || defined HAVE_NTGUI
-      globals_of_w32select ();
-#endif
     }
-
-#ifdef HAVE_HAIKU
-  init_haiku_select ();
-#endif
 
   init_charset ();
 
@@ -2522,10 +2255,6 @@ android_emacs_init (int argc, char **argv, char *dump_file)
   /* These two call putenv.  */
 #ifdef HAVE_DBUS
   init_dbusbind ();
-#endif
-
-#ifdef HAVE_X_WINDOWS
-  init_xterm ();
 #endif
 
   /* This can create a thread that may call getenv, so it must follow
@@ -2540,23 +2269,9 @@ android_emacs_init (int argc, char **argv, char *dump_file)
     init_crit ();	/* w32notify.c needs this in batch mode.  */
 #endif	/* HAVE_W32NOTIFY */
   init_xdisp ();
-#ifdef HAVE_WINDOW_SYSTEM
-  init_fringe ();
-#endif /* HAVE_WINDOW_SYSTEM */
   init_macros ();
   init_window ();
   init_font ();
-
-#ifdef HAVE_ANDROID
-  init_androidmenu ();
-#endif
-
-#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
-  init_androidfont ();
-  init_androidselect ();
-  init_sfntfont ();
-  init_sfntfont_android ();
-#endif
 
   if (!initialized)
     {
@@ -2610,16 +2325,6 @@ android_emacs_init (int argc, char **argv, char *dump_file)
 #ifdef HAVE_PDUMPER
   /* Allow code to be run (mostly useful after redumping). */
   safe_run_hooks (Qafter_pdump_load_hook);
-#endif
-
-#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY && 0
-  /* This comes very late in the startup process because it requires
-     most of lisp/international to be loaded.  This approach doesn't
-     work because normal-top-level runs and creates the initial frame
-     before fonts are initialized.  So this is done in
-     normal-top-level instead.  */
-  Vtop_level = list3 (Qprogn, Vtop_level,
-		      list1 (Qandroid_enumerate_fonts));
 #endif
 
   /* Enter editor command loop.  This never returns.  */
@@ -2725,14 +2430,6 @@ static const struct standard_args standard_args[] =
 #if SECCOMP_USABLE
   { "-seccomp", "--seccomp", 1, 1 },
 #endif
-#ifdef HAVE_NS
-  { "-NSAutoLaunch", 0, 5, 1 },
-  { "-NXAutoLaunch", 0, 5, 1 },
-  { "-_NSMachLaunch", 0, 85, 1 },
-  { "-MachLaunch", 0, 85, 1 },
-  { "-macosx", 0, 85, 0 },
-  { "-NSHost", 0, 85, 1 },
-#endif
   /* These have the same priority as ordinary file name args,
      so they are not reordered with respect to those.  */
   { "-L", "--directory", 0, 1 },
@@ -2752,13 +2449,6 @@ static const struct standard_args standard_args[] =
   { "-visit", "--visit", 0, 1 },
   { "-file", "--file", 0, 1 },
   { "-insert", "--insert", 0, 1 },
-#ifdef HAVE_NS
-  { "-NXOpen", 0, 0, 1 },
-  { "-NXOpenTemp", 0, 0, 1 },
-  { "-NSOpen", 0, 0, 1 },
-  { "-NSOpenTemp", 0, 0, 1 },
-  { "-GSFilePath", 0, 0, 1 },
-#endif
   /* This should be processed after ordinary file name args and the like.  */
   { "-kill", "--kill", -10, 0 },
 };
@@ -2974,9 +2664,6 @@ killed.  */
       /* Don't perform the following checks when Emacs is running as
 	 an Android GUI application, because there the system is
 	 relied on to restart Emacs.  */
-#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
-      && !android_init_gui
-#endif
       )
     {
       /* This is very unlikely, but it's possible to execute a binary
@@ -3011,11 +2698,6 @@ killed.  */
     sd_notify (0, "STOPPING=1");
 #endif /* HAVE_LIBSYSTEMD */
 
-#ifdef HAVE_X_WINDOWS
-  /* Transfer any clipboards we own to the clipboard manager.  */
-  x_clipboard_manager_save_all ();
-#endif
-
   shut_down_emacs (0, (STRINGP (arg) && !feof (stdin)) ? arg : Qnil);
 
   /* If we have an auto-save list file,
@@ -3031,36 +2713,10 @@ killed.  */
 #ifdef HAVE_NATIVE_COMP
   eln_load_path_final_clean_up ();
 #endif
-#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
-  if (android_init_gui)
-    {
-      struct sigaction sa;
-
-      /* Calls to exit may be followed by invalid accesses from
-	 toolkit-managed threads as the thread group is destroyed, which
-	 are inconsequential when the process is being terminated, but
-	 which must be suppressed to inhibit reporting of superfluous
-	 crashes by the system.
-
-         Execution won't return to Emacs whatever the value of RESTART,
-         as `android_restart_emacs' will only ever abort or succeed.  */
-      sigemptyset (&sa.sa_mask);
-      sa.sa_handler = _exit;
-      sigaction (SIGSEGV, &sa, NULL);
-      sigaction (SIGBUS, &sa, NULL);
-    }
-#endif /* HAVE_ANDROID && !ANDROID_STUBIFY */
 
   if (!NILP (restart))
     {
       turn_on_atimers (false);
-#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
-      /* Re-executing the Emacs process created by the system doesn't
-	 work.  Instead, schedule a restart for a few hundered
-	 milliseconds and exit Emacs.  */
-      if (android_init_gui)
-	android_restart_emacs ();
-#endif
 #ifdef WINDOWSNT
       if (w32_reexec_emacs (initial_cmdline, initial_wd) < 0)
 #else
@@ -3101,17 +2757,13 @@ shut_down_emacs (int sig, Lisp_Object stuff)
   Vinhibit_redisplay = Qt;
 
   /* If we are controlling the terminal, reset terminal modes.  */
-#if !defined DOS_NT && !(defined HAVE_ANDROID && !defined ANDROID_STUBIFY)
+#ifndef DOS_NT
   pid_t tpgrp = tcgetpgrp (STDIN_FILENO);
   if (tpgrp != -1 && tpgrp == getpgrp ())
     {
       reset_all_sys_modes ();
       if (sig && sig != SIGTERM)
 	{
-#ifdef HAVE_HAIKU
-	  if (haiku_debug_on_fatal_error)
-	    debugger ("Fatal error in Emacs");
-#endif
 	  /* Output a "Fatal error NUM: DESC\n" diagnostic with a single write,
 	     but use multiple writes if the diagnosic is absurdly long
 	     and likely couldn't be written atomically anyway.  */
@@ -3163,10 +2815,6 @@ shut_down_emacs (int sig, Lisp_Object stuff)
 
 #ifdef MSDOS
   dos_cleanup ();
-#endif
-
-#ifdef HAVE_NS
-  ns_term_shutdown (sig);
 #endif
 
 #ifdef HAVE_LIBXML2
@@ -3285,10 +2933,6 @@ decode_env_path (const char *evarname, const char *defalt, bool empty)
   if (!path)
     {
       path = defalt;
-#ifdef NS_SELF_CONTAINED
-      if (path)
-	path = ns_relocate (path);
-#endif
 #ifdef WINDOWSNT
       defaulted = 1;
 #endif

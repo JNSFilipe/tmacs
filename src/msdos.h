@@ -86,8 +86,6 @@ void syms_of_win16select (void);
 #endif
 #define O_CLOEXEC 0
 
-
-#ifndef HAVE_X_WINDOWS
 /* Dummy types.  */
 typedef int XFontStruct;
 typedef int GC;
@@ -150,7 +148,5 @@ void XMenuLocate (Display *, XMenu *, int, int, int, int,
 int XMenuActivate (Display *, XMenu *, int *, int *, int, int, unsigned,
 		   char **, void (*callback)(char const *, int, int));
 void XMenuDestroy (Display *, XMenu *);
-
-#endif /* not HAVE_X_WINDOWS */
 
 #endif /* not EMACS_MSDOS_H */

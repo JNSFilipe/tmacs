@@ -50,10 +50,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 static int been_here = -1;
 #endif
 
-#ifdef USE_X_TOOLKIT
-#include "../lwlib/lwlib.h"
-#endif
-
 #include "cm.h"
 #include "menu.h"
 
@@ -61,8 +57,6 @@ static int been_here = -1;
 #ifdef WINDOWSNT
 #include "w32term.h"
 #endif
-
-#ifndef HAVE_ANDROID
 
 static void tty_set_scroll_region (struct frame *f, int start, int stop);
 static void turn_on_face (struct frame *f, struct face *face);
@@ -74,14 +68,10 @@ static void set_tty_hooks (struct terminal *terminal);
 static void dissociate_if_controlling_tty (int fd);
 static void delete_tty (struct terminal *);
 
-#endif /* !HAVE_ANDROID */
-
 static AVOID maybe_fatal (bool, struct terminal *, const char *, const char *,
 			  ...)
   ATTRIBUTE_FORMAT_PRINTF (3, 5) ATTRIBUTE_FORMAT_PRINTF (4, 5);
 static AVOID vfatal (const char *, va_list) ATTRIBUTE_FORMAT_PRINTF (1, 0);
-
-#ifndef HAVE_ANDROID
 
 #define OUTPUT(tty, a)                                          \
   emacs_tputs (tty, a,                                        \
@@ -99,8 +89,6 @@ static AVOID vfatal (const char *, va_list) ATTRIBUTE_FORMAT_PRINTF (1, 0);
 
 #define OUTPUT1_IF(tty, a) \
   do { if (a) emacs_tputs (tty, a, 1, cmputc); } while (0)
-
-#endif
 
 /* Display space properties.  */
 
@@ -125,15 +113,9 @@ enum no_color_bit
 
 /* internal state */
 
-#ifndef HAVE_ANDROID
-
 /* The largest frame width in any call to calculate_costs.  */
 
 static int max_frame_cols;
-
-#endif
-
-
 
 #ifdef HAVE_GPM
 #include <sys/fcntl.h>
@@ -145,8 +127,6 @@ struct tty_display_info *gpm_tty = NULL;
 static Lisp_Object last_mouse_frame;
 static int last_mouse_x, last_mouse_y;
 #endif /* HAVE_GPM */
-
-#ifndef HAVE_ANDROID
 
 /* Ring the bell on a tty. */
 
@@ -739,21 +719,6 @@ encode_terminal_code (struct glyph *src, int src_len,
   return (encode_terminal_dst);
 }
 
-#else /* !HAVE_ANDROID */
-
-unsigned char *
-encode_terminal_code (struct glyph *src, int src_len,
-		      struct coding_system *coding)
-{
-  /* Text terminals are simply not supported on Android.  */
-  coding->produced = 0;
-  return NULL;
-}
-
-#endif /* HAVE_ANDROID */
-
-#ifndef HAVE_ANDROID
-
 /* An implementation of write_glyphs for termcap frames. */
 
 static void
@@ -1110,10 +1075,8 @@ int
 string_cost (const char *str)
 {
   cost = 0;
-#ifndef HAVE_ANDROID
   if (str)
     tputs (str, 0, evalcost);
-#endif
   return cost;
 }
 
@@ -1124,10 +1087,8 @@ static int
 string_cost_one_line (const char *str)
 {
   cost = 0;
-#ifndef HAVE_ANDROID
   if (str)
     tputs (str, 1, evalcost);
-#endif
   return cost;
 }
 
@@ -1138,13 +1099,11 @@ int
 per_line_cost (const char *str)
 {
   cost = 0;
-#ifndef HAVE_ANDROID
   if (str)
     tputs (str, 0, evalcost);
   cost = - cost;
   if (str)
     tputs (str, 10, evalcost);
-#endif
   return cost;
 }
 
@@ -1217,14 +1176,11 @@ calculate_ins_del_char_costs (struct frame *f)
     *p++ = (ins_startup_cost += ins_cost_per_char);
 }
 
-#endif
-
 void
 calculate_costs (struct frame *frame)
 {
   FRAME_COST_BAUD_RATE (frame) = baud_rate;
 
-#ifndef HAVE_ANDROID
   if (FRAME_TERMCAP_P (frame))
     {
       struct tty_display_info *tty = FRAME_TTY (frame);
@@ -1279,7 +1235,6 @@ calculate_costs (struct frame *frame)
 
       cmcostinit (FRAME_TTY (frame)); /* set up cursor motion costs */
     }
-#endif
 }
 
 struct fkey_table
@@ -1287,7 +1242,7 @@ struct fkey_table
   const char *cap, *name;
 };
 
-#if !defined DOS_NT && !defined HAVE_ANDROID
+#ifndef DOS_NT
   /* Termcap capability names that correspond directly to X keysyms.
      Some of these (marked "terminfo") aren't supplied by old-style
      (Berkeley) termcap entries.  They're listed in X keysym order;
@@ -2088,8 +2043,6 @@ produce_glyphless_glyph (struct it *it, Lisp_Object acronym)
     append_glyphless_glyph (it, face_id, str);
 }
 
-
-#ifndef HAVE_ANDROID
 /***********************************************************************
 				TTY Faces
  ***********************************************************************/
@@ -2238,15 +2191,12 @@ turn_off_face (struct frame *f, struct face *face)
     OUTPUT1_IF (tty, tty->TS_orig_pair);
 }
 
-#endif /* !HAVE_ANDROID */
-
 /* Return true if the terminal on frame F supports all of the
    capabilities in CAPS simultaneously.  */
 
 bool
 tty_capable_p (struct tty_display_info *tty, unsigned int caps)
 {
-#ifndef HAVE_ANDROID
 #define TTY_CAPABLE_P_TRY(tty, cap, TS, NC_bit)				\
   if ((caps & (cap)) && (!(TS) || !MAY_USE_WITH_COLORS_P (tty, NC_bit)))	\
     return 0;
@@ -2274,9 +2224,6 @@ tty_capable_p (struct tty_display_info *tty, unsigned int caps)
 
   /* We can do it!  */
   return 1;
-#else
-  return false;
-#endif
 }
 
 /* Return non-zero if the terminal is capable to display colors.  */
@@ -2310,7 +2257,7 @@ TERMINAL does not refer to a text terminal.  */)
   return make_fixnum (t ? t->display_info.tty->TN_max_colors : 0);
 }
 
-#if !defined MSDOS && !defined HAVE_ANDROID
+#ifndef MSDOS
 
 /* Declare here rather than in the function, as in the rest of Emacs,
    to work around an HPUX compiler bug (?). See
@@ -2439,7 +2386,7 @@ set_tty_color_mode (struct tty_display_info *tty, struct frame *f)
     }
 }
 
-#endif /* !MSDOS && !HAVE_ANDROID */
+#endif /* !MSDOS */
 
 char *
 tty_type_name (Lisp_Object terminal)
@@ -2552,7 +2499,6 @@ suspended.
 A suspended tty may be resumed by calling `resume-tty' on it.  */)
   (Lisp_Object tty)
 {
-#ifndef HAVE_ANDROID
   struct terminal *t = decode_tty_terminal (tty);
   FILE *f;
 
@@ -2591,11 +2537,6 @@ A suspended tty may be resumed by calling `resume-tty' on it.  */)
 
   /* Clear display hooks to prevent further output.  */
   clear_tty_hooks (t);
-#else /* HAVE_ANDROID */
-  /* Android doesn't support TTY terminal devices, so unconditionally
-     signal.  */
-  error ("Attempt to suspend a non-text terminal device");
-#endif /* !HAVE_ANDROID */
 
   return Qnil;
 }
@@ -2619,7 +2560,6 @@ TTY may be a terminal object, a frame, or nil (meaning the selected
 frame's terminal). */)
   (Lisp_Object tty)
 {
-#ifndef HAVE_ANDROID
   struct terminal *t;
   int fd;
 
@@ -2682,16 +2622,9 @@ frame's terminal). */)
     }
 
   set_tty_hooks (t);
-#else /* HAVE_ANDROID */
-  /* Android doesn't support TTY terminal devices, so unconditionally
-     signal.  */
-  error ("Attempt to suspend a non-text terminal device");
-#endif /* !HAVE_ANDROID */
 
   return Qnil;
 }
-
-#ifndef HAVE_ANDROID
 
 DEFUN ("tty--set-output-buffer-size", Ftty__set_output_buffer_size,
        Stty__set_output_buffer_size, 1, 2, 0, doc:
@@ -2731,14 +2664,11 @@ A value of zero means TTY uses the system's default value.  */)
   error ("Not a tty terminal");
 }
 
-#endif /* !HAVE_ANDROID */
-
-
 /***********************************************************************
 			       Mouse
  ***********************************************************************/
 
-#if !defined DOS_NT && !defined HAVE_ANDROID
+#ifndef DOS_NT
 
 /* Implementation of draw_row_with_mouse_face for TTY/GPM and macOS.  */
 
@@ -2832,7 +2762,6 @@ tty_draw_row_with_mouse_face (struct window *w, struct glyph_row *window_row,
 static Lisp_Object
 tty_frame_at (int x, int y, int *cx, int *cy)
 {
-#ifndef HAVE_ANDROID
   for (Lisp_Object frames = Ftty_frame_list_z_order (Qnil);
        !NILP (frames);
        frames = Fcdr (frames))
@@ -2905,7 +2834,6 @@ tty_frame_at (int x, int y, int *cx, int *cy)
 	  return frame;
 	}
     }
-#endif /* !HAVE_ANDROID */
 
   return Qnil;
 }
@@ -3177,7 +3105,7 @@ DEFUN ("gpm-mouse-stop", Fgpm_mouse_stop, Sgpm_mouse_stop,
 			       Menus
  ***********************************************************************/
 
-#if !defined (MSDOS) && !defined HAVE_ANDROID
+#ifndef MSDOS
 
 /* TTY menu implementation and main ideas are borrowed from msdos.c.
 
@@ -4320,11 +4248,9 @@ tty_menu_show (struct frame *f, int x, int y, int menuflags,
   return SAFE_FREE_UNBIND_TO (specpdl_count, entry);
 }
 
-#endif	/* !MSDOS && !defined HAVE_ANDROID */
+#endif	/* !MSDOS */
 
-
-
-#if !defined MSDOS && !defined HAVE_ANDROID
+#ifndef MSDOS
 
 /***********************************************************************
 			    Initialization
@@ -4377,10 +4303,6 @@ tty_free_frame_resources (struct frame *f)
 }
 
 #endif
-
-
-
-#ifndef HAVE_ANDROID
 
 /* Reset the hooks in TERMINAL.  */
 
@@ -4478,8 +4400,6 @@ dissociate_if_controlling_tty (int fd)
     }
 }
 
-#endif /* !HAVE_ANDROID */
-
 /* Create a termcap display on the tty device with the given name and
    type.
 
@@ -4494,18 +4414,9 @@ dissociate_if_controlling_tty (int fd)
    system policy (and the required libraries are usually not
    available.)  */
 
-#ifdef HAVE_ANDROID
-_Noreturn
-#endif
-
 struct terminal *
 init_tty (const char *name, const char *terminal_type, bool must_succeed)
 {
-#ifdef HAVE_ANDROID
-  maybe_fatal (must_succeed, 0, "Text terminals are not supported"
-	       " under Android", "Text terminals are not supported"
-	       " under Android");
-#else
   struct tty_display_info *tty = NULL;
   struct terminal *terminal = NULL;
 #ifndef DOS_NT
@@ -5055,7 +4966,6 @@ use the Bourne shell command 'TERM=...; export TERM' (C-shell:\n\
   init_sys_modes (tty);
 
   return terminal;
-#endif /* !HAVE_ANDROID */
 }
 
 
@@ -5081,12 +4991,8 @@ maybe_fatal (bool must_succeed, struct terminal *terminal,
   va_list ap;
   va_start (ap, str2);
 
-#ifndef HAVE_ANDROID
   if (terminal)
     delete_tty (terminal);
-#else
-  eassert (terminal == NULL);
-#endif
 
   if (must_succeed)
     vfatal (str2, ap);
@@ -5101,10 +5007,6 @@ fatal (const char *str, ...)
   va_start (ap, str);
   vfatal (str, ap);
 }
-
-
-
-#ifndef HAVE_ANDROID
 
 /* Delete the given tty terminal, closing all frames on it.  */
 
@@ -5162,8 +5064,6 @@ delete_tty (struct terminal *terminal)
   xfree (tty->Wcm);
   xfree (tty);
 }
-
-#endif
 
 /* Return geometric attributes of FRAME.  According to the value of
    ATTRIBUTES return the outer edges of FRAME (Qouter_edges), the
@@ -5351,7 +5251,7 @@ syms_of_term (void)
   DEFVAR_BOOL ("system-uses-terminfo", system_uses_terminfo,
     doc: /* Non-nil means the system uses terminfo rather than termcap.
 This variable can be used by terminal emulator packages.  */);
-#if defined TERMINFO || (defined HAVE_ANDROID && !defined ANDROID_STUBIFY)
+#ifdef TERMINFO
   system_uses_terminfo = 1;
 #else
   system_uses_terminfo = 0;
@@ -5451,10 +5351,8 @@ terminal emulators.  */);
   defsubr (&Stty_top_frame);
   defsubr (&Ssuspend_tty);
   defsubr (&Sresume_tty);
-#ifndef HAVE_ANDROID
   defsubr (&Stty__set_output_buffer_size);
   defsubr (&Stty__output_buffer_size);
-#endif /* !HAVE_ANDROID */
   defsubr (&Stty_frame_at);
 #ifdef HAVE_GPM
   defsubr (&Sgpm_mouse_start);
@@ -5469,16 +5367,14 @@ terminal emulators.  */);
   defsubr (&Stty_display_pixel_width);
   defsubr (&Stty_display_pixel_height);
 
-#if !defined MSDOS && !defined HAVE_ANDROID
+#ifndef MSDOS
   default_orig_pair = NULL;
   default_set_foreground = NULL;
   default_set_background = NULL;
-#endif /* !MSDOS && !HAVE_ANDROID */
+#endif /* !MSDOS */
 
-#ifndef HAVE_ANDROID
   encode_terminal_src = NULL;
   encode_terminal_dst = NULL;
-#endif
 
   DEFSYM (Qtty_mode_set_strings, "tty-mode-set-strings");
   DEFSYM (Qtty_mode_reset_strings, "tty-mode-reset-strings");

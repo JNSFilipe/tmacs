@@ -1353,17 +1353,10 @@ compute_motion (ptrdiff_t from, ptrdiff_t frombyte, EMACS_INT fromvpos,
     {
       width = window_body_width (win, WINDOW_BODY_IN_CANONICAL_CHARS);
       /* We must make room for continuation marks if we don't have fringes.  */
-#ifdef HAVE_WINDOW_SYSTEM
-      if (!FRAME_WINDOW_P (XFRAME (win->frame)))
-#endif
 	width -= 1;
     }
 
   continuation_glyph_width = 1;
-#ifdef HAVE_WINDOW_SYSTEM
-  if (FRAME_WINDOW_P (XFRAME (win->frame)))
-    continuation_glyph_width = 0;  /* In the fringe.  */
-#endif
 
   /* It's just impossible to be too paranoid here.  */
   eassert (from == BYTE_TO_CHAR (frombyte) && frombyte == CHAR_TO_BYTE (from));
@@ -1966,9 +1959,6 @@ visible section of the buffer, and pass LINE and COL as TOPOS.  */)
 			(NILP (topos)
 			 ? (window_body_width (w, WINDOW_BODY_IN_CANONICAL_CHARS)
 			    - (
-#ifdef HAVE_WINDOW_SYSTEM
-			       FRAME_WINDOW_P (XFRAME (w->frame)) ? 0 :
-#endif
 			       1))
 			 : XFIXNUM (XCAR (topos))),
 			(NILP (width) ? -1 : XFIXNUM (width)),

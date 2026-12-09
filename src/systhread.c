@@ -22,10 +22,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include <string.h>
 #include "lisp.h"
 
-#ifdef HAVE_NS
-#include "nsterm.h"
-#endif
-
 #ifdef HAVE_PTHREAD_SET_NAME_NP
 #include <pthread_np.h>
 #endif
@@ -187,13 +183,6 @@ sys_cond_broadcast (sys_cond_t *sys_cond)
   pthread_cond_t *cond = SYSTHREAD_ALIGN_PTR (pthread_cond_t, sys_cond);
   int error = pthread_cond_broadcast (cond);
   eassert (error == 0);
-#ifdef HAVE_NS
-  /* Send an app defined event to break out of the NS run loop.
-     It seems that if ns_select is running the NS run loop, this
-     broadcast has no effect until the loop is done, breaking a couple
-     of tests in thread-tests.el. */
-  ns_run_loop_break ();
-#endif
 }
 
 void

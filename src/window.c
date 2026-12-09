@@ -39,9 +39,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "blockinput.h"
 #include "termhooks.h"		/* For FRAME_TERMINAL.  */
 #include "xwidget.h"
-#ifdef HAVE_WINDOW_SYSTEM
-#include TERM_HEADER
-#endif /* HAVE_WINDOW_SYSTEM */
 #ifdef MSDOS
 #include "msdos.h"
 #endif
@@ -1699,51 +1696,6 @@ window_from_coordinates (struct frame *f, int x, int y,
   cw.window = &window, cw.x = x, cw.y = y; cw.part = part;
   foreach_window (f, check_window_containing, &cw);
 
-#if defined (HAVE_WINDOW_SYSTEM) && ! defined (HAVE_EXT_MENU_BAR)
-  /* If not found above, see if it's in the menu bar window, if a menu
-     bar exists.  */
-  if (NILP (window)
-      && menu_bar_p
-      && WINDOWP (f->menu_bar_window)
-      && WINDOW_TOTAL_LINES (XWINDOW (f->menu_bar_window)) > 0
-      && (coordinates_in_window (XWINDOW (f->menu_bar_window), x, y)
-	  != ON_NOTHING))
-    {
-      *part = ON_TEXT;
-      window = f->menu_bar_window;
-    }
-#endif
-
-#if defined (HAVE_WINDOW_SYSTEM)
-  /* If not found above, see if it's in the tab bar window, if a tab
-     bar exists.  */
-  if (NILP (window)
-      && tab_bar_p
-      && WINDOWP (f->tab_bar_window)
-      && WINDOW_TOTAL_LINES (XWINDOW (f->tab_bar_window)) > 0
-      && (coordinates_in_window (XWINDOW (f->tab_bar_window), x, y)
-	  != ON_NOTHING))
-    {
-      *part = ON_TEXT;
-      window = f->tab_bar_window;
-    }
-#endif
-
-#if defined (HAVE_WINDOW_SYSTEM) && ! defined (HAVE_EXT_TOOL_BAR)
-  /* If not found above, see if it's in the tool bar window, if a tool
-     bar exists.  */
-  if (NILP (window)
-      && tool_bar_p
-      && WINDOWP (f->tool_bar_window)
-      && WINDOW_TOTAL_LINES (XWINDOW (f->tool_bar_window)) > 0
-      && (coordinates_in_window (XWINDOW (f->tool_bar_window), x, y)
-	  != ON_NOTHING))
-    {
-      *part = ON_TEXT;
-      window = f->tool_bar_window;
-    }
-#endif
-
   return window;
 }
 
@@ -2578,10 +2530,6 @@ replace_window (Lisp_Object old, Lisp_Object new, bool setflag)
       memset (&n->cursor, 0, sizeof (n->cursor));
       memset (&n->phys_cursor, 0, sizeof (n->phys_cursor));
       n->last_cursor_vpos = 0;
-#ifdef HAVE_WINDOW_SYSTEM
-      n->phys_cursor_type = NO_CURSOR;
-      n->phys_cursor_width = -1;
-#endif
       n->must_be_updated_p = false;
       n->pseudo_window_p = false;
       n->window_end_vpos = 0;
@@ -2790,16 +2738,6 @@ candidate_window_p (Lisp_Object window, Lisp_Object owindow,
   else if (FIXNUMP (all_frames) && XFIXNUM (all_frames) == 0)
     {
       candidate_p = (FRAME_VISIBLE_P (f) || FRAME_ICONIFIED_P (f)
-#ifdef HAVE_X_WINDOWS
-		     /* Yuck!!  If we've just created the frame and the
-			window-manager requested the user to place it
-			manually, the window may still not be considered
-			`visible'.  I'd argue it should be at least
-			something like `iconified', but don't know how to do
-			that yet.  --Stef  */
-		     || (FRAME_X_P (f) && f->output_data.x->asked_for_visible
-			 && !f->output_data.x->has_been_visible)
-#endif
 		     )
 	&& (FRAME_TERMINAL (XFRAME (w->frame))
 	    == FRAME_TERMINAL (XFRAME (selected_frame)));
@@ -4280,18 +4218,6 @@ run_window_change_functions (void)
 	run_window_change_functions_globally
 	  (Qwindow_selection_change_functions, frame);
 
-#if defined HAVE_TEXT_CONVERSION
-
-      /* If the buffer or selected window has changed, also reset the
-	 input method composition state.  */
-
-      if ((frame_selected_window_change || frame_buffer_change)
-	  && FRAME_LIVE_P (f)
-	  && FRAME_WINDOW_P (f))
-	report_selected_window_change (f);
-
-#endif
-
       /* A frame has changed state when a size or buffer change
 	 occurred, its selected window has changed, when it was
 	 (de-)selected or its window state change flag was set.  */
@@ -4622,10 +4548,6 @@ make_window (void)
   w->nrows_scale_factor = w->ncols_scale_factor = 1;
   w->left_fringe_width = w->right_fringe_width = -1;
   w->mode_line_height = w->tab_line_height = w->header_line_height = -1;
-#ifdef HAVE_WINDOW_SYSTEM
-  w->phys_cursor_type = NO_CURSOR;
-  w->phys_cursor_width = -1;
-#endif
   w->sequence_number = ++sequence_number;
   w->scroll_bar_width = -1;
   w->scroll_bar_height = -1;
@@ -7288,12 +7210,6 @@ and redisplay normally--don't erase and redraw the frame.  */)
 	  /* Invalidate pixel data calculated for all compositions.  */
 	  for (i = 0; i < n_compositions; i++)
 	    composition_table[i]->font = NULL;
-#if defined (HAVE_WINDOW_SYSTEM)
-	  WINDOW_XFRAME (w)->minimize_tab_bar_window_p = 1;
-#endif
-#if defined (HAVE_WINDOW_SYSTEM) && ! defined (HAVE_EXT_TOOL_BAR)
-	  WINDOW_XFRAME (w)->minimize_tool_bar_window_p = 1;
-#endif
 	  Fredraw_frame (WINDOW_FRAME (w));
 	  SET_FRAME_GARBAGED (WINDOW_XFRAME (w));
 	}
@@ -8754,29 +8670,6 @@ Note that any element except the first one in the returned vector may be
 
   /* Default values for TTY frames.  */
   int phys_cursor_width = 1, phys_cursor_height = 1, phys_cursor_ascent = 1;
-
-#ifdef HAVE_WINDOW_SYSTEM
-  struct frame *f = XFRAME (WINDOW_FRAME (w));
-  struct glyph *phys_cursor_glyph = get_phys_cursor_glyph (w);
-
-  if (FRAME_WINDOW_P (f))
-    {
-      phys_cursor_width = w->phys_cursor_width;
-      phys_cursor_height = w->phys_cursor_height;
-      phys_cursor_ascent = w->phys_cursor_ascent;
-    }
-
-  /* If on a stretch glyph, and `x-stretch-cursor' is nil, use the
-     canonical character width instead, except for (H)BAR cursors.
-     This mimics what the various *term.c backends do in their
-     *_draw_stretch_glyph methods.  */
-  if (phys_cursor_glyph
-      && phys_cursor_glyph->type == STRETCH_GLYPH
-      && !(w->phys_cursor_type == BAR_CURSOR
-	  || w->phys_cursor_type == HBAR_CURSOR)
-      && !x_stretch_cursor_p)
-    phys_cursor_width = min (FRAME_COLUMN_WIDTH (f), phys_cursor_width);
-#endif
 
   return CALLN (Fvector,
                 w->cursor_type,

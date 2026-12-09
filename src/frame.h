@@ -44,102 +44,6 @@ enum internal_border_part
    INTERNAL_BORDER_BOTTOM_LEFT_CORNER,
   };
 
-#ifdef HAVE_WINDOW_SYSTEM
-
-enum fullscreen_type
-{
-  FULLSCREEN_NONE,
-  FULLSCREEN_WIDTH     = 0x1,
-  FULLSCREEN_HEIGHT    = 0x2,
-  FULLSCREEN_BOTH      = 0x3, /* Not a typo but means "width and height".  */
-  FULLSCREEN_MAXIMIZED = 0x4,
-#ifdef HAVE_NTGUI
-  FULLSCREEN_WAIT      = 0x8
-#endif
-};
-
-enum z_group
-{
-  z_group_none,
-  z_group_above,
-  z_group_below,
-  z_group_above_suspended,
-};
-
-#ifdef NS_IMPL_COCOA
-enum ns_appearance_type
-  {
-    ns_appearance_system_default,
-    ns_appearance_aqua,
-    ns_appearance_vibrant_dark
-  };
-#endif
-#endif /* HAVE_WINDOW_SYSTEM */
-
-#ifdef HAVE_TEXT_CONVERSION
-
-enum text_conversion_operation
-  {
-    TEXTCONV_START_BATCH_EDIT,
-    TEXTCONV_END_BATCH_EDIT,
-    TEXTCONV_COMMIT_TEXT,
-    TEXTCONV_FINISH_COMPOSING_TEXT,
-    TEXTCONV_SET_COMPOSING_TEXT,
-    TEXTCONV_SET_COMPOSING_REGION,
-    TEXTCONV_SET_POINT_AND_MARK,
-    TEXTCONV_DELETE_SURROUNDING_TEXT,
-    TEXTCONV_REQUEST_POINT_UPDATE,
-    TEXTCONV_BARRIER,
-    TEXTCONV_REPLACE_TEXT,
-  };
-
-/* Structure describing a single edit being performed by the input
-   method that should be executed in the context of
-   kbd_buffer_get_event.  */
-
-struct text_conversion_action
-{
-  /* The next text conversion action.  */
-  struct text_conversion_action *next;
-
-  /* Any associated data.  */
-  Lisp_Object data;
-
-  /* The operation being performed.  */
-  enum text_conversion_operation operation;
-
-  /* Counter value.  */
-  unsigned long counter;
-};
-
-/* Structure describing the text conversion state associated with a
-   frame.  */
-
-struct text_conversion_state
-{
-  /* List of text conversion actions associated with this frame.  */
-  struct text_conversion_action *actions;
-
-  /* Markers representing the composing region.  */
-  Lisp_Object compose_region_start, compose_region_end;
-
-  /* Overlay representing the composing region.  */
-  Lisp_Object compose_region_overlay;
-
-  /* Cons of (START END . WINDOW) holding the field to which text
-     conversion should be confined, or nil if no such field exists.  */
-  Lisp_Object field;
-
-  /* The number of ongoing ``batch edits'' that are causing point
-     reporting to be delayed.  */
-  int batch_edit_count;
-
-  /* Mask containing what must be updated after batch edits end.  */
-  int batch_edit_flags;
-};
-
-#endif
-
 /* The structure representing a frame.  */
 
 struct frame
@@ -243,38 +147,9 @@ struct frame
      most recently buried buffer is first.  For last-buffer.  */
   Lisp_Object buried_buffer_list;
 
-#if defined HAVE_WINDOW_SYSTEM && !defined HAVE_EXT_MENU_BAR
-  /* A dummy window used to display menu bars under X when no X
-     toolkit support is available.  */
-  Lisp_Object menu_bar_window;
-#endif
-
-#if defined (HAVE_WINDOW_SYSTEM)
-  /* A window used to display the tab-bar of a frame.  */
-  Lisp_Object tab_bar_window;
-
-  /* Desired and current contents displayed in that window.  */
-  Lisp_Object desired_tab_bar_string;
-  Lisp_Object current_tab_bar_string;
-#endif
-
-#if defined (HAVE_WINDOW_SYSTEM) && ! defined (HAVE_EXT_TOOL_BAR)
-  /* A window used to display the tool-bar of a frame.  */
-  Lisp_Object tool_bar_window;
-
-  /* Desired and current contents displayed in that window.  */
-  Lisp_Object desired_tool_bar_string;
-  Lisp_Object current_tool_bar_string;
-#endif
-
   /* Where tool bar is, can be left, right, top or bottom.
      Except with GTK, the only supported position is `top'.  */
   Lisp_Object tool_bar_position;
-
-#if defined (HAVE_XFT) || defined (HAVE_FREETYPE)
-  /* List of data specific to font-driver and frame, but common to faces.  */
-  Lisp_Object font_data;
-#endif
 
   /* Desired and current tab-bar items.  */
   Lisp_Object tab_bar_items;
@@ -286,37 +161,14 @@ struct frame
   /* Cache of realized faces.  */
   struct face_cache *face_cache;
 
-#ifdef HAVE_WINDOW_SYSTEM
-  /* Cache of realized images, which may be shared with other
-     frames.  */
-  struct image_cache *image_cache;
-#endif /* HAVE_WINDOW_SYSTEM */
-
   /* Unique frame id.  */
   EMACS_UINT id;
 
   /* Tab-bar item index of the item on which a mouse button was pressed.  */
   int last_tab_bar_item;
 
-#if defined (HAVE_WINDOW_SYSTEM) && ! defined (HAVE_EXT_TOOL_BAR)
-  /* Tool-bar item index of the item on which a mouse button was pressed.  */
-  int last_tool_bar_item;
-#endif
-
   /* Number of elements in `menu_bar_vector' that have meaningful data.  */
   int menu_bar_items_used;
-
-#if defined (USE_X_TOOLKIT) || defined (HAVE_NTGUI)
-  /* A buffer to hold the frame's name.  Since this is used by the
-     window system toolkit, we can't use the Lisp string's pointer
-     (`name', above) because it might get relocated.  */
-  char *namebuf;
-#endif
-
-#ifdef USE_X_TOOLKIT
-  /* Used to pass geometry parameters to toolkit functions.  */
-  char *shell_position;
-#endif
 
   /* Glyph pool and matrix.  */
   struct glyph_pool *current_pool;
@@ -346,27 +198,6 @@ struct frame
   /* Set to true when current redisplay has updated frame.  */
   bool_bf updated_p : 1;
 
-#if defined (HAVE_WINDOW_SYSTEM)
-  /* Set to true to minimize tab-bar height even when
-     auto-resize-tab-bar is set to grow-only.  */
-  bool_bf minimize_tab_bar_window_p : 1;
-#endif
-
-#if defined (HAVE_WINDOW_SYSTEM) && ! defined (HAVE_EXT_TOOL_BAR)
-  /* Set to true to minimize tool-bar height even when
-     auto-resize-tool-bar is set to grow-only.  */
-  bool_bf minimize_tool_bar_window_p : 1;
-
-  /* Whether or not the tool bar contains a ``new line'' item.  If
-     true, tool bar rows will be allowed to differ in height.  */
-  bool_bf tool_bar_wraps_p : 1;
-#endif
-
-#ifdef HAVE_EXT_TOOL_BAR
-  /* True means using a tool bar that comes from the toolkit.  */
-  bool_bf external_tool_bar : 1;
-#endif
-
   /* True means that fonts have been loaded since the last glyph
      matrix adjustments.  */
   bool_bf fonts_changed : 1;
@@ -376,11 +207,6 @@ struct frame
 
   /* True if it needs to be redisplayed.  */
   bool_bf redisplay : 1;
-
-#ifdef HAVE_EXT_MENU_BAR
-  /* True means using a menu bar that comes from the toolkit.  */
-  bool_bf external_menu_bar : 1;
-#endif
 
   /* Next two bitfields are mutually exclusive.  They might both be
      zero if the frame has been made invisible without an icon.  */
@@ -451,36 +277,6 @@ struct frame
   /* Nonzero if this frame's window does not want to receive input focus
      via mouse clicks or by moving the mouse into it.  */
   bool_bf no_accept_focus : 1;
-
-#ifdef HAVE_WINDOW_SYSTEM
-  /* True if this frame is a tooltip frame.  */
-  bool_bf tooltip : 1;
-
-  /* See FULLSCREEN_ enum on top.  */
-  ENUM_BF (fullscreen_type) want_fullscreen : 4;
-
-  /* If not vertical_scroll_bar_none, we should actually
-     display the scroll bars of this type on this frame.  */
-  ENUM_BF (vertical_scroll_bar_type) vertical_scroll_bar_type : 2;
-
-  /* Nonzero if we should actually display horizontal scroll bars on this frame.  */
-  bool_bf horizontal_scroll_bars : 1;
-
-# ifndef HAVE_NTGUI
-  /* True if this is an override_redirect frame.  */
-  bool_bf override_redirect : 1;
-#endif
-
-  /* Nonzero if this frame's icon should not appear on its display's taskbar.  */
-  bool_bf skip_taskbar : 1;
-
-  /* Nonzero if this frame's window F's X window does not want to
-     receive input focus when it is mapped.  */
-  bool_bf no_focus_on_map : 1;
-
-  /* The z-group this frame's window belongs to. */
-  ENUM_BF (z_group) z_group : 2;
-#endif /* HAVE_WINDOW_SYSTEM */
 
   /* Non-zero if display of truncation and continuation glyphs outside
      the fringes is suppressed.  */
@@ -665,12 +461,6 @@ struct frame
   /* List of font-drivers available on the frame.  */
   struct font_driver_list *font_driver_list;
 
-#if defined HAVE_X_WINDOWS || defined HAVE_ANDROID
-  /* Used by x_wait_for_event when watching for an X event on this
-     frame.  */
-  int wait_event_type;
-#endif
-
   /* What kind of text cursor should we draw in the future?
      This should always be filled_box_cursor or bar_cursor.  */
   enum text_cursor_kinds desired_cursor;
@@ -732,17 +522,6 @@ struct frame
   unsigned long background_pixel;
   unsigned long foreground_pixel;
 
-#ifdef NS_IMPL_COCOA
-  /* NSAppearance theme used on this frame.  */
-  enum ns_appearance_type ns_appearance;
-  bool_bf ns_transparent_titlebar;
-#endif
-
-#ifdef HAVE_TEXT_CONVERSION
-  /* Text conversion state used by certain input methods.  */
-  struct text_conversion_state conversion;
-# endif
-
   /* Z-order of child frames.  */
   int z_order;
 } GCALIGNED_STRUCT;
@@ -769,13 +548,6 @@ fset_face_hash_table (struct frame *f, Lisp_Object val)
 {
   f->face_hash_table = val;
 }
-#if defined (HAVE_WINDOW_SYSTEM)
-INLINE void
-fset_parent_frame (struct frame *f, Lisp_Object val)
-{
-  f->parent_frame = val;
-}
-#endif
 INLINE void
 fset_focus_frame (struct frame *f, Lisp_Object val)
 {
@@ -796,13 +568,6 @@ fset_menu_bar_vector (struct frame *f, Lisp_Object val)
 {
   f->menu_bar_vector = val;
 }
-#if defined HAVE_WINDOW_SYSTEM && !defined HAVE_EXT_MENU_BAR
-INLINE void
-fset_menu_bar_window (struct frame *f, Lisp_Object val)
-{
-  f->menu_bar_window = val;
-}
-#endif
 INLINE void
 fset_name (struct frame *f, Lisp_Object val)
 {
@@ -843,48 +608,11 @@ fset_tab_bar_items (struct frame *f, Lisp_Object val)
 {
   f->tab_bar_items = val;
 }
-#if defined (HAVE_WINDOW_SYSTEM)
-INLINE void
-fset_tab_bar_window (struct frame *f, Lisp_Object val)
-{
-  f->tab_bar_window = val;
-}
-INLINE void
-fset_current_tab_bar_string (struct frame *f, Lisp_Object val)
-{
-  f->current_tab_bar_string = val;
-}
-INLINE void
-fset_desired_tab_bar_string (struct frame *f, Lisp_Object val)
-{
-  f->desired_tab_bar_string = val;
-}
-#endif /* HAVE_WINDOW_SYSTEM */
 INLINE void
 fset_tool_bar_items (struct frame *f, Lisp_Object val)
 {
   f->tool_bar_items = val;
 }
-
-#if defined (HAVE_WINDOW_SYSTEM) && ! defined (HAVE_EXT_TOOL_BAR)
-
-INLINE void
-fset_tool_bar_window (struct frame *f, Lisp_Object val)
-{
-  f->tool_bar_window = val;
-}
-INLINE void
-fset_current_tool_bar_string (struct frame *f, Lisp_Object val)
-{
-  f->current_tool_bar_string = val;
-}
-INLINE void
-fset_desired_tool_bar_string (struct frame *f, Lisp_Object val)
-{
-  f->desired_tool_bar_string = val;
-}
-
-#endif /* HAVE_WINDOW_SYSTEM && !HAVE_EXT_TOOL_BAR */
 
 INLINE void
 fset_tool_bar_position (struct frame *f, Lisp_Object val)
@@ -932,84 +660,24 @@ default_pixels_per_inch_y (void)
 #define FRAME_INITIAL_P(f) ((f)->output_method == output_initial)
 #define FRAME_TERMCAP_P(f) ((f)->output_method == output_termcap)
 #define FRAME_X_P(f) ((f)->output_method == output_x_window)
-#ifndef HAVE_NTGUI
 #define FRAME_W32_P(f) false
-#else
-#define FRAME_W32_P(f) ((f)->output_method == output_w32)
-#endif
 #ifndef MSDOS
 #define FRAME_MSDOS_P(f) false
 #else
 #define FRAME_MSDOS_P(f) ((f)->output_method == output_msdos_raw)
 #endif
-#ifndef HAVE_NS
 #define FRAME_NS_P(f) false
-#else
-#define FRAME_NS_P(f) ((f)->output_method == output_ns)
-#endif
-#ifndef HAVE_PGTK
 #define FRAME_PGTK_P(f) false
-#else
-#define FRAME_PGTK_P(f) ((f)->output_method == output_pgtk)
-#endif
-#ifndef HAVE_HAIKU
 #define FRAME_HAIKU_P(f) false
-#else
-#define FRAME_HAIKU_P(f) ((f)->output_method == output_haiku)
-#endif
-#ifndef HAVE_ANDROID
 #define FRAME_ANDROID_P(f) false
-#else
-#define FRAME_ANDROID_P(f) ((f)->output_method == output_android)
-#endif
 
 /* FRAME_WINDOW_P tests whether the frame is a graphical window system
    frame.  */
-#ifdef HAVE_X_WINDOWS
-#define FRAME_WINDOW_P(f) FRAME_X_P (f)
-#endif
-#ifdef HAVE_NTGUI
-#define FRAME_WINDOW_P(f) FRAME_W32_P (f)
-#endif
-#ifdef HAVE_NS
-#define FRAME_WINDOW_P(f) FRAME_NS_P(f)
-#endif
-#ifdef HAVE_PGTK
-#define FRAME_WINDOW_P(f) FRAME_PGTK_P(f)
-#endif
-#ifdef HAVE_HAIKU
-#define FRAME_WINDOW_P(f) FRAME_HAIKU_P (f)
-#endif
-#ifdef HAVE_ANDROID
-#define FRAME_WINDOW_P(f) FRAME_ANDROID_P (f)
-#endif
 #ifndef FRAME_WINDOW_P
 #define FRAME_WINDOW_P(f) ((void) (f), false)
 #endif
 
 /* Dots per inch of the screen the frame F is on.  */
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-#define FRAME_RES_X(f)						\
-  (eassert (FRAME_WINDOW_P (f)), FRAME_DISPLAY_INFO (f)->resx)
-#define FRAME_RES_Y(f)						\
-  (eassert (FRAME_WINDOW_P (f)), FRAME_DISPLAY_INFO (f)->resy)
-
-#ifdef HAVE_ANDROID
-
-/* Android systems use a font scaling factor independent from the
-   display DPI.  */
-
-#define FRAME_RES(f)						\
-  (eassert (FRAME_WINDOW_P (f)),				\
-   FRAME_DISPLAY_INFO (f)->font_resolution)
-
-#else /* !HAVE_ANDROID */
-#define FRAME_RES(f) FRAME_RES_Y (f)
-#endif /* HAVE_ANDROID */
-
-#else /* !HAVE_WINDOW_SYSTEM */
 
 /* Defaults when no window system available.  */
 
@@ -1017,27 +685,12 @@ default_pixels_per_inch_y (void)
 #define FRAME_RES_Y(f)	default_pixels_per_inch_y ()
 #define FRAME_RES(f)	default_pixels_per_inch_y ()
 
-#endif /* HAVE_WINDOW_SYSTEM */
-
 /* Return a pointer to the structure holding information about the
    region of text, if any, that is currently shown in mouse-face on
    frame F.  We need to define two versions because a TTY-only build
    does not have FRAME_DISPLAY_INFO.  */
-#ifdef HAVE_WINDOW_SYSTEM
-#ifndef HAVE_ANDROID
-#   define MOUSE_HL_INFO(F)					\
-  (FRAME_WINDOW_P (F)						\
-   ? &FRAME_DISPLAY_INFO (F)->mouse_highlight			\
-   : &(F)->output_data.tty->display_info->mouse_highlight)
-#else
-/* There is no "struct tty_output" on Android at all.  */
-# define MOUSE_HL_INFO(F)					\
-  (&FRAME_DISPLAY_INFO(F)->mouse_highlight)
-#endif
-#else
 # define MOUSE_HL_INFO(F)					\
   (&(F)->output_data.tty->display_info->mouse_highlight)
-#endif
 
 /* True if frame F is still alive (not deleted).  */
 #define FRAME_LIVE_P(f) ((f)->terminal != 0)
@@ -1053,13 +706,7 @@ default_pixels_per_inch_y (void)
    && XFRAME (XWINDOW (f->minibuffer_window)->frame) == f)
 
 /* Scale factor of frame F.  */
-#if defined HAVE_NS
-# define FRAME_SCALE_FACTOR(f) (FRAME_NS_P (f) ? ns_frame_scale_factor (f) : 1)
-#elif defined HAVE_PGTK
-# define FRAME_SCALE_FACTOR(f) (FRAME_PGTK_P (f) ? pgtk_frame_scale_factor (f) : 1)
-#else
 # define FRAME_SCALE_FACTOR(f) 1
-#endif
 
 /* Native width and height of frame F, in pixels and frame
    columns/lines.  */
@@ -1076,11 +723,7 @@ default_pixels_per_inch_y (void)
 #define FRAME_LINES(f) ((f)->text_lines)
 
 /* True if this frame should display an external menu bar.  */
-#ifdef HAVE_EXT_MENU_BAR
-#define FRAME_EXTERNAL_MENU_BAR(f) (f)->external_menu_bar
-#else
 #define FRAME_EXTERNAL_MENU_BAR(f) false
-#endif
 
 /* Size of frame F's internal menu bar in frame lines and pixels.  */
 #define FRAME_MENU_BAR_LINES(f) (f)->menu_bar_lines
@@ -1091,11 +734,7 @@ default_pixels_per_inch_y (void)
 #define FRAME_TAB_BAR_HEIGHT(f) (f)->tab_bar_height
 
 /* True if this frame should display an external tool bar.  */
-#ifdef HAVE_EXT_TOOL_BAR
-#define FRAME_EXTERNAL_TOOL_BAR(f) (f)->external_tool_bar
-#else
 #define FRAME_EXTERNAL_TOOL_BAR(f) false
-#endif
 
 /* Position of F's tool bar; one of Qtop, Qleft, Qright, or
    Qbottom.
@@ -1211,24 +850,12 @@ default_pixels_per_inch_y (void)
 #define FRAME_DELETEN_COST(f) (f)->delete_n_lines_cost
 #define FRAME_FOCUS_FRAME(f) f->focus_frame
 
-#ifdef HAVE_WINDOW_SYSTEM
-/* This frame slot says whether scroll bars are currently enabled for frame F,
-   and which side they are on.  */
-#define FRAME_VERTICAL_SCROLL_BAR_TYPE(f) ((f)->vertical_scroll_bar_type)
-#define FRAME_HAS_VERTICAL_SCROLL_BARS(f) \
-  ((f)->vertical_scroll_bar_type != vertical_scroll_bar_none)
-#define FRAME_HAS_VERTICAL_SCROLL_BARS_ON_LEFT(f) \
-  ((f)->vertical_scroll_bar_type == vertical_scroll_bar_left)
-#define FRAME_HAS_VERTICAL_SCROLL_BARS_ON_RIGHT(f) \
-  ((f)->vertical_scroll_bar_type == vertical_scroll_bar_right)
-#else /* not HAVE_WINDOW_SYSTEM */
 /* If there is no window system, there are no scroll bars.  */
 #define FRAME_VERTICAL_SCROLL_BAR_TYPE(f) \
   ((void) (f), vertical_scroll_bar_none)
 #define FRAME_HAS_VERTICAL_SCROLL_BARS(f) ((void) (f), 0)
 #define FRAME_HAS_VERTICAL_SCROLL_BARS_ON_LEFT(f) ((void) (f), 0)
 #define FRAME_HAS_VERTICAL_SCROLL_BARS_ON_RIGHT(f) ((void) (f), 0)
-#endif /* HAVE_WINDOW_SYSTEM */
 
 INLINE struct frame *
 FRAME_PARENT_FRAME (struct frame *f)
@@ -1238,27 +865,6 @@ FRAME_PARENT_FRAME (struct frame *f)
 
 #define FRAME_UNDECORATED(f) ((f)->undecorated)
 
-#if defined (HAVE_WINDOW_SYSTEM)
-#ifdef HAVE_NTGUI
-#define FRAME_OVERRIDE_REDIRECT(f) ((void) (f), 0)
-#else
-#define FRAME_OVERRIDE_REDIRECT(f) ((f)->override_redirect)
-#endif
-#define FRAME_SKIP_TASKBAR(f) ((f)->skip_taskbar)
-#define FRAME_NO_FOCUS_ON_MAP(f) ((f)->no_focus_on_map)
-#define FRAME_NO_ACCEPT_FOCUS(f) ((f)->no_accept_focus)
-#define FRAME_Z_GROUP(f) ((f)->z_group)
-#define FRAME_Z_GROUP_NONE(f) ((f)->z_group == z_group_none)
-#define FRAME_Z_GROUP_ABOVE(f) ((f)->z_group == z_group_above)
-#define FRAME_Z_GROUP_ABOVE_SUSPENDED(f)	\
-  ((f)->z_group == z_group_above_suspended)
-#define FRAME_Z_GROUP_BELOW(f) ((f)->z_group == z_group_below)
-#define FRAME_TOOLTIP_P(f) ((f)->tooltip)
-#ifdef NS_IMPL_COCOA
-#define FRAME_NS_APPEARANCE(f) ((f)->ns_appearance)
-#define FRAME_NS_TRANSPARENT_TITLEBAR(f) ((f)->ns_transparent_titlebar)
-#endif
-#else /* not HAVE_WINDOW_SYSTEM */
 #define FRAME_OVERRIDE_REDIRECT(f) ((void) (f), 0)
 #define FRAME_SKIP_TASKBAR(f) ((void) (f), 0)
 #define FRAME_NO_FOCUS_ON_MAP(f) ((void) (f), 0)
@@ -1268,7 +874,6 @@ FRAME_PARENT_FRAME (struct frame *f)
 #define FRAME_Z_GROUP_ABOVE(f) ((void) (f), false)
 #define FRAME_Z_GROUP_BELOW(f) ((void) (f), false)
 #define FRAME_TOOLTIP_P(f) ((void) f, false)
-#endif /* HAVE_WINDOW_SYSTEM */
 
 #define FRAME_NO_SPECIAL_GLYPHS(f) ((f)->no_special_glyphs)
 
@@ -1436,24 +1041,11 @@ extern bool frame_garbaged;
 INLINE void
 SET_FRAME_ICONIFIED (struct frame *f, int i)
 {
-#ifdef HAVE_WINDOW_SYSTEM
-  Lisp_Object frame;
-#endif
 
   eassert (0 <= (i) && (i) <= 1);
 
   f->iconified = i;
 
-#ifdef HAVE_WINDOW_SYSTEM
-  /* Iconifying a frame might cause the frame title to change if no
-     title was explicitly specified.  Force the frame title to be
-     recomputed.  */
-
-  XSETFRAME (frame, f);
-
-  if (FRAME_WINDOW_P (f))
-    gui_consider_frame_title (frame);
-#endif
 }
 
 extern Lisp_Object selected_frame;
@@ -1461,15 +1053,9 @@ extern Lisp_Object old_selected_frame;
 
 extern int frame_default_tab_bar_height;
 
-#ifndef HAVE_EXT_TOOL_BAR
 extern int frame_default_tool_bar_height;
-#endif
 
-#ifdef HAVE_WINDOW_SYSTEM
-# define WINDOW_SYSTEM_RETURN
-#else
 # define WINDOW_SYSTEM_RETURN _Noreturn ATTRIBUTE_COLD
-#endif
 
 extern WINDOW_SYSTEM_RETURN struct frame *
   decode_window_system_frame (Lisp_Object);
@@ -1482,9 +1068,6 @@ extern int tty_child_pos_param (struct frame *, Lisp_Object,
 				Lisp_Object, int, int);
 extern int tty_child_size_param (struct frame *, Lisp_Object,
 				 Lisp_Object, int);
-#ifdef HAVE_WINDOW_SYSTEM
-extern bool display_available (void);
-#endif
 
 struct frame *make_minibuffer_frame (void);
 struct frame *
@@ -1494,11 +1077,7 @@ make_frame_without_minibuffer (Lisp_Object mini_window,
 INLINE bool
 window_system_available (struct frame *f)
 {
-#ifdef HAVE_WINDOW_SYSTEM
-  return f ? FRAME_WINDOW_P (f) || FRAME_MSDOS_P (f) : display_available ();
-#else
   return false;
-#endif
 }
 
 extern WINDOW_SYSTEM_RETURN void check_window_system (struct frame *);
@@ -1514,10 +1093,6 @@ extern Lisp_Object mouse_position (bool);
 extern void frame_size_history_plain (struct frame *, Lisp_Object);
 extern void frame_size_history_extra (struct frame *, Lisp_Object,
 				      int, int, int, int, int, int);
-#ifdef NS_IMPL_COCOA
-/* Implemented in nsfns.m.  */
-extern void ns_make_frame_key_window (struct frame *);
-#endif
 extern Lisp_Object Vframe_list;
 
 /* Value is a pointer to the selected frame.  If the selected frame
@@ -1569,11 +1144,7 @@ SET_FRAME_VISIBLE (struct frame *f, bool v)
 INLINE int
 frame_dimension (int x)
 {
-#ifdef HAVE_WINDOW_SYSTEM
-  return x;
-#else
   return 0;
-#endif
 }
 
 /* Total width of fringes reserved for drawing truncation bitmaps,
@@ -1660,29 +1231,6 @@ FACE_FROM_ID_OR_NULL (struct frame *f, int id)
   return 0 <= id && id < used ? FRAME_FACE_CACHE (f)->faces_by_id[id] : NULL;
 }
 
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* A non-null pointer to the image with id ID on frame F.  */
-
-INLINE struct image *
-IMAGE_FROM_ID (struct frame *f, int id)
-{
-  eassert (0 <= id && id < FRAME_IMAGE_CACHE (f)->used);
-  return FRAME_IMAGE_CACHE (f)->images[id];
-}
-
-/* Value is a pointer to the image with id ID on frame F, or null if
-   no image with that id exists.  */
-
-INLINE struct image *
-IMAGE_OPT_FROM_ID (struct frame *f, int id)
-{
-  int used = FRAME_IMAGE_CACHE (f)->used;
-  eassume (0 <= used);
-  return 0 <= id && id < used ? FRAME_IMAGE_CACHE (f)->images[id] : NULL;
-}
-#endif
-
 /***********************************************************************
 	    Conversion between canonical units and pixels
  ***********************************************************************/
@@ -1834,78 +1382,6 @@ IMAGE_OPT_FROM_ID (struct frame *f, int id)
 				Frame Parameters
  ***********************************************************************/
 
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* The class of this X application.  */
-#define EMACS_CLASS "Emacs"
-
-extern void gui_set_frame_parameters_1 (struct frame *, Lisp_Object, bool);
-extern void gui_set_frame_parameters (struct frame *, Lisp_Object);
-extern void gui_set_fullscreen (struct frame *, Lisp_Object, Lisp_Object);
-extern void gui_set_line_spacing (struct frame *, Lisp_Object, Lisp_Object);
-extern void gui_set_screen_gamma (struct frame *, Lisp_Object, Lisp_Object);
-extern void gui_set_font (struct frame *, Lisp_Object, Lisp_Object);
-extern void gui_set_font_backend (struct frame *, Lisp_Object, Lisp_Object);
-extern void gui_set_left_fringe (struct frame *, Lisp_Object, Lisp_Object);
-extern void gui_set_right_fringe (struct frame *, Lisp_Object, Lisp_Object);
-extern void gui_set_border_width (struct frame *, Lisp_Object, Lisp_Object);
-extern void gui_set_right_divider_width (struct frame *, Lisp_Object,
-                                         Lisp_Object);
-extern void gui_set_bottom_divider_width (struct frame *, Lisp_Object,
-                                          Lisp_Object);
-extern void gui_set_visibility (struct frame *, Lisp_Object, Lisp_Object);
-extern void gui_set_autoraise (struct frame *, Lisp_Object, Lisp_Object);
-extern void gui_set_autolower (struct frame *, Lisp_Object, Lisp_Object);
-extern void gui_set_unsplittable (struct frame *, Lisp_Object, Lisp_Object);
-extern void gui_set_vertical_scroll_bars (struct frame *, Lisp_Object, Lisp_Object);
-extern void gui_set_horizontal_scroll_bars (struct frame *, Lisp_Object, Lisp_Object);
-extern void gui_set_scroll_bar_width (struct frame *, Lisp_Object, Lisp_Object);
-extern void gui_set_scroll_bar_height (struct frame *, Lisp_Object, Lisp_Object);
-
-extern long gui_figure_window_size (struct frame *, Lisp_Object, bool, bool);
-
-extern void gui_set_alpha (struct frame *, Lisp_Object, Lisp_Object);
-extern void gui_set_alpha_background (struct frame *, Lisp_Object, Lisp_Object);
-extern void gui_set_borders_respect_alpha_background (struct frame *, Lisp_Object,
-                                                      Lisp_Object);
-extern void gui_set_no_special_glyphs (struct frame *, Lisp_Object, Lisp_Object);
-
-extern void validate_x_resource_name (void);
-
-extern Lisp_Object gui_display_get_resource (Display_Info *,
-                                             Lisp_Object attribute,
-                                             Lisp_Object class,
-                                             Lisp_Object component,
-                                             Lisp_Object subclass);
-
-extern void set_frame_menubar (struct frame *f, bool deep_p);
-extern void frame_set_mouse_pixel_position (struct frame *f, int pix_x, int pix_y);
-extern void free_frame_menubar (struct frame *);
-
-#if defined HAVE_X_WINDOWS
-extern void x_wm_set_icon_position (struct frame *, int, int);
-#if !defined USE_X_TOOLKIT
-extern const char *x_get_resource_string (const char *, const char *);
-#endif
-#endif /* HAVE_X_WINDOWS */
-
-#if !defined (HAVE_NS) && !defined (HAVE_PGTK)
-
-/* Set F's bitmap icon, if specified among F's parameters.  */
-
-INLINE void
-gui_set_bitmap_icon (struct frame *f)
-{
-  Lisp_Object obj = assq_no_quit (Qicon_type, f->param_alist);
-
-  if (CONSP (obj) && !NILP (XCDR (obj))
-      && FRAME_TERMINAL (f)->set_bitmap_icon_hook)
-    FRAME_TERMINAL (f)->set_bitmap_icon_hook (f, XCDR (obj));
-}
-
-#endif /* !HAVE_NS */
-#endif /* HAVE_WINDOW_SYSTEM */
-
 extern enum internal_border_part frame_internal_border_part (struct frame *f,
 							     int x, int y);
 extern bool frame_ancestor_p (struct frame *af, struct frame *df);
@@ -1922,27 +1398,6 @@ flush_frame (struct frame *f)
 /***********************************************************************
 			Multimonitor data
  ***********************************************************************/
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-struct MonitorInfo {
-  Emacs_Rectangle geom, work;
-  int mm_width, mm_height;
-  char *name;
-#ifdef HAVE_PGTK
-  double scale_factor;
-#endif
-};
-
-extern void free_monitors (struct MonitorInfo *monitors, int n_monitors);
-extern Lisp_Object make_monitor_attribute_list (struct MonitorInfo *monitors,
-                                                int n_monitors,
-                                                int primary_monitor,
-                                                Lisp_Object monitor_frames,
-                                                const char *source);
-
-#endif /* HAVE_WINDOW_SYSTEM */
-
 
 INLINE_HEADER_END
 

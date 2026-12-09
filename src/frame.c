@@ -28,10 +28,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 #include "lisp.h"
 
-#ifdef HAVE_WINDOW_SYSTEM
-#include TERM_HEADER
-#endif /* HAVE_WINDOW_SYSTEM */
-
 #include "buffer.h"
 /* These help us bind and responding to switch-frame events.  */
 #include "keyboard.h"
@@ -41,16 +37,10 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "termhooks.h"
 #include "dispextern.h"
 #include "window.h"
-#ifdef HAVE_WINDOW_SYSTEM
-#include "fontset.h"
-#endif
 #include "cm.h"
 #ifdef MSDOS
 #include "msdos.h"
 #include "dosfns.h"
-#endif
-#ifdef USE_X_TOOLKIT
-#include "widget.h"
 #endif
 #include "pdumper.h"
 
@@ -72,11 +62,7 @@ bool frame_garbaged;
 int frame_default_tab_bar_height;
 
 /* The default tool bar height for future frames.  */
-#ifdef HAVE_EXT_TOOL_BAR
-enum { frame_default_tool_bar_height = 0 };
-#else
 int frame_default_tool_bar_height;
-#endif
 
 /* These setters are used only in this file, so they can be private.  */
 static void
@@ -108,31 +94,16 @@ decode_any_frame (register Lisp_Object frame)
   return XFRAME (frame);
 }
 
-#ifdef HAVE_WINDOW_SYSTEM
-bool
-display_available (void)
-{
-  return x_display_list != NULL;
-}
-#endif
-
 struct frame *
 decode_window_system_frame (Lisp_Object frame)
 {
   struct frame *f = decode_live_frame (frame);
   check_window_system (f);
-#ifdef HAVE_WINDOW_SYSTEM
-  return f;
-#endif
 }
 
 void
 check_window_system (struct frame *f)
 {
-#ifdef HAVE_WINDOW_SYSTEM
-  if (window_system_available (f))
-    return;
-#endif
   error (f ? "Window system frame should be used"
 	 : "Window system is not in use or not initialized");
 }
@@ -199,9 +170,6 @@ frame_inhibit_resize (struct frame *f, bool horizontal, Lisp_Object parameter)
 
   return (EQ (frame_inhibit_implied_resize, Qforce)
 	  || (f->after_make_frame
-#ifdef USE_GTK
-	      && f->tool_bar_resized
-#endif
 	      && (EQ (frame_inhibit_implied_resize, Qt)
 		  || (CONSP (frame_inhibit_implied_resize)
 		      && !NILP (Fmemq (parameter, frame_inhibit_implied_resize)))
@@ -475,16 +443,7 @@ frame_redisplay_p (struct frame *f)
       return q == r;
     }
   else
-#ifndef HAVE_X_WINDOWS
     return FRAME_VISIBLE_P (f);
-#else
-  /* Under X, frames can continue to be displayed to the user by the
-     compositing manager even if they are invisible, so this also
-     checks whether or not the frame is reported visible by the X
-     server.  */
-  return (FRAME_VISIBLE_P (f)
-	  || (FRAME_X_P (f) && FRAME_X_VISIBLE (f)));
-#endif
 }
 
 /* Placeholder used by temacs -nw before window.el is loaded.  */
@@ -936,9 +895,6 @@ adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
 		  || inhibit == 0 || inhibit == 2))))
     {
       if (inhibit == 2
-#ifdef USE_MOTIF
-	  && !EQ (parameter, Qmenu_bar_lines)
-#endif
 	  && (f->new_width >= 0 || f->new_height >= 0))
 	/* For implied resizes with inhibit 2 (external menu and tool
 	   bar) pick up any new sizes the display engine has not
@@ -1048,23 +1004,6 @@ adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
 	if ((FRAME_TERMCAP_P (f) && !pretend) || FRAME_MSDOS_P (f))
 	  FrameCols (FRAME_TTY (f)) = new_text_cols;
 
-#if defined (HAVE_WINDOW_SYSTEM)
-      if (WINDOWP (f->tab_bar_window))
-	{
-	  XWINDOW (f->tab_bar_window)->pixel_width = new_inner_width;
-	  XWINDOW (f->tab_bar_window)->total_cols
-	    = new_inner_width / unit_width;
-	}
-#endif
-
-#if defined (HAVE_WINDOW_SYSTEM) && ! defined (HAVE_EXT_TOOL_BAR)
-      if (WINDOWP (f->tool_bar_window))
-	{
-	  XWINDOW (f->tool_bar_window)->pixel_width = new_inner_width;
-	  XWINDOW (f->tool_bar_window)->total_cols
-	    = new_inner_width / unit_width;
-	}
-#endif
     }
   else if (new_text_cols != old_text_cols)
     calln (Qwindow__pixel_to_total, frame, Qt);
@@ -1180,46 +1119,9 @@ make_frame (bool mini_p)
   f->new_width = -1;
   f->new_height = -1;
   f->no_special_glyphs = false;
-#ifdef HAVE_WINDOW_SYSTEM
-  f->vertical_scroll_bar_type = vertical_scroll_bar_none;
-  f->horizontal_scroll_bars = false;
-  f->want_fullscreen = FULLSCREEN_NONE;
-  f->undecorated = false;
-#ifndef HAVE_NTGUI
-  f->override_redirect = false;
-#endif
-  f->skip_taskbar = false;
-  f->no_focus_on_map = false;
-  f->no_accept_focus = false;
-  f->z_group = z_group_none;
-  f->tooltip = false;
-  f->was_invisible = false;
-  f->child_frame_border_width = -1;
-  f->face_cache = NULL;
-  f->image_cache = NULL;
-  f->last_tab_bar_item = -1;
-#ifndef HAVE_EXT_TOOL_BAR
-  f->last_tool_bar_item = -1;
-  f->tool_bar_wraps_p = false;
-#endif
-#ifdef NS_IMPL_COCOA
-  f->ns_appearance = ns_appearance_system_default;
-  f->ns_transparent_titlebar = false;
-#endif
-#endif
   f->select_mini_window_flag = false;
   /* This one should never be zero.  */
   f->change_stamp = 1;
-
-#ifdef HAVE_TEXT_CONVERSION
-  f->conversion.compose_region_start = Qnil;
-  f->conversion.compose_region_end = Qnil;
-  f->conversion.compose_region_overlay = Qnil;
-  f->conversion.field = Qnil;
-  f->conversion.batch_edit_count = 0;
-  f->conversion.batch_edit_flags = 0;
-  f->conversion.actions = NULL;
-#endif
 
   root_window = make_window ();
   rw = XWINDOW (root_window);
@@ -1445,11 +1347,6 @@ make_initial_frame (void)
   FRAME_FOREGROUND_PIXEL (f) = FACE_TTY_DEFAULT_FG_COLOR;
   FRAME_BACKGROUND_PIXEL (f) = FACE_TTY_DEFAULT_BG_COLOR;
 
-#ifdef HAVE_WINDOW_SYSTEM
-  f->vertical_scroll_bar_type = vertical_scroll_bar_none;
-  f->horizontal_scroll_bars = false;
-#endif
-
   /* The default value of menu-bar-mode is t.  */
   set_menu_bar_lines (f, make_fixnum (1), Qnil);
 
@@ -1469,8 +1366,6 @@ make_initial_frame (void)
 
   return f;
 }
-
-#ifndef HAVE_ANDROID
 
 static struct frame *
 make_terminal_frame (struct terminal *terminal, Lisp_Object parent,
@@ -1586,11 +1481,6 @@ make_terminal_frame (struct terminal *terminal, Lisp_Object parent,
        Bug#78966.  */
     tty->top_frame = frame;
 
-#ifdef HAVE_WINDOW_SYSTEM
-  f->vertical_scroll_bar_type = vertical_scroll_bar_none;
-  f->horizontal_scroll_bars = false;
-#endif
-
   /* Menu bars on child frames don't work on all platforms, which is
      the reason why prepare_menu_bar does not update_menu_bar for
      child frames (info from Martin Rudalics).  This could be
@@ -1634,8 +1524,6 @@ get_future_frame_param (Lisp_Object parameter,
 
   return result;
 }
-
-#endif
 
 int
 tty_child_pos_param (struct frame *f, Lisp_Object key,
@@ -1715,7 +1603,6 @@ tty_child_size_param (struct frame *child, Lisp_Object key,
   return dflt;
 }
 
-#ifndef HAVE_ANDROID
 
 static void
 tty_child_frame_rect (struct frame *f, Lisp_Object params,
@@ -1726,8 +1613,6 @@ tty_child_frame_rect (struct frame *f, Lisp_Object params,
   *x = tty_child_pos_param (f, Qleft, params, 0, *w);
   *y = tty_child_pos_param (f, Qtop, params, 0, *h);
 }
-
-#endif /* !HAVE_ANDROID */
 
 DEFUN ("make-terminal-frame", Fmake_terminal_frame, Smake_terminal_frame,
        1, 1, 0,
@@ -1748,10 +1633,6 @@ Note that changing the size of one terminal frame automatically
 affects all frames on the same terminal device.  */)
   (Lisp_Object parms)
 {
-#ifdef HAVE_ANDROID
-  error ("Text terminals are not supported on this platform");
-  return Qnil;
-#else
   struct terminal *t = NULL;
   struct frame *sf = SELECTED_FRAME ();
 
@@ -1895,7 +1776,6 @@ affects all frames on the same terminal device.  */)
   f->after_make_frame = true;
 
   return frame;
-#endif
 }
 
 
@@ -1946,34 +1826,6 @@ do_switch_frame (Lisp_Object frame, int track, int for_deletion, Lisp_Object nor
      redirection will follow us around.  This code is necessary when
      we have a minibufferless frame using the MB in another (normal)
      frame (bug#64152) (ACM, 2023-06-20).  */
-#ifdef HAVE_WINDOW_SYSTEM
-  if (track && FRAME_WINDOW_P (f) && FRAME_TERMINAL (f)->get_focus_frame)
-    {
-      Lisp_Object gfocus; /* The frame which still has focus on the
-			     current terminal, according to the GUI
-			     system. */
-      Lisp_Object focus;  /* The frame to which Emacs has redirected
-			     the focus from `gfocus'.  This might be a
-			     frame with a minibuffer when `gfocus'
-			     doesn't have a MB.  */
-
-      gfocus = FRAME_TERMINAL (f)->get_focus_frame (f);
-      if (FRAMEP (gfocus))
-	{
-	  focus = FRAME_FOCUS_FRAME (XFRAME (gfocus));
-	  if (FRAMEP (focus) && XFRAME (focus) == SELECTED_FRAME ())
-	      /* Redirect frame focus also when FRAME has its minibuffer
-		 window on the selected frame (see Bug#24500).
-
-		 Don't do that: It causes redirection problem with a
-		 separate minibuffer frame (Bug#24803) and problems
-		 when updating the cursor on such frames.
-	      || (NILP (focus)
-		  && EQ (FRAME_MINIBUF_WINDOW (f), sf->selected_window)))  */
-	    Fredirect_frame_focus (gfocus, frame);
-	}
-    }
-#endif /* HAVE_X_WINDOWS */
 
   if (!for_deletion && FRAME_HAS_MINIBUF_P (sf))
     resize_mini_window (XWINDOW (FRAME_MINIBUF_WINDOW (sf)), 1);
@@ -2160,17 +2012,7 @@ DEFUN ("frame-list", Fframe_list, Sframe_list,
 The return value does not include any tooltip frame.  */)
   (void)
 {
-#ifdef HAVE_WINDOW_SYSTEM
-  Lisp_Object list = Qnil, tail, frame;
-
-  FOR_EACH_FRAME (tail, frame)
-    if (!FRAME_TOOLTIP_P (XFRAME (frame)))
-      list = Fcons (frame, list);
-  /* Reverse list for consistency with the !HAVE_WINDOW_SYSTEM case.  */
-  return Fnreverse (list);
-#else /* !HAVE_WINDOW_SYSTEM */
   return Fcopy_sequence (Vframe_list);
-#endif /* HAVE_WINDOW_SYSTEM */
 }
 
 DEFUN ("frame-parent", Fframe_parent, Sframe_parent,
@@ -2554,10 +2396,6 @@ other_frames (struct frame *f, bool invisible, bool force)
 #if 0
 	  /* Verify that we can still talk to the frame's X window, and
 	     note any recent change in visibility.  */
-#ifdef HAVE_X_WINDOWS
-	  if (FRAME_WINDOW_P (f1))
-	    x_sync (f1);
-#endif
 #endif
 
 	  if (!FRAME_TOOLTIP_P (f1)
@@ -2600,9 +2438,6 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
   int is_tooltip_frame;
   bool nochild = !FRAME_PARENT_FRAME (f);
   Lisp_Object minibuffer_child_frame = Qnil;
-#ifdef HAVE_X_WINDOWS
-  specpdl_ref ref;
-#endif
 
   if (!FRAME_LIVE_P (f))
     return Qnil;
@@ -2615,15 +2450,6 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
     }
   else if (IS_DAEMON && FRAME_INITIAL_P (f) && NILP (force))
     error ("Attempt to delete daemon's initial frame");
-#ifdef HAVE_X_WINDOWS
-  else if ((x_dnd_in_progress && f == x_dnd_frame)
-	   || (x_dnd_waiting_for_finish && f == x_dnd_finish_frame))
-    error ("Attempt to delete the drop source frame");
-#endif
-#ifdef HAVE_HAIKU
-  else if (f == haiku_dnd_frame)
-    error ("Attempt to delete the drop source frame");
-#endif
 
   XSETFRAME (frame, f);
 
@@ -2709,10 +2535,6 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
 	       pending_funcalls);
   else
     {
-#ifdef HAVE_X_WINDOWS
-      /* Also, save clipboard to the clipboard manager.  */
-      x_clipboard_manager_save_frame (frame);
-#endif
 
       safe_calln (Qrun_hook_with_args, Qdelete_frame_functions, frame);
     }
@@ -2805,18 +2627,6 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
 		      frame1 = Qnil;
 		    }
 		}
-#ifdef NS_IMPL_COCOA
-	      else
-		{
-		  /* Under NS, there is no system mechanism for choosing a new
-		     window to get focus -- it is left to application code.
-		     So the portion of THIS application interfacing with NS
-		     needs to make the frame we switch to the key window.  */
-		  struct frame *f1 = XFRAME (frame1);
-		  if (FRAME_NS_P (f1))
-		    ns_make_frame_key_window (f1);
-		}
-#endif
 	    }
 
 	  if (FRAMEP (frame1) && XFRAME (frame1) != f)
@@ -2845,43 +2655,12 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
     echo_area_window = sf->minibuffer_window;
 
   /* Clear any X selections for this frame.  */
-#ifdef HAVE_X_WINDOWS
-  if (FRAME_X_P (f))
-    {
-      /* Don't preserve selections when a display is going away, since
-	 that sends stuff down the wire.  */
-
-      ref = SPECPDL_INDEX ();
-
-      if (EQ (force, Qnoelisp))
-	specbind (Qx_auto_preserve_selections, Qnil);
-
-      x_clear_frame_selections (f);
-      unbind_to (ref, Qnil);
-    }
-#endif
-
-#ifdef HAVE_PGTK
-  if (FRAME_PGTK_P (f))
-    {
-      /* Do special selection events now, in case the window gets
-	 destroyed by this deletion.  Does this run Lisp code?  */
-      swallow_events (false);
-
-      pgtk_clear_frame_selections (f);
-    }
-#endif
 
   /* Free glyphs.
      This function must be called before the window tree of the
      frame is deleted because windows contain dynamically allocated
      memory. */
   free_glyphs (f);
-
-#ifdef HAVE_WINDOW_SYSTEM
-  /* Give chance to each font driver to free a frame specific data.  */
-  font_update_drivers (f, Qnil);
-#endif
 
   /* Mark all the windows that used to be on FRAME as deleted, and then
      remove the reference to them.  */
@@ -2903,9 +2682,6 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
   fset_buried_buffer_list (f, Qnil);
 
   free_font_driver_list (f);
-#if defined (USE_X_TOOLKIT) || defined (HAVE_NTGUI)
-  xfree (f->namebuf);
-#endif
   xfree (f->decode_mode_spec_buffer);
   xfree (FRAME_INSERT_COST (f));
   xfree (FRAME_DELETEN_COST (f));
@@ -2921,12 +2697,6 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
   /* Remember if this was a GUI child frame, so we can
      process pending window system events after destruction.  */
   bool was_gui_child_frame = FRAME_WINDOW_P (f) && FRAME_PARENT_FRAME (f);
-#ifdef HAVE_X_WINDOWS
-  /* Save the X display before the frame is destroyed, so we can
-     sync with the X server afterwards.  */
-  Display *child_frame_display = (was_gui_child_frame && FRAME_X_P (f)
-				  ? FRAME_X_DISPLAY (f) : NULL);
-#endif
   {
     struct terminal *terminal;
     block_input ();
@@ -2943,40 +2713,15 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
        have been received, then process them to ensure subsequent
        operations like `recenter' see up-to-date window state.
        (Bug#76186)  */
-#ifdef HAVE_X_WINDOWS
-    if (child_frame_display)
-      {
-	block_input ();
-	XSync (child_frame_display, False);
-	unblock_input ();
-      }
-#endif
     if (was_gui_child_frame)
       swallow_events (false);
 
     /* Clear markers and overlays set by F on behalf of an input
        method.  */
-#ifdef HAVE_TEXT_CONVERSION
-    if (FRAME_WINDOW_P (f))
-      reset_frame_state (f);
-#endif
 
     /* If needed, delete the terminal that this frame was on.
        (This must be done after the frame is killed.)  */
     terminal->reference_count--;
-#if defined (USE_X_TOOLKIT) || defined (USE_GTK)
-    /* FIXME: Deleting the terminal crashes emacs because of a GTK
-       bug.
-       https://lists.gnu.org/r/emacs-devel/2011-10/msg00363.html */
-
-    /* Since a similar behavior was observed on the Lucid and Motif
-       builds (see Bug#5802, Bug#21509, Bug#23499, Bug#27816), we now
-       don't delete the terminal for these builds either.  */
-    if (terminal->reference_count == 0
-	&& (terminal->type == output_x_window
-	    || terminal->type == output_pgtk))
-      terminal->reference_count = 1;
-#endif /* USE_X_TOOLKIT || USE_GTK */
 
     if (terminal->reference_count == 0)
       {
@@ -3364,42 +3109,6 @@ Y.  */)
   return retval;
 }
 
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* On frame F, convert character coordinates X and Y to pixel
-   coordinates *PIX_X and *PIX_Y.  */
-
-static void
-frame_char_to_pixel_position (struct frame *f, int x, int y,
-			      int *pix_x, int *pix_y)
-{
-  *pix_x = FRAME_COL_TO_PIXEL_X (f, x) + FRAME_COLUMN_WIDTH (f) / 2;
-  *pix_y = FRAME_LINE_TO_PIXEL_Y (f, y) + FRAME_LINE_HEIGHT (f) / 2;
-
-  if (*pix_x < 0)
-    *pix_x = 0;
-  if (*pix_x > FRAME_PIXEL_WIDTH (f))
-    *pix_x = FRAME_PIXEL_WIDTH (f);
-
-  if (*pix_y < 0)
-    *pix_y = 0;
-  if (*pix_y > FRAME_PIXEL_HEIGHT (f))
-    *pix_y = FRAME_PIXEL_HEIGHT (f);
-}
-
-/* On frame F, reposition mouse pointer to character coordinates X and Y.  */
-
-static void
-frame_set_mouse_position (struct frame *f, int x, int y)
-{
-  int pix_x, pix_y;
-
-  frame_char_to_pixel_position (f, x, y, &pix_x, &pix_y);
-  frame_set_mouse_pixel_position (f, pix_x, pix_y);
-}
-
-#endif /* HAVE_WINDOW_SYSTEM */
-
 DEFUN ("set-mouse-position", Fset_mouse_position, Sset_mouse_position, 3, 3, 0,
        doc: /* Move the mouse pointer to the center of character cell (X,Y) in FRAME.
 Coordinates are relative to the frame, not a window,
@@ -3424,10 +3133,6 @@ before calling this function on it, like this.
   /* I think this should be done with a hook.  */
   if (FRAME_WINDOW_P (XFRAME (frame)))
     {
-#ifdef HAVE_WINDOW_SYSTEM
-      /* Warping the mouse will cause enternotify and focus events.  */
-      frame_set_mouse_position (XFRAME (frame), xval, yval);
-#endif /* HAVE_WINDOW_SYSTEM */
     }
 #ifdef MSDOS
   else if (FRAME_MSDOS_P (XFRAME (frame)))
@@ -3470,9 +3175,6 @@ before calling this function on it, like this.
   if (FRAME_WINDOW_P (XFRAME (frame)))
     {
       /* Warping the mouse will cause enternotify and focus events.  */
-#ifdef HAVE_WINDOW_SYSTEM
-      frame_set_mouse_pixel_position (XFRAME (frame), xval, yval);
-#endif /* HAVE_WINDOW_SYSTEM */
     }
 #ifdef MSDOS
   else if (FRAME_MSDOS_P (XFRAME (frame)))
@@ -3758,11 +3460,6 @@ means do not activate FRAME.
 If there is no window system support, this function does nothing.  */)
      (Lisp_Object frame, Lisp_Object noactivate)
 {
-#ifdef HAVE_WINDOW_SYSTEM
-  struct frame *f = decode_window_system_frame (frame);
-  if (f && FRAME_TERMINAL (f)->focus_frame_hook)
-    FRAME_TERMINAL (f)->focus_frame_hook (f, !NILP (noactivate));
-#endif
   return Qnil;
 }
 
@@ -4150,13 +3847,6 @@ static const struct frame_parm_table frame_parms[] =
   {"borders-respect-alpha-background",
 				SYMBOL_INDEX (Qborders_respect_alpha_background)},
   {"use-frame-synchronization",	SYMBOL_INDEX (Quse_frame_synchronization)},
-#ifdef HAVE_X_WINDOWS
-  {"shaded",			SYMBOL_INDEX (Qshaded)},
-#endif
-#ifdef NS_IMPL_COCOA
-  {"ns-appearance",		SYMBOL_INDEX (Qns_appearance)},
-  {"ns-transparent-titlebar",	SYMBOL_INDEX (Qns_transparent_titlebar)},
-#endif
 
   {"display",			SYMBOL_INDEX (Qdisplay)},
   {"left",			SYMBOL_INDEX (Qleft)},
@@ -4227,13 +3917,6 @@ enum x_frame_parameter
   ALPHA_BACKGROUND,
   BORDERS_RESPECT_ALPHA_BACKGROUND,
   USE_FRAME_SYNCHRONIZATION,
-#ifdef HAVE_X_WINDOWS
-  SHADED,
-#endif
-#ifdef NS_IMPL_COCOA
-  NS_APPEARANCE,
-  NS_TRANSPARENT_TITLEBAR,
-#endif
   DISPLAY,
   LEFT,
   TOP,
@@ -4283,127 +3966,6 @@ frame_get_param_value (struct frame *f, Lisp_Object parameter)
 	  return frame_visible_p (f);
 
 	  /* Convert graphic frame parameters.  */
-#ifdef HAVE_WINDOW_SYSTEM
-	case LINE_SPACING:
-	  if (f->extra_line_spacing == 0)
-	    /* If this is non-zero, we can't determine whether the
-	       user specified an integer or float value without
-	       looking through 'param_alist'.  */
-	    return make_fixnum (0);
-	  break;
-
-	  /* From the prior gui_report_frame_params.  */
-	  /* I think this should be done with a hook.  */
-	case LEFT:
-	  if (FRAME_WINDOW_P (f))
-	    {
-	      Lisp_Object tem;
-	      XSETINT (tem, f->left_pos);
-	      return ((f->left_pos >= 0) ? tem : list2 (Qplus, tem));
-	    }
-	  break;
-	case TOP:
-	  if (FRAME_WINDOW_P (f))
-	    {
-	      Lisp_Object tem;
-	      XSETINT (tem, f->top_pos);
-	      return ((f->top_pos >= 0) ? tem : list2 (Qplus, tem));
-	    }
-	  break;
-	case BORDER_WIDTH:
-	  if (FRAME_WINDOW_P (f))
-	    return make_fixnum (f->border_width);
-	  break;
-	case CHILD_FRAME_BORDER_WIDTH:
-	  if (FRAME_WINDOW_P (f))
-	    return (FRAME_CHILD_FRAME_BORDER_WIDTH (f) >= 0
-		    ? make_fixnum (FRAME_CHILD_FRAME_BORDER_WIDTH (f))
-		    : Qnil);
-	  break;
-	case INTERNAL_BORDER_WIDTH:
-	  if (FRAME_WINDOW_P (f))
-	    return make_fixnum (FRAME_INTERNAL_BORDER_WIDTH (f));
-	  break;
-	case RIGHT_DIVIDER_WIDTH:
-	  if (FRAME_WINDOW_P (f))
-	    return make_fixnum (FRAME_RIGHT_DIVIDER_WIDTH (f));
-	  break;
-	case BOTTOM_DIVIDER_WIDTH:
-	  if (FRAME_WINDOW_P (f))
-	    return make_fixnum (FRAME_BOTTOM_DIVIDER_WIDTH (f));
-	  break;
-	case LEFT_FRINGE:
-	  if (FRAME_WINDOW_P (f))
-	    return make_fixnum (FRAME_LEFT_FRINGE_WIDTH (f));
-	  break;
-	case RIGHT_FRINGE:
-	  if (FRAME_WINDOW_P (f))
-	      return make_fixnum (FRAME_RIGHT_FRINGE_WIDTH (f));
-	  break;
-	case SCROLL_BAR_WIDTH:
-	  if (FRAME_WINDOW_P (f))
-	    /* nil means "use default width" for non-toolkit scroll
-	       bar.  ruler-mode.el depends on this.  */
-	    return (FRAME_CONFIG_SCROLL_BAR_WIDTH (f) > 0
-		    ? make_fixnum (FRAME_CONFIG_SCROLL_BAR_WIDTH (f))
-		    : Qnil);
-	  break;
-	case SCROLL_BAR_HEIGHT:
-	  if (FRAME_WINDOW_P (f))
-	    /* nil means "use default height" for non-toolkit scroll
-	       bar.  */
-	    return (FRAME_CONFIG_SCROLL_BAR_HEIGHT (f) > 0
-		    ? make_fixnum (FRAME_CONFIG_SCROLL_BAR_HEIGHT (f))
-		    : Qnil);
-	  break;
-	case WINDOW_ID:
-	  if (FRAME_WINDOW_P (f))
-	    {
-	      /* FRAME_NATIVE_WINDOW might return an integer or a pointer.
-		 WINDOW_HANDLE_UINTPTR avoids compiler warnings.  */
-	      return make_formatted_string
-		("%"PRIuPTR, WINDOW_HANDLE_UINTPTR (FRAME_NATIVE_WINDOW (f)));
-	    }
-	  break;
-#ifdef HAVE_X_WINDOWS
-	case OUTER_WINDOW_ID:
-	  if (FRAME_WINDOW_P (f))
-	    {
-#ifdef USE_X_TOOLKIT
-	     /* Tooltip frames may not have this widget.  */
-	     if (FRAME_X_OUTPUT (f)->widget)
-#endif /* USE_X_TOOLKIT */
-	     return make_formatted_string
-	       ("%"PRIuPTR, WINDOW_HANDLE_UINTPTR (FRAME_OUTER_WINDOW (f)));
-	    }
-	  break;
-#endif /* HAVE_X_WINDOWS */
-	case ICON_NAME:
-	  if (FRAME_WINDOW_P (f))
-	    return f->icon_name;
-	  break;
-	case DISPLAY:
-	  if (FRAME_WINDOW_P (f))
-	    return XCAR (FRAME_DISPLAY_INFO (f)->name_list_element);
-	  break;
-	case PARENT_ID:
-	  if (FRAME_WINDOW_P (f))
-	    return ((FRAME_OUTPUT_DATA (f)->parent_desc
-		     == FRAME_DISPLAY_INFO (f)->root_window)
-		    ? Qnil
-		    : make_uint (WINDOW_HANDLE_UINTPTR
-				 (FRAME_OUTPUT_DATA (f)->parent_desc)));
-	  break;
-	case EXPLICIT_NAME:
-	  if (FRAME_WINDOW_P (f))
-	    return (f->explicit_name ? Qt : Qnil);
-	  break;
-	case TOOL_BAR_POSITION:
-	  if (FRAME_WINDOW_P (f))
-	    return FRAME_TOOL_BAR_POSITION (f);
-	  break;
-	  /* End of the prior gui_report_frame_params.  */
-#endif /* HAVE_WINDOW_SYSTEM */
 
 	  /* Convert non-graphic frame parameters.  */
 	case BACKGROUND_COLOR:
@@ -4530,11 +4092,6 @@ list, but are otherwise ignored.  */)
   Lisp_Object prop, val;
 
   /* I think this should be done with a hook.  */
-#ifdef HAVE_WINDOW_SYSTEM
-  if (FRAME_WINDOW_P (f))
-    gui_set_frame_parameters (f, alist);
-  else
-#endif
 #ifdef MSDOS
   if (FRAME_MSDOS_P (f))
     IT_set_frame_parameters (f, alist);
@@ -4621,13 +4178,6 @@ If FRAME is omitted or nil, the selected frame is used.
 For a terminal frame, the value is always 1.  */)
   (Lisp_Object frame)
 {
-#ifdef HAVE_WINDOW_SYSTEM
-  struct frame *f = decode_any_frame (frame);
-
-  if (FRAME_WINDOW_P (f))
-    return make_fixnum (FRAME_LINE_HEIGHT (f));
-  else
-#endif
     return make_fixnum (1);
 }
 
@@ -4640,13 +4190,6 @@ On a graphical screen, the width is the standard width of the default font.
 For a terminal screen, the value is always 1.  */)
   (Lisp_Object frame)
 {
-#ifdef HAVE_WINDOW_SYSTEM
-  struct frame *f = decode_any_frame (frame);
-
-  if (FRAME_WINDOW_P (f))
-    return make_fixnum (FRAME_COLUMN_WIDTH (f));
-  else
-#endif
     return make_fixnum (1);
 }
 
@@ -4662,11 +4205,6 @@ frame, see `frame-text-width' instead.  */)
 {
   struct frame *f = decode_any_frame (frame);
 
-#ifdef HAVE_WINDOW_SYSTEM
-  if (FRAME_WINDOW_P (f))
-    return make_fixnum (FRAME_PIXEL_WIDTH (f));
-  else
-#endif
     return make_fixnum (FRAME_TOTAL_COLS (f));
 }
 
@@ -4691,11 +4229,6 @@ to `frame-height'). */)
 {
   struct frame *f = decode_any_frame (frame);
 
-#ifdef HAVE_WINDOW_SYSTEM
-  if (FRAME_WINDOW_P (f))
-    return make_fixnum (FRAME_PIXEL_HEIGHT (f));
-  else
-#endif
     return make_fixnum (FRAME_TOTAL_LINES (f));
 }
 
@@ -4965,13 +4498,8 @@ display or parent frame.  */)
 
   if (FRAME_WINDOW_P (f))
     {
-#ifdef HAVE_WINDOW_SYSTEM
-      if (FRAME_TERMINAL (f)->set_frame_offset_hook)
-	FRAME_TERMINAL (f)->set_frame_offset_hook (f, xval, yval, 1);
-#else
       (void) xval;
       (void) yval;
-#endif
     }
   else if (is_tty_child_frame (f))
     {
@@ -5095,2001 +4623,6 @@ multiplied to find the real number of pixels.  */)
 				Frame Parameters
  ***********************************************************************/
 
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* Enumeration type for switch in frame_float.  */
-enum frame_float_type
-{
- FRAME_FLOAT_WIDTH,
- FRAME_FLOAT_HEIGHT,
- FRAME_FLOAT_LEFT,
- FRAME_FLOAT_TOP
-};
-
-/**
- * frame_float:
- *
- * Process the value VAL of the float type frame parameter 'width',
- * 'height', 'left', or 'top' specified via a frame_float_type
- * enumeration type WHAT for frame F.  Such parameters relate the outer
- * size or position of F to the size of the F's display or parent frame
- * which have to be both available in some way.
- *
- * The return value is a size or position value in pixels.  VAL must be
- * in the range 0.0 to 1.0 where a width/height of 0.0 means to return 0
- * and 1.0 means to return the full width/height of the display/parent.
- * For positions, 0.0 means position in the left/top corner of the
- * display/parent while 1.0 means to position at the right/bottom corner
- * of the display/parent frame.
- *
- * Set PARENT_DONE and OUTER_DONE to avoid recalculation of the outer
- * size or parent or display attributes when more float parameters are
- * calculated in a row: -1 means not processed yet, 0 means processing
- * failed, 1 means processing succeeded.
- *
- * Return DEFAULT_VALUE when processing fails for whatever reason with
- * one exception: When calculating F's outer edges fails (probably
- * because F has not been created yet) return the difference between F's
- * native and text size.
- */
-static int
-frame_float (struct frame *f, Lisp_Object val, enum frame_float_type what,
-	     int *parent_done, int *outer_done, int default_value)
-{
-  double d_val = XFLOAT_DATA (val);
-
-  if (d_val < 0.0 || d_val > 1.0)
-    /* Invalid VAL.  */
-    return default_value;
-  else
-    {
-      static unsigned parent_width, parent_height;
-      static int parent_left, parent_top;
-      static unsigned outer_minus_text_width, outer_minus_text_height;
-      struct frame *p = FRAME_PARENT_FRAME (f);
-
-      if (*parent_done == 1)
-	;
-      else if (p)
-	{
-	  parent_width = FRAME_PIXEL_WIDTH (p);
-	  parent_height = FRAME_PIXEL_HEIGHT (p);
-	  *parent_done = 1;
-	}
-      else
-	{
-	  if (*parent_done == 0)
-	    /* No workarea available.  */
-	    return default_value;
-	  else if (*parent_done == -1)
-	    {
-	      Lisp_Object monitor_attributes;
-	      Lisp_Object workarea;
-	      Lisp_Object frame;
-
-	      XSETFRAME (frame, f);
-	      monitor_attributes = calln (Qframe_monitor_attributes, frame);
-	      if (NILP (monitor_attributes))
-		{
-		  /* No monitor attributes available.  */
-		  *parent_done = 0;
-
-		  return default_value;
-		}
-
-	      workarea = Fcdr (Fassq (Qworkarea, monitor_attributes));
-	      if (NILP (workarea))
-		{
-		  /* No workarea available.  */
-		  *parent_done = 0;
-
-		  return default_value;
-		}
-
-	      /* Workarea available.  */
-	      parent_left = XFIXNUM (Fnth (make_fixnum (0), workarea));
-	      parent_top = XFIXNUM (Fnth (make_fixnum (1), workarea));
-	      parent_width = XFIXNUM (Fnth (make_fixnum (2), workarea));
-	      parent_height = XFIXNUM (Fnth (make_fixnum (3), workarea));
-	      *parent_done = 1;
-	    }
-	}
-
-      if (*outer_done == 1)
-	;
-      else if (FRAME_UNDECORATED (f))
-	{
-	  outer_minus_text_width
-	    = FRAME_PIXEL_WIDTH (f) - FRAME_TEXT_WIDTH (f);
-	  outer_minus_text_height
-	    = FRAME_PIXEL_HEIGHT (f) - FRAME_TEXT_HEIGHT (f);
-	  *outer_done = 1;
-	}
-      else if (*outer_done == 0)
-	/* No outer size available.  */
-	return default_value;
-      else if (*outer_done == -1)
-	{
-	  Lisp_Object frame, outer_edges;
-
-	  XSETFRAME (frame, f);
-	  outer_edges = calln (Qframe_edges, frame, Qouter_edges);
-
-	  if (!NILP (outer_edges))
-	    {
-	      outer_minus_text_width
-		= (XFIXNUM (Fnth (make_fixnum (2), outer_edges))
-		   - XFIXNUM (Fnth (make_fixnum (0), outer_edges))
-		   - FRAME_TEXT_WIDTH (f));
-	      outer_minus_text_height
-		= (XFIXNUM (Fnth (make_fixnum (3), outer_edges))
-		   - XFIXNUM (Fnth (make_fixnum (1), outer_edges))
-		   - FRAME_TEXT_HEIGHT (f));
-	    }
-	  else
-	    {
-	      /* If we can't get any outer edges, proceed as if the frame
-		 were undecorated.  */
-	      outer_minus_text_width
-		= FRAME_PIXEL_WIDTH (f) - FRAME_TEXT_WIDTH (f);
-	      outer_minus_text_height
-		= FRAME_PIXEL_HEIGHT (f) - FRAME_TEXT_HEIGHT (f);
-	    }
-
-	  *outer_done = 1;
-	}
-
-      switch (what)
-	{
-	case FRAME_FLOAT_WIDTH:
-	  return parent_width * d_val - outer_minus_text_width;
-
-	case FRAME_FLOAT_HEIGHT:
-	  return parent_height * d_val - outer_minus_text_height;
-
-	case FRAME_FLOAT_LEFT:
-	  {
-	    int rest_width = (parent_width
-			      - FRAME_TEXT_WIDTH (f)
-			      - outer_minus_text_width);
-
-	    if (p)
-	      return (rest_width <= 0 ? 0 : d_val * rest_width);
-	    else
-	      return (rest_width <= 0
-		      ? parent_left
-		      : parent_left + d_val * rest_width);
-	  }
-	case FRAME_FLOAT_TOP:
-	  {
-	    int rest_height = (parent_height
-			       - FRAME_TEXT_HEIGHT (f)
-			       - outer_minus_text_height);
-
-	    if (p)
-	      return (rest_height <= 0 ? 0 : d_val * rest_height);
-	    else
-	      return (rest_height <= 0
-		      ? parent_top
-		      : parent_top + d_val * rest_height);
-	  }
-	default:
-	  emacs_abort ();
-	}
-    }
-}
-
-/* Handle frame parameter change with frame parameter handler.
-   F is the frame whose frame parameter was changed.
-   PROP is the name of the frame parameter.
-   VAL and OLD_VALUE are the current and the old value of the
-   frame parameter.  */
-
-static void
-handle_frame_param (struct frame *f, Lisp_Object prop, Lisp_Object val,
-		    Lisp_Object old_value)
-{
-  Lisp_Object param_index = Fget (prop, Qx_frame_parameter);
-  if (FIXNATP (param_index) && XFIXNAT (param_index) < countof (frame_parms))
-    {
-      if (FRAME_RIF (f))
-	{
-	  frame_parm_handler handler
-	    = FRAME_RIF (f)->frame_parm_handlers[XFIXNAT (param_index)];
-	  if (handler)
-	    handler (f, val, old_value);
-	}
-    }
-}
-
-/* Change the parameters of frame F as specified by ALIST.
-   If a parameter is not specially recognized, do nothing special;
-   otherwise call the `gui_set_...' function for that parameter.
-   Except for certain geometry properties, always call store_frame_param
-   to store the new value in the parameter alist.
-
-   DEFAULT_PARAMETER should be set if the alist was not specified by
-   the user, or by the face code to set the `font' parameter.  In that
-   case, the `font-parameter' frame parameter should not be changed,
-   so dynamic-setting.el can restore the user's selected font
-   correctly.  */
-
-void
-gui_set_frame_parameters_1 (struct frame *f, Lisp_Object alist,
-			    bool default_parameter)
-{
-  Lisp_Object tail, frame;
-
-  /* Neither of these values should be used.  */
-  int width = -1, height = -1;
-  bool width_change = false, height_change = false;
-
-  /* Same here.  */
-  Lisp_Object left, top;
-
-  /* Same with these.  */
-  Lisp_Object icon_left, icon_top;
-
-  /* And with this.  */
-  Lisp_Object fullscreen UNINIT;
-  bool fullscreen_change = false;
-
-  /* Record in these vectors all the parms specified.  */
-  Lisp_Object *parms;
-  Lisp_Object *values;
-  ptrdiff_t i, j, size;
-  bool left_no_change = 0, top_no_change = 0;
-#ifdef HAVE_X_WINDOWS
-  bool icon_left_no_change = 0, icon_top_no_change = 0;
-#endif
-  int parent_done = -1, outer_done = -1;
-
-  XSETFRAME (frame, f);
-  for (size = 0, tail = alist; CONSP (tail); tail = XCDR (tail))
-    size++;
-  CHECK_LIST_END (tail, alist);
-
-  USE_SAFE_ALLOCA;
-  SAFE_ALLOCA_LISP (parms, 2 * size);
-  values = parms + size;
-
-  /* Extract parm names and values into those vectors.  */
-
-  i = 0, j = size - 1;
-  for (tail = alist; CONSP (tail); tail = XCDR (tail))
-    {
-      Lisp_Object elt = XCAR (tail), prop = Fcar (elt), val = Fcdr (elt);
-
-      /* Some properties are independent of other properties, but other
-	 properties are dependent upon them.  These special properties
-	 are foreground_color, background_color (affects cursor_color)
-	 and font (affects fringe widths); they're recorded starting
-	 from the end of PARMS and VALUES to process them first by using
-	 reverse iteration.  */
-
-      if (EQ (prop, Qforeground_color)
-	  || EQ (prop, Qbackground_color)
-	  || EQ (prop, Qfont))
-	{
-	  parms[j] = prop;
-	  values[j] = val;
-	  j--;
-	}
-      else
-	{
-	  parms[i] = prop;
-	  values[i] = val;
-	  i++;
-	}
-    }
-
-  /* TAIL and ALIST are not used again below here.  */
-  alist = tail = Qnil;
-
-  top = left = Qunbound;
-  icon_left = icon_top = Qunbound;
-
-  /* Reverse order is used to make sure that special
-     properties noticed above are processed first.  */
-  for (i = size - 1; i >= 0; i--)
-    {
-      Lisp_Object prop, val;
-
-      prop = parms[i];
-      val = values[i];
-
-      if (EQ (prop, Qwidth))
-        {
-	  width_change = true;
-
-	  if (RANGED_FIXNUMP (0, val, INT_MAX))
-	    width = XFIXNAT (val) * FRAME_COLUMN_WIDTH (f) ;
-	  else if (CONSP (val) && EQ (XCAR (val), Qtext_pixels)
-		   && RANGED_FIXNUMP (0, XCDR (val), INT_MAX))
-	    width = XFIXNAT (XCDR (val));
-	  else if (FLOATP (val))
-	    width = frame_float (f, val, FRAME_FLOAT_WIDTH, &parent_done,
-				 &outer_done, -1);
-	  else
-	    width_change = false;
-        }
-      else if (EQ (prop, Qheight))
-        {
-	  height_change = true;
-
-	  if (RANGED_FIXNUMP (0, val, INT_MAX))
-	    height = XFIXNAT (val) * FRAME_LINE_HEIGHT (f);
-	  else if (CONSP (val) && EQ (XCAR (val), Qtext_pixels)
-		   && RANGED_FIXNUMP (0, XCDR (val), INT_MAX))
-	    height = XFIXNAT (XCDR (val));
-	  else if (FLOATP (val))
-	    height = frame_float (f, val, FRAME_FLOAT_HEIGHT, &parent_done,
-				 &outer_done, -1);
-	  else
-	    height_change = false;
-        }
-      else if (EQ (prop, Qtop))
-	top = val;
-      else if (EQ (prop, Qleft))
-	left = val;
-      else if (EQ (prop, Qicon_top))
-	icon_top = val;
-      else if (EQ (prop, Qicon_left))
-	icon_left = val;
-      else if (EQ (prop, Qfullscreen))
-	{
-	  fullscreen = val;
-	  fullscreen_change = true;
-	}
-      else
-	{
-	  Lisp_Object old_value = get_frame_param (f, prop);
-	  store_frame_param (f, prop, val);
-	  handle_frame_param (f, prop, val, old_value);
-
-	  if (!default_parameter && EQ (prop, Qfont))
-	    /* The user manually specified the `font' frame parameter.
-	       Save that parameter for future use by the
-	       dynamic-setting code.  */
-	    store_frame_param (f, Qfont_parameter, val);
-	}
-    }
-
-  /* Don't die if just one of these was set.  */
-  if (BASE_EQ (left, Qunbound))
-    {
-      left_no_change = 1;
-      if (f->left_pos < 0)
-	left = list2 (Qplus, make_fixnum (f->left_pos));
-      else
-	XSETINT (left, f->left_pos);
-    }
-  if (BASE_EQ (top, Qunbound))
-    {
-      top_no_change = 1;
-      if (f->top_pos < 0)
-	top = list2 (Qplus, make_fixnum (f->top_pos));
-      else
-	XSETINT (top, f->top_pos);
-    }
-
-  /* If one of the icon positions was not set, preserve or default it.  */
-  if (! TYPE_RANGED_FIXNUMP (int, icon_left))
-    {
-#ifdef HAVE_X_WINDOWS
-      icon_left_no_change = 1;
-#endif
-      icon_left = Fcdr (Fassq (Qicon_left, f->param_alist));
-      if (NILP (icon_left))
-	XSETINT (icon_left, 0);
-    }
-  if (! TYPE_RANGED_FIXNUMP (int, icon_top))
-    {
-#ifdef HAVE_X_WINDOWS
-      icon_top_no_change = 1;
-#endif
-      icon_top = Fcdr (Fassq (Qicon_top, f->param_alist));
-      if (NILP (icon_top))
-	XSETINT (icon_top, 0);
-    }
-
-  if (width_change || height_change)
-    {
-      Lisp_Object parameter;
-
-      if (width_change)
-	{
-	  if (height_change)
-	    parameter = Qsize;
-	  else
-	    {
-	      height = FRAME_TEXT_HEIGHT (f);
-	      parameter = Qwidth;
-	    }
-	}
-      else
-	{
-	  width = FRAME_TEXT_WIDTH (f);
-	  parameter = Qheight;
-	}
-
-      adjust_frame_size (f, width, height, 1, 0, parameter);
-    }
-
-  if ((!NILP (left) || !NILP (top))
-      && ! (left_no_change && top_no_change)
-      && ! (FIXNUMP (left) && XFIXNUM (left) == f->left_pos
-	    && FIXNUMP (top) && XFIXNUM (top) == f->top_pos))
-    {
-      int leftpos = 0;
-      int toppos = 0;
-
-      /* Record the signs.  */
-      f->size_hint_flags &= ~ (XNegative | YNegative);
-      if (EQ (left, Qminus))
-	f->size_hint_flags |= XNegative;
-      else if (TYPE_RANGED_FIXNUMP (int, left))
-	{
-	  leftpos = XFIXNUM (left);
-	  if (leftpos < 0)
-	    f->size_hint_flags |= XNegative;
-	}
-      else if (CONSP (left) && EQ (XCAR (left), Qminus)
-	       && CONSP (XCDR (left))
-	       && RANGED_FIXNUMP (-INT_MAX, XCAR (XCDR (left)), INT_MAX))
-	{
-	  leftpos = - XFIXNUM (XCAR (XCDR (left)));
-	  f->size_hint_flags |= XNegative;
-	}
-      else if (CONSP (left) && EQ (XCAR (left), Qplus)
-	       && CONSP (XCDR (left))
-	       && TYPE_RANGED_FIXNUMP (int, XCAR (XCDR (left))))
-	leftpos = XFIXNUM (XCAR (XCDR (left)));
-      else if (FLOATP (left))
-	leftpos = frame_float (f, left, FRAME_FLOAT_LEFT, &parent_done,
-			       &outer_done, 0);
-
-      if (EQ (top, Qminus))
-	f->size_hint_flags |= YNegative;
-      else if (TYPE_RANGED_FIXNUMP (int, top))
-	{
-	  toppos = XFIXNUM (top);
-	  if (toppos < 0)
-	    f->size_hint_flags |= YNegative;
-	}
-      else if (CONSP (top) && EQ (XCAR (top), Qminus)
-	       && CONSP (XCDR (top))
-	       && RANGED_FIXNUMP (-INT_MAX, XCAR (XCDR (top)), INT_MAX))
-	{
-	  toppos = - XFIXNUM (XCAR (XCDR (top)));
-	  f->size_hint_flags |= YNegative;
-	}
-      else if (CONSP (top) && EQ (XCAR (top), Qplus)
-	       && CONSP (XCDR (top))
-	       && TYPE_RANGED_FIXNUMP (int, XCAR (XCDR (top))))
-	toppos = XFIXNUM (XCAR (XCDR (top)));
-      else if (FLOATP (top))
-	toppos = frame_float (f, top, FRAME_FLOAT_TOP, &parent_done,
-			      &outer_done, 0);
-
-      /* Store the numeric value of the position.  */
-      f->top_pos = toppos;
-      f->left_pos = leftpos;
-
-      f->win_gravity = NorthWestGravity;
-
-      /* Actually set that position, and convert to absolute.  */
-      if (FRAME_TERMINAL (f)->set_frame_offset_hook)
-        FRAME_TERMINAL (f)->set_frame_offset_hook (f, leftpos, toppos, -1);
-    }
-
-  if (fullscreen_change)
-    {
-      Lisp_Object old_value = get_frame_param (f, Qfullscreen);
-
-      store_frame_param (f, Qfullscreen, fullscreen);
-      if (!EQ (fullscreen, old_value))
-	gui_set_fullscreen (f, fullscreen, old_value);
-    }
-
-
-#ifdef HAVE_X_WINDOWS
-  if ((!NILP (icon_left) || !NILP (icon_top))
-      && ! (icon_left_no_change && icon_top_no_change))
-    x_wm_set_icon_position (f, XFIXNUM (icon_left), XFIXNUM (icon_top));
-#endif /* HAVE_X_WINDOWS */
-
-  SAFE_FREE ();
-}
-
-void
-gui_set_frame_parameters (struct frame *f, Lisp_Object alist)
-{
-  gui_set_frame_parameters_1 (f, alist, false);
-}
-
-/* Change the `fullscreen' frame parameter of frame F.  OLD_VALUE is
-   the previous value of that parameter, NEW_VALUE is the new value. */
-
-void
-gui_set_fullscreen (struct frame *f, Lisp_Object new_value, Lisp_Object old_value)
-{
-  if (NILP (new_value))
-    f->want_fullscreen = FULLSCREEN_NONE;
-  else if (EQ (new_value, Qfullboth) || EQ (new_value, Qfullscreen))
-    f->want_fullscreen = FULLSCREEN_BOTH;
-  else if (EQ (new_value, Qfullwidth))
-    f->want_fullscreen = FULLSCREEN_WIDTH;
-  else if (EQ (new_value, Qfullheight))
-    f->want_fullscreen = FULLSCREEN_HEIGHT;
-  else if (EQ (new_value, Qmaximized))
-    f->want_fullscreen = FULLSCREEN_MAXIMIZED;
-
-  if (FRAME_TERMINAL (f)->fullscreen_hook != NULL)
-    FRAME_TERMINAL (f)->fullscreen_hook (f);
-}
-
-
-/* Change the `line-spacing' frame parameter of frame F.  OLD_VALUE is
-   the previous value of that parameter, NEW_VALUE is the new value.  */
-
-void
-gui_set_line_spacing (struct frame *f, Lisp_Object new_value, Lisp_Object old_value)
-{
-  if (NILP (new_value))
-    {
-      f->extra_line_spacing = 0;
-      f->extra_line_spacing_above = 0;
-    }
-  else if (RANGED_FIXNUMP (0, new_value, INT_MAX))
-    {
-      f->extra_line_spacing = XFIXNAT (new_value);
-      f->extra_line_spacing_above = 0;
-    }
-  else if (FLOATP (new_value))
-    {
-      int new_spacing = XFLOAT_DATA (new_value) * FRAME_LINE_HEIGHT (f);
-
-      if (new_spacing >= 0) {
-	f->extra_line_spacing = new_spacing;
-        f->extra_line_spacing_above = 0;
-      }
-      else
-	signal_error ("Invalid line-spacing", new_value);
-    }
-  else if (CONSP (new_value))
-    {
-      Lisp_Object above = XCAR (new_value);
-      Lisp_Object below = XCDR (new_value);
-
-      /* Integer pair case.  */
-      if (RANGED_FIXNUMP (0, above, INT_MAX)
-	  && RANGED_FIXNUMP (0, below, INT_MAX))
-	{
-	  f->extra_line_spacing = XFIXNAT (above) + XFIXNAT (below);
-	  f->extra_line_spacing_above = XFIXNAT (above);
-	}
-
-      /* Float pair case.  */
-      else if (FLOATP (XCAR (new_value))
-	       && FLOATP (XCDR (new_value)))
-	{
-	  int new_spacing = (XFLOAT_DATA (above) + XFLOAT_DATA (below)) * FRAME_LINE_HEIGHT (f);
-	  int spacing_above = XFLOAT_DATA (above) * FRAME_LINE_HEIGHT (f);
-	  if(new_spacing >= 0 && spacing_above >= 0)
-	    {
-	      f->extra_line_spacing = new_spacing;
-	      f->extra_line_spacing_above = spacing_above;
-	    }
-	  else
-	    signal_error ("Invalid line-spacing", new_value);
-	}
-
-      /* Unmatched pair case.  */
-      else
-	{
-	  signal_error ("Invalid line-spacing", new_value);
-	}
-    }
-  else
-    signal_error ("Invalid line-spacing", new_value);
-  if (FRAME_VISIBLE_P (f))
-    redraw_frame (f);
-}
-
-
-/* Change the `screen-gamma' frame parameter of frame F.  OLD_VALUE is
-   the previous value of that parameter, NEW_VALUE is the new value.  */
-
-void
-gui_set_screen_gamma (struct frame *f, Lisp_Object new_value, Lisp_Object old_value)
-{
-  Lisp_Object bgcolor;
-
-  if (NILP (new_value))
-    f->gamma = 0;
-  else if (NUMBERP (new_value) && XFLOATINT (new_value) > 0)
-    /* The value 0.4545 is the normal viewing gamma.  */
-    f->gamma = 1.0 / (0.4545 * XFLOATINT (new_value));
-  else
-    signal_error ("Invalid screen-gamma", new_value);
-
-  /* Apply the new gamma value to the frame background.  */
-  bgcolor = Fassq (Qbackground_color, f->param_alist);
-  if (CONSP (bgcolor) && (bgcolor = XCDR (bgcolor), STRINGP (bgcolor)))
-    handle_frame_param (f, Qbackground_color, bgcolor, Qnil);
-
-  clear_face_cache (true);	/* FIXME: Why of all frames?  */
-  fset_redisplay (f);
-}
-
-
-void
-gui_set_font (struct frame *f, Lisp_Object arg, Lisp_Object oldval)
-{
-  Lisp_Object font_object;
-  int fontset = -1, iwidth;
-
-  /* Set the frame parameter back to the old value because we may
-     fail to use ARG as the new parameter value.  */
-  store_frame_param (f, Qfont, oldval);
-
-  /* ARG is a fontset name, a font name, a cons of fontset name and a
-     font object, or a font object.  In the last case, this function
-     never fail.  */
-  if (STRINGP (arg))
-    {
-      fontset = fs_query_fontset (arg, 0);
-      if (fontset < 0)
-	{
-	  font_object = font_open_by_name (f, arg);
-	  if (NILP (font_object))
-	    error ("Font `%s' is not defined", SSDATA (arg));
-	  arg = AREF (font_object, FONT_NAME_INDEX);
-	}
-      else if (fontset > 0)
-	{
-	  font_object = font_open_by_name (f, fontset_ascii (fontset));
-	  if (NILP (font_object))
-	    error ("Font `%s' is not defined", SDATA (arg));
-	  arg = AREF (font_object, FONT_NAME_INDEX);
-	}
-      else
-	error ("The default fontset can't be used for a frame font");
-    }
-  else if (CONSP (arg) && STRINGP (XCAR (arg)) && FONT_OBJECT_P (XCDR (arg)))
-    {
-      /* This is the case that the ASCII font of F's fontset XCAR
-	 (arg) is changed to the font XCDR (arg) by
-	 `set-fontset-font'.  */
-      fontset = fs_query_fontset (XCAR (arg), 0);
-      if (fontset < 0)
-	error ("Unknown fontset: %s", SDATA (XCAR (arg)));
-      font_object = XCDR (arg);
-      arg = AREF (font_object, FONT_NAME_INDEX);
-    }
-  else if (FONT_OBJECT_P (arg))
-    {
-      font_object = arg;
-      /* This is to store the XLFD font name in the frame parameter for
-	 backward compatibility.  We should store the font-object
-	 itself in the future.  */
-      arg = AREF (font_object, FONT_NAME_INDEX);
-      fontset = FRAME_FONTSET (f);
-      /* Check if we can use the current fontset.  If not, set FONTSET
-	 to -1 to generate a new fontset from FONT-OBJECT.  */
-      if (fontset >= 0)
-	{
-	  Lisp_Object ascii_font = fontset_ascii (fontset);
-	  Lisp_Object spec = font_spec_from_name (ascii_font);
-
-	  /* SPEC might be nil because ASCII_FONT's name doesn't parse
-	     according to stupid XLFD rules, which, for example,
-	     disallow font names that include a dash followed by a
-	     number.  So in those cases we simply call
-	     set_new_font_hook below to generate a new fontset.  */
-	  if (NILP (spec) || ! font_match_p (spec, font_object))
-	    fontset = -1;
-	}
-    }
-  else
-    signal_error ("Invalid font", arg);
-
-  if (! NILP (Fequal (font_object, oldval)))
-    return;
-
-  if (FRAME_TERMINAL (f)->set_new_font_hook)
-    FRAME_TERMINAL (f)->set_new_font_hook (f, font_object, fontset);
-  store_frame_param (f, Qfont, arg);
-
-  /* Recalculate tabbar height.  */
-  f->n_tab_bar_rows = 0;
-  /* Recalculate toolbar height.  */
-  f->n_tool_bar_rows = 0;
-
-  /* Re-initialize F's image cache.  Since `set_new_font_hook' might
-     have changed the frame's column width, by which images are scaled,
-     it might likewise need to be assigned a different image cache, or
-     have its existing cache adjusted, if by coincidence it is its sole
-     user.  */
-
-  iwidth = max (10, FRAME_COLUMN_WIDTH (f));
-  if (FRAME_IMAGE_CACHE (f)
-      && (iwidth != FRAME_IMAGE_CACHE (f)->scaling_col_width))
-    {
-      eassert (FRAME_IMAGE_CACHE (f)->refcount >= 1);
-      if (FRAME_IMAGE_CACHE (f)->refcount == 1)
-	{
-	  /* This frame is the only user of this image cache.  */
-	  FRAME_IMAGE_CACHE (f)->scaling_col_width = iwidth;
-	  /* Clean F's image cache of images whose values are derived
-	     from the font width.  */
-	  clear_image_cache (f, Qauto);
-	}
-      else
-	{
-	  /* Release the current image cache, and reuse or allocate a
-	     new image cache with IWIDTH.  */
-	  FRAME_IMAGE_CACHE (f)->refcount--;
-	  FRAME_IMAGE_CACHE (f) = share_image_cache (f);
-	  FRAME_IMAGE_CACHE (f)->refcount++;
-	}
-    }
-
-  /* Ensure we redraw it.  */
-  clear_current_matrices (f);
-
-  /* Attempt to hunt down bug#16028.  */
-  SET_FRAME_GARBAGED (f);
-
-  /* This is important if we are called by some Lisp as part of
-     redisplaying the frame, see redisplay_internal.  */
-  f->fonts_changed = true;
-
-  recompute_basic_faces (f);
-
-  do_pending_window_change (0);
-
-  /* We used to call face-set-after-frame-default here, but it leads to
-     recursive calls (since that function can set the `default' face's
-     font which in turns changes the frame's `font' parameter).
-     Also I don't know what this call is meant to do, but it seems the
-     wrong way to do it anyway (it does a lot more work than what seems
-     reasonable in response to a change to `font').  */
-}
-
-
-void
-gui_set_font_backend (struct frame *f, Lisp_Object new_value, Lisp_Object old_value)
-{
-  if (! NILP (new_value)
-      && !CONSP (new_value))
-    {
-      char *p0, *p1;
-
-      CHECK_STRING (new_value);
-      p0 = p1 = SSDATA (new_value);
-      new_value = Qnil;
-      while (*p0)
-	{
-	  while (*p1 && ! c_isspace (*p1) && *p1 != ',') p1++;
-	  if (p0 < p1)
-	    new_value = Fcons (Fintern (make_string (p0, p1 - p0), Qnil),
-			       new_value);
-	  if (*p1)
-	    {
-	      int c;
-
-	      while ((c = *++p1) && c_isspace (c));
-	    }
-	  p0 = p1;
-	}
-      new_value = Fnreverse (new_value);
-    }
-
-  if (! NILP (old_value) && ! NILP (Fequal (old_value, new_value)))
-    return;
-
-  if (FRAME_FONT (f))
-    {
-      Lisp_Object frame;
-      XSETFRAME (frame, f);
-      free_all_realized_faces (frame);
-    }
-
-  new_value = font_update_drivers (f, NILP (new_value) ? Qt : new_value);
-  if (NILP (new_value))
-    {
-      if (NILP (old_value))
-	error ("No font backend available");
-      font_update_drivers (f, old_value);
-      error ("None of specified font backends are available");
-    }
-  store_frame_param (f, Qfont_backend, new_value);
-
-  if (FRAME_FONT (f))
-    {
-      /* Reconsider default font after backend(s) change (Bug#23386).  */
-      FRAME_RIF (f)->default_font_parameter (f, Qnil);
-      face_change = true;
-      windows_or_buffers_changed = 18;
-    }
-}
-
-void
-gui_set_left_fringe (struct frame *f, Lisp_Object new_value, Lisp_Object old_value)
-{
-  int unit = FRAME_COLUMN_WIDTH (f);
-  int old_width = FRAME_LEFT_FRINGE_WIDTH (f);
-  int new_width;
-
-  new_width = (RANGED_FIXNUMP (-INT_MAX, new_value, INT_MAX)
-	       ? eabs (XFIXNUM (new_value)) : 8);
-
-  if (new_width != old_width)
-    {
-      f->left_fringe_width = new_width;
-      f->fringe_cols /* Round up.  */
-	= (new_width + FRAME_RIGHT_FRINGE_WIDTH (f) + unit - 1) / unit;
-
-      if (FRAME_NATIVE_WINDOW (f) != 0)
-	adjust_frame_size (f, -1, -1, 3, 0, Qleft_fringe);
-
-      SET_FRAME_GARBAGED (f);
-    }
-}
-
-
-void
-gui_set_right_fringe (struct frame *f, Lisp_Object new_value, Lisp_Object old_value)
-{
-  int unit = FRAME_COLUMN_WIDTH (f);
-  int old_width = FRAME_RIGHT_FRINGE_WIDTH (f);
-  int new_width;
-
-  new_width = (RANGED_FIXNUMP (-INT_MAX, new_value, INT_MAX)
-	       ? eabs (XFIXNUM (new_value)) : 8);
-
-  if (new_width != old_width)
-    {
-      f->right_fringe_width = new_width;
-      f->fringe_cols /* Round up.  */
-	= (new_width + FRAME_LEFT_FRINGE_WIDTH (f) + unit - 1) / unit;
-
-      if (FRAME_NATIVE_WINDOW (f) != 0)
-	adjust_frame_size (f, -1, -1, 3, 0, Qright_fringe);
-
-      SET_FRAME_GARBAGED (f);
-    }
-}
-
-
-void
-gui_set_border_width (struct frame *f, Lisp_Object arg, Lisp_Object oldval)
-{
-  int border_width = check_integer_range (arg, INT_MIN, INT_MAX);
-
-  if (border_width == f->border_width)
-    return;
-
-  if (FRAME_NATIVE_WINDOW (f) != 0)
-    error ("Cannot change the border width of a frame");
-
-  f->border_width = border_width;
-}
-
-void
-gui_set_right_divider_width (struct frame *f, Lisp_Object arg, Lisp_Object oldval)
-{
-  int old = FRAME_RIGHT_DIVIDER_WIDTH (f);
-  int new = check_int_nonnegative (arg);
-  if (new != old)
-    {
-      f->right_divider_width = new;
-      adjust_frame_size (f, -1, -1, 4, 0, Qright_divider_width);
-      adjust_frame_glyphs (f);
-      SET_FRAME_GARBAGED (f);
-    }
-}
-
-void
-gui_set_bottom_divider_width (struct frame *f, Lisp_Object arg, Lisp_Object oldval)
-{
-  int old = FRAME_BOTTOM_DIVIDER_WIDTH (f);
-  int new = check_int_nonnegative (arg);
-  if (new != old)
-    {
-      f->bottom_divider_width = new;
-      adjust_frame_size (f, -1, -1, 4, 0, Qbottom_divider_width);
-      adjust_frame_glyphs (f);
-      SET_FRAME_GARBAGED (f);
-    }
-}
-
-void
-gui_set_visibility (struct frame *f, Lisp_Object value, Lisp_Object oldval)
-{
-  Lisp_Object frame;
-  XSETFRAME (frame, f);
-
-  if (NILP (value))
-    Fmake_frame_invisible (frame, Qt);
-  else if (EQ (value, Qicon))
-    Ficonify_frame (frame);
-  else
-    Fmake_frame_visible (frame);
-}
-
-void
-gui_set_autoraise (struct frame *f, Lisp_Object arg, Lisp_Object oldval)
-{
-  f->auto_raise = !NILP (arg);
-}
-
-void
-gui_set_autolower (struct frame *f, Lisp_Object arg, Lisp_Object oldval)
-{
-  f->auto_lower = !NILP (arg);
-}
-
-void
-gui_set_unsplittable (struct frame *f, Lisp_Object arg, Lisp_Object oldval)
-{
-  f->no_split = !NILP (arg);
-}
-
-void
-gui_set_vertical_scroll_bars (struct frame *f, Lisp_Object arg, Lisp_Object oldval)
-{
-  if ((EQ (arg, Qleft) && FRAME_HAS_VERTICAL_SCROLL_BARS_ON_RIGHT (f))
-      || (EQ (arg, Qright) && FRAME_HAS_VERTICAL_SCROLL_BARS_ON_LEFT (f))
-      || (NILP (arg) && FRAME_HAS_VERTICAL_SCROLL_BARS (f))
-      || (!NILP (arg) && !FRAME_HAS_VERTICAL_SCROLL_BARS (f)))
-    {
-      FRAME_VERTICAL_SCROLL_BAR_TYPE (f)
-	= (NILP (arg)
-	   ? vertical_scroll_bar_none
-	   : EQ (Qleft, arg)
-	   ? vertical_scroll_bar_left
-	   : EQ (Qright, arg)
-	   ? vertical_scroll_bar_right
-	   : EQ (Qleft, Vdefault_frame_scroll_bars)
-	   ? vertical_scroll_bar_left
-	   : EQ (Qright, Vdefault_frame_scroll_bars)
-	   ? vertical_scroll_bar_right
-	   : vertical_scroll_bar_none);
-
-      /* We set this parameter before creating the native window for
-	 the frame, so we can get the geometry right from the start.
-	 However, if the window hasn't been created yet, we shouldn't
-	 call set_window_size_hook.  */
-      if (FRAME_NATIVE_WINDOW (f))
-	adjust_frame_size (f, -1, -1, 3, 0, Qvertical_scroll_bars);
-
-      SET_FRAME_GARBAGED (f);
-    }
-}
-
-void
-gui_set_horizontal_scroll_bars (struct frame *f, Lisp_Object arg, Lisp_Object oldval)
-{
-#if USE_HORIZONTAL_SCROLL_BARS
-  if ((NILP (arg) && FRAME_HAS_HORIZONTAL_SCROLL_BARS (f))
-      || (!NILP (arg) && !FRAME_HAS_HORIZONTAL_SCROLL_BARS (f)))
-    {
-      f->horizontal_scroll_bars = NILP (arg) ? false : true;
-
-      /* We set this parameter before creating the native window for
-	 the frame, so we can get the geometry right from the start.
-	 However, if the window hasn't been created yet, we shouldn't
-	 call set_window_size_hook.  */
-      if (FRAME_NATIVE_WINDOW (f))
-	adjust_frame_size (f, -1, -1, 3, 0, Qhorizontal_scroll_bars);
-
-      SET_FRAME_GARBAGED (f);
-    }
-#endif
-}
-
-void
-gui_set_scroll_bar_width (struct frame *f, Lisp_Object arg, Lisp_Object oldval)
-{
-  int unit = FRAME_COLUMN_WIDTH (f);
-
-  if (RANGED_FIXNUMP (1, arg, INT_MAX))
-    {
-      if (XFIXNAT (arg) == FRAME_CONFIG_SCROLL_BAR_WIDTH (f))
-	return;
-      else
-	{
-	  FRAME_CONFIG_SCROLL_BAR_WIDTH (f) = XFIXNAT (arg);
-	  FRAME_CONFIG_SCROLL_BAR_COLS (f) = (XFIXNAT (arg) + unit - 1) / unit;
-	  if (FRAME_NATIVE_WINDOW (f))
-	    adjust_frame_size (f, -1, -1, 3, 0, Qscroll_bar_width);
-
-	  SET_FRAME_GARBAGED (f);
-	}
-    }
-  else
-    {
-      if (FRAME_TERMINAL (f)->set_scroll_bar_default_width_hook)
-        FRAME_TERMINAL (f)->set_scroll_bar_default_width_hook (f);
-
-      if (FRAME_NATIVE_WINDOW (f))
-	adjust_frame_size (f, -1, -1, 3, 0, Qscroll_bar_width);
-
-      SET_FRAME_GARBAGED (f);
-    }
-
-  XWINDOW (FRAME_SELECTED_WINDOW (f))->cursor.hpos = 0;
-  XWINDOW (FRAME_SELECTED_WINDOW (f))->cursor.x = 0;
-}
-
-void
-gui_set_scroll_bar_height (struct frame *f, Lisp_Object arg, Lisp_Object oldval)
-{
-#if USE_HORIZONTAL_SCROLL_BARS
-  int unit = FRAME_LINE_HEIGHT (f);
-
-  if (RANGED_FIXNUMP (1, arg, INT_MAX))
-    {
-      if (XFIXNAT (arg) == FRAME_CONFIG_SCROLL_BAR_HEIGHT (f))
-	return;
-      else
-	{
-	  FRAME_CONFIG_SCROLL_BAR_HEIGHT (f) = XFIXNAT (arg);
-	  FRAME_CONFIG_SCROLL_BAR_LINES (f) = (XFIXNAT (arg) + unit - 1) / unit;
-	  if (FRAME_NATIVE_WINDOW (f))
-	    adjust_frame_size (f, -1, -1, 3, 0, Qscroll_bar_height);
-
-	  SET_FRAME_GARBAGED (f);
-	}
-    }
-  else
-    {
-      if (FRAME_TERMINAL (f)->set_scroll_bar_default_height_hook)
-        FRAME_TERMINAL (f)->set_scroll_bar_default_height_hook (f);
-
-      if (FRAME_NATIVE_WINDOW (f))
-	adjust_frame_size (f, -1, -1, 3, 0, Qscroll_bar_height);
-
-      SET_FRAME_GARBAGED (f);
-    }
-
-  XWINDOW (FRAME_SELECTED_WINDOW (f))->cursor.vpos = 0;
-  XWINDOW (FRAME_SELECTED_WINDOW (f))->cursor.y = 0;
-#endif
-}
-
-#if (defined HAVE_PGTK || defined HAVE_NTGUI \
-     || defined HAVE_HAIKU || defined HAVE_NS)
-void
-gui_set_alpha (struct frame *f, Lisp_Object arg, Lisp_Object oldval)
-{
-  double alpha = 1.0;
-  double newval[2];
-  int i;
-  Lisp_Object item;
-
-  for (i = 0; i < 2; i++)
-    {
-      newval[i] = 1.0;
-      if (CONSP (arg))
-        {
-          item = CAR (arg);
-          arg  = CDR (arg);
-        }
-      else
-        item = arg;
-
-      if (NILP (item))
-	alpha = - 1.0;
-      else if (FLOATP (item))
-	{
-	  alpha = XFLOAT_DATA (item);
-	  if (! (0 <= alpha && alpha <= 1.0))
-	    args_out_of_range (make_float (0.0), make_float (1.0));
-	}
-      else if (FIXNUMP (item))
-	{
-	  EMACS_INT ialpha = XFIXNUM (item);
-	  if (! (0 <= ialpha && ialpha <= 100))
-	    args_out_of_range (make_fixnum (0), make_fixnum (100));
-	  alpha = ialpha / 100.0;
-	}
-      else
-	wrong_type_argument (Qnumberp, item);
-      newval[i] = alpha;
-    }
-
-  for (i = 0; i < 2; i++)
-    f->alpha[i] = newval[i];
-
-  if (FRAME_TERMINAL (f)->set_frame_alpha_hook)
-    {
-      block_input ();
-      FRAME_TERMINAL (f)->set_frame_alpha_hook (f);
-      unblock_input ();
-    }
-}
-#endif
-
-void
-gui_set_alpha_background (struct frame *f, Lisp_Object arg, Lisp_Object oldval)
-{
-  double alpha = 1.0;
-
-  if (NILP (arg))
-    alpha = 1.0;
-  else if (FLOATP (arg))
-    {
-      alpha = XFLOAT_DATA (arg);
-      if (! (0 <= alpha && alpha <= 1.0))
-	args_out_of_range (make_float (0.0), make_float (1.0));
-    }
-  else if (FIXNUMP (arg))
-    {
-      EMACS_INT ialpha = XFIXNUM (arg);
-      if (! (0 <= ialpha && ialpha <= 100))
-	args_out_of_range (make_fixnum (0), make_fixnum (100));
-      alpha = ialpha / 100.0;
-    }
-  else
-    wrong_type_argument (Qnumberp, arg);
-
-  f->alpha_background = alpha;
-
-  recompute_basic_faces (f);
-  SET_FRAME_GARBAGED (f);
-}
-
-void
-gui_set_borders_respect_alpha_background (struct frame *f, Lisp_Object arg,
-					  Lisp_Object oldval)
-{
-  f->borders_respect_alpha_background = !NILP (arg);
-}
-
-/**
- * gui_set_no_special_glyphs:
- *
- * Set frame F's `no-special-glyphs' parameter which, if non-nil,
- * suppresses the display of truncation and continuation glyphs
- * outside fringes.
- */
-void
-gui_set_no_special_glyphs (struct frame *f, Lisp_Object new_value, Lisp_Object old_value)
-{
-  if (!EQ (new_value, old_value))
-    FRAME_NO_SPECIAL_GLYPHS (f) = !NILP (new_value);
-}
-
-
-/* Non-zero if mouse is grabbed on DPYINFO
-   and we know the frame where it is.  */
-
-bool
-gui_mouse_grabbed (Display_Info *dpyinfo)
-{
-  return ((dpyinfo->grabbed
-	   || (dpyinfo->terminal->any_grab_hook
-	       && dpyinfo->terminal->any_grab_hook (dpyinfo)))
-	  && dpyinfo->last_mouse_frame
-	  && FRAME_LIVE_P (dpyinfo->last_mouse_frame));
-}
-
-/* Re-highlight something with mouse-face properties
-   on DPYINFO using saved frame and mouse position.  */
-
-void
-gui_redo_mouse_highlight (Display_Info *dpyinfo)
-{
-  if (dpyinfo->last_mouse_motion_frame
-      && FRAME_LIVE_P (dpyinfo->last_mouse_motion_frame))
-    note_mouse_highlight (dpyinfo->last_mouse_motion_frame,
-			  dpyinfo->last_mouse_motion_x,
-			  dpyinfo->last_mouse_motion_y);
-}
-
-/* Subroutines of creating an X frame.  */
-
-/* Make sure that Vx_resource_name is set to a reasonable value.
-   Fix it up, or set it to `emacs' if it is too hopeless.  */
-
-void
-validate_x_resource_name (void)
-{
-  ptrdiff_t len = 0;
-  /* Number of valid characters in the resource name.  */
-  ptrdiff_t good_count = 0;
-  /* Number of invalid characters in the resource name.  */
-  ptrdiff_t bad_count = 0;
-  Lisp_Object new;
-  ptrdiff_t i;
-
-  if (!STRINGP (Vx_resource_class))
-    Vx_resource_class = build_string (EMACS_CLASS);
-
-  if (STRINGP (Vx_resource_name))
-    {
-      unsigned char *p = SDATA (Vx_resource_name);
-
-      len = SBYTES (Vx_resource_name);
-
-      /* Only letters, digits, - and _ are valid in resource names.
-	 Count the valid characters and count the invalid ones.  */
-      for (i = 0; i < len; i++)
-	{
-	  int c = p[i];
-	  if (! ((c >= 'a' && c <= 'z')
-		 || (c >= 'A' && c <= 'Z')
-		 || (c >= '0' && c <= '9')
-		 || c == '-' || c == '_'))
-	    bad_count++;
-	  else
-	    good_count++;
-	}
-    }
-  else
-    /* Not a string => completely invalid.  */
-    bad_count = 5, good_count = 0;
-
-  /* If name is valid already, return.  */
-  if (bad_count == 0)
-    return;
-
-  /* If name is entirely invalid, or nearly so, or is so implausibly
-     large that alloca might not work, use `emacs'.  */
-  if (good_count < 2 || MAX_ALLOCA - sizeof ".customization" < len)
-    {
-      Vx_resource_name = build_string ("emacs");
-      return;
-    }
-
-  /* Name is partly valid.  Copy it and replace the invalid characters
-     with underscores.  */
-
-  Vx_resource_name = new = Fcopy_sequence (Vx_resource_name);
-
-  for (i = 0; i < len; i++)
-    {
-      int c = SREF (new, i);
-      if (! ((c >= 'a' && c <= 'z')
-	     || (c >= 'A' && c <= 'Z')
-	     || (c >= '0' && c <= '9')
-	     || c == '-' || c == '_'))
-	SSET (new, i, '_');
-    }
-}
-
-/* Get a GUI resource, like Fx_get_resource, but for display DPYINFO.
-   See Fx_get_resource below for other parameters.  */
-
-Lisp_Object
-gui_display_get_resource (Display_Info *dpyinfo, Lisp_Object attribute,
-                          Lisp_Object class, Lisp_Object component,
-                          Lisp_Object subclass)
-{
-  CHECK_STRING (attribute);
-  CHECK_STRING (class);
-
-  if (!NILP (component))
-    CHECK_STRING (component);
-  if (!NILP (subclass))
-    CHECK_STRING (subclass);
-  if (NILP (component) != NILP (subclass))
-    error ("x-get-resource: must specify both COMPONENT and SUBCLASS or neither");
-
-  validate_x_resource_name ();
-
-  /* Allocate space for the components, the dots which separate them,
-     and the final '\0'.  Make them big enough for the worst case.  */
-  ptrdiff_t name_keysize = (SBYTES (Vx_resource_name)
-			    + (STRINGP (component)
-			       ? SBYTES (component) : 0)
-			    + SBYTES (attribute)
-			    + 3);
-
-  ptrdiff_t class_keysize = (SBYTES (Vx_resource_class)
-			     + SBYTES (class)
-			     + (STRINGP (subclass)
-				? SBYTES (subclass) : 0)
-			     + 3);
-  USE_SAFE_ALLOCA;
-  char *name_key = SAFE_ALLOCA (name_keysize + class_keysize);
-  char *class_key = name_key + name_keysize;
-
-  /* Start with emacs.FRAMENAME for the name (the specific one)
-     and with `Emacs' for the class key (the general one).  */
-  char *nz = lispstpcpy (name_key, Vx_resource_name);
-  char *cz = lispstpcpy (class_key, Vx_resource_class);
-
-  *cz++ = '.';
-  cz = lispstpcpy (cz, class);
-
-  if (!NILP (component))
-    {
-      *cz++ = '.';
-      lispstpcpy (cz, subclass);
-
-      *nz++ = '.';
-      nz = lispstpcpy (nz, component);
-    }
-
-  *nz++ = '.';
-  lispstpcpy (nz, attribute);
-
-#ifndef HAVE_ANDROID
-  const char *value
-    = dpyinfo->terminal->get_string_resource_hook (&dpyinfo->rdb,
-						   name_key,
-						   class_key);
-
-  SAFE_FREE ();
-
-  if (value && *value)
-    return build_string (value);
-  else
-    return Qnil;
-#else
-
-  SAFE_FREE ();
-  return Qnil;
-#endif
-}
-
-
-DEFUN ("x-get-resource", Fx_get_resource, Sx_get_resource, 2, 4, 0,
-       doc: /* Return the value of ATTRIBUTE, of class CLASS, from the X defaults database.
-This uses `INSTANCE.ATTRIBUTE' as the key and `Emacs.CLASS' as the
-class, where INSTANCE is the name under which Emacs was invoked, or
-the name specified by the `-name' command-line argument.
-
-The optional arguments COMPONENT and SUBCLASS add to the key and the
-class, respectively.  You must specify both of them or neither.
-If you specify them, the key is `INSTANCE.COMPONENT.ATTRIBUTE'
-and the class is `Emacs.CLASS.SUBCLASS'.  */)
-  (Lisp_Object attribute, Lisp_Object class, Lisp_Object component,
-   Lisp_Object subclass)
-{
-  check_window_system (NULL);
-
-  return gui_display_get_resource (check_x_display_info (Qnil),
-                                   attribute, class, component, subclass);
-}
-
-#if defined HAVE_X_WINDOWS && !defined USE_X_TOOLKIT && !defined USE_GTK
-/* Used when C code wants a resource value.  */
-/* Called from oldXMenu/Create.c.  */
-const char *
-x_get_resource_string (const char *attribute, const char *class)
-{
-  const char *result;
-  struct frame *sf = SELECTED_FRAME ();
-  ptrdiff_t invocation_namelen = SBYTES (Vinvocation_name);
-  USE_SAFE_ALLOCA;
-
-  /* Allocate space for the components, the dots which separate them,
-     and the final '\0'.  */
-  ptrdiff_t name_keysize = invocation_namelen + strlen (attribute) + 2;
-  ptrdiff_t class_keysize = sizeof (EMACS_CLASS) - 1 + strlen (class) + 2;
-  char *name_key = SAFE_ALLOCA (name_keysize + class_keysize);
-  char *class_key = name_key + name_keysize;
-  esprintf (name_key, "%s.%s", SSDATA (Vinvocation_name), attribute);
-  sprintf (class_key, "%s.%s", EMACS_CLASS, class);
-
-  result = x_get_string_resource (&FRAME_DISPLAY_INFO (sf)->rdb,
-				  name_key, class_key);
-  SAFE_FREE ();
-  return result;
-}
-#endif
-
-/* Return the value of parameter PARAM.
-
-   First search ALIST, then Vdefault_frame_alist, then the GUI
-   resource database, using ATTRIBUTE as the attribute name and CLASS
-   as its class.
-
-   Convert the resource to the type specified by desired_type.
-
-   If no default is specified, return Qunbound.  If you call
-   gui_display_get_arg, make sure you deal with Qunbound in a
-   reasonable way, and don't let it get stored in any Lisp-visible
-   variables!  */
-
-Lisp_Object
-gui_display_get_arg (Display_Info *dpyinfo, Lisp_Object alist, Lisp_Object param,
-                     const char *attribute, const char *class,
-                     enum resource_types type)
-{
-  Lisp_Object tem;
-
-  tem = Fassq (param, alist);
-
-  if (!NILP (tem))
-    {
-      /* If we find this parm in ALIST, clear it out
-	 so that it won't be "left over" at the end.  */
-      Lisp_Object tail;
-      XSETCAR (tem, Qnil);
-      /* In case the parameter appears more than once in the alist,
-	 clear it out.  */
-      for (tail = alist; CONSP (tail); tail = XCDR (tail))
-	if (CONSP (XCAR (tail))
-	    && EQ (XCAR (XCAR (tail)), param))
-	  XSETCAR (XCAR (tail), Qnil);
-    }
-  else
-    tem = Fassq (param, Vdefault_frame_alist);
-
-  /* If it wasn't specified in ALIST or the Lisp-level defaults,
-     look in the X resources.  */
-  if (NILP (tem))
-    {
-      if (attribute && dpyinfo)
-	{
-	  AUTO_STRING (at, attribute);
-	  AUTO_STRING (cl, class);
-	  tem = gui_display_get_resource (dpyinfo, at, cl, Qnil, Qnil);
-
-	  if (NILP (tem))
-	    return Qunbound;
-
-	  switch (type)
-	    {
-	    case RES_TYPE_NUMBER:
-	      return make_fixnum (atoi (SSDATA (tem)));
-
-	    case RES_TYPE_BOOLEAN_NUMBER:
-	      if (!strcmp (SSDATA (tem), "on")
-		  || !strcmp (SSDATA (tem), "true"))
-		return make_fixnum (1);
-	      return make_fixnum (atoi (SSDATA (tem)));
-              break;
-
-	    case RES_TYPE_FLOAT:
-	      return make_float (atof (SSDATA (tem)));
-
-	    case RES_TYPE_BOOLEAN:
-	      tem = Fdowncase (tem);
-	      if (!strcmp (SSDATA (tem), "on")
-#ifdef HAVE_NS
-                  || !strcmp (SSDATA (tem), "yes")
-#endif
-		  || !strcmp (SSDATA (tem), "true"))
-		return Qt;
-	      else
-		return Qnil;
-
-	    case RES_TYPE_STRING:
-	      return tem;
-
-	    case RES_TYPE_SYMBOL:
-	      /* As a special case, we map the values `true' and `on'
-		 to Qt, and `false' and `off' to Qnil.  */
-	      {
-		Lisp_Object lower;
-		lower = Fdowncase (tem);
-		if (!strcmp (SSDATA (lower), "on")
-#ifdef HAVE_NS
-                    || !strcmp (SSDATA (lower), "yes")
-#endif
-		    || !strcmp (SSDATA (lower), "true"))
-		  return Qt;
-		else if (!strcmp (SSDATA (lower), "off")
-#ifdef HAVE_NS
-                      || !strcmp (SSDATA (lower), "no")
-#endif
-		      || !strcmp (SSDATA (lower), "false"))
-		  return Qnil;
-		else
-		  return Fintern (tem, Qnil);
-	      }
-
-	    default:
-	      emacs_abort ();
-	    }
-	}
-      else
-	return Qunbound;
-    }
-  return Fcdr (tem);
-}
-
-static Lisp_Object
-gui_frame_get_arg (struct frame *f, Lisp_Object alist, Lisp_Object param,
-                   const char *attribute, const char *class,
-                   enum resource_types type)
-{
-  return gui_display_get_arg (FRAME_DISPLAY_INFO (f),
-                              alist, param, attribute, class, type);
-}
-
-/* Like gui_frame_get_arg, but also record the value in f->param_alist.  */
-
-Lisp_Object
-gui_frame_get_and_record_arg (struct frame *f, Lisp_Object alist,
-                              Lisp_Object param,
-                              const char *attribute, const char *class,
-                              enum resource_types type)
-{
-  Lisp_Object value;
-
-  value = gui_display_get_arg (FRAME_DISPLAY_INFO (f), alist, param,
-                               attribute, class, type);
-  if (! NILP (value) && ! BASE_EQ (value, Qunbound))
-    store_frame_param (f, param, value);
-
-  return value;
-}
-
-
-/* Record in frame F the specified or default value according to ALIST
-   of the parameter named PROP (a Lisp symbol).
-   If no value is specified for PROP, look for an X default for XPROP
-   on the frame named NAME.
-   If that is not found either, use the value DEFLT.  */
-
-Lisp_Object
-gui_default_parameter (struct frame *f, Lisp_Object alist, Lisp_Object prop,
-                       Lisp_Object deflt, const char *xprop, const char *xclass,
-                       enum resource_types type)
-{
-  Lisp_Object tem;
-  bool was_unbound;
-
-  tem = gui_frame_get_arg (f, alist, prop, xprop, xclass, type);
-
-  if (BASE_EQ (tem, Qunbound))
-    {
-      tem = deflt;
-      was_unbound = true;
-    }
-  else
-    was_unbound = false;
-
-  AUTO_FRAME_ARG (arg, prop, tem);
-  gui_set_frame_parameters_1 (f, arg, was_unbound);
-  return tem;
-}
-
-
-#if !defined (HAVE_X_WINDOWS) && defined (NoValue)
-
-/*
- *    XParseGeometry parses strings of the form
- *   "=<width>x<height>{+-}<xoffset>{+-}<yoffset>", where
- *   width, height, xoffset, and yoffset are unsigned integers.
- *   Example:  "=80x24+300-49"
- *   The equal sign is optional.
- *   It returns a bitmask that indicates which of the four values
- *   were actually found in the string.  For each value found,
- *   the corresponding argument is updated;  for each value
- *   not found, the corresponding argument is left unchanged.
- */
-
-static int
-XParseGeometry (char *string,
-		int *x, int *y,
-		unsigned int *width, unsigned int *height)
-{
-  int mask = NoValue;
-  char *strind;
-  unsigned long tempWidth UNINIT, tempHeight UNINIT;
-  long int tempX UNINIT, tempY UNINIT;
-  char *nextCharacter;
-
-  if (string == NULL || *string == '\0')
-    return mask;
-  if (*string == '=')
-    string++;  /* ignore possible '=' at beg of geometry spec */
-
-  strind = string;
-  if (*strind != '+' && *strind != '-' && *strind != 'x')
-    {
-      tempWidth = strtoul (strind, &nextCharacter, 10);
-      if (strind == nextCharacter)
-	return 0;
-      strind = nextCharacter;
-      mask |= WidthValue;
-    }
-
-  if (*strind == 'x' || *strind == 'X')
-    {
-      strind++;
-      tempHeight = strtoul (strind, &nextCharacter, 10);
-      if (strind == nextCharacter)
-	return 0;
-      strind = nextCharacter;
-      mask |= HeightValue;
-    }
-
-  if (*strind == '+' || *strind == '-')
-    {
-      if (*strind == '-')
-	mask |= XNegative;
-      tempX = strtol (strind, &nextCharacter, 10);
-      if (strind == nextCharacter)
-	return 0;
-      strind = nextCharacter;
-      mask |= XValue;
-      if (*strind == '+' || *strind == '-')
-	{
-	  if (*strind == '-')
-	    mask |= YNegative;
-	  tempY = strtol (strind, &nextCharacter, 10);
-	  if (strind == nextCharacter)
-	    return 0;
-	  strind = nextCharacter;
-	  mask |= YValue;
-	}
-    }
-
-  /* If strind isn't at the end of the string then it's an invalid
-     geometry specification. */
-
-  if (*strind != '\0')
-    return 0;
-
-  if (mask & XValue)
-    *x = clip_to_bounds (INT_MIN, tempX, INT_MAX);
-  if (mask & YValue)
-    *y = clip_to_bounds (INT_MIN, tempY, INT_MAX);
-  if (mask & WidthValue)
-    *width = min (tempWidth, UINT_MAX);
-  if (mask & HeightValue)
-    *height = min (tempHeight, UINT_MAX);
-  return mask;
-}
-
-#endif /* !defined (HAVE_X_WINDOWS) && defined (NoValue) */
-
-
-/* NS used to define x-parse-geometry in ns-win.el, but that confused
-   make-docfile: the documentation string in ns-win.el was used for
-   x-parse-geometry even in non-NS builds.
-
-   With two definitions of x-parse-geometry in this file, various
-   things still get confused (eg M-x apropos documentation), so that
-   it is best if the two definitions just share the same doc-string.
-*/
-DEFUN ("x-parse-geometry", Fx_parse_geometry, Sx_parse_geometry, 1, 1, 0,
-       doc: /* Parse a display geometry string STRING.
-Returns an alist of the form ((top . TOP), (left . LEFT) ... ).
-The properties returned may include `top', `left', `height', and `width'.
-For X, the value of `left' or `top' may be an integer,
-or a list (+ N) meaning N pixels relative to top/left corner,
-or a list (- N) meaning -N pixels relative to bottom/right corner.
-On Nextstep, this just calls `ns-parse-geometry'.  */)
-  (Lisp_Object string)
-{
-  /* x and y don't need initialization, as they are not accessed
-     unless XParseGeometry sets them, in which case it always returns
-     a non-zero value.  */
-  int x UNINIT, y UNINIT;
-  unsigned int width, height;
-
-  width = height = 0;
-
-  CHECK_STRING (string);
-
-#ifdef HAVE_NS
-  if (strchr (SSDATA (string), ' ') != NULL)
-    return calln (Qns_parse_geometry, string);
-#endif
-  int geometry = XParseGeometry (SSDATA (string),
-				 &x, &y, &width, &height);
-  Lisp_Object result = Qnil;
-  if (geometry & XValue)
-    {
-      Lisp_Object element;
-
-      if (x >= 0 && (geometry & XNegative))
-	element = list3 (Qleft, Qminus, make_fixnum (-x));
-      else if (x < 0 && ! (geometry & XNegative))
-	element = list3 (Qleft, Qplus, make_fixnum (x));
-      else
-	element = Fcons (Qleft, make_fixnum (x));
-      result = Fcons (element, result);
-    }
-
-  if (geometry & YValue)
-    {
-      Lisp_Object element;
-
-      if (y >= 0 && (geometry & YNegative))
-	element = list3 (Qtop, Qminus, make_fixnum (-y));
-      else if (y < 0 && ! (geometry & YNegative))
-	element = list3 (Qtop, Qplus, make_fixnum (y));
-      else
-	element = Fcons (Qtop, make_fixnum (y));
-      result = Fcons (element, result);
-    }
-
-  if (geometry & WidthValue)
-    result = Fcons (Fcons (Qwidth, make_fixnum (width)), result);
-  if (geometry & HeightValue)
-    result = Fcons (Fcons (Qheight, make_fixnum (height)), result);
-
-  return result;
-}
-
-
-/* Calculate the desired size and position of frame F.
-   Return the flags saying which aspects were specified.
-
-   Also set the win_gravity and size_hint_flags of F.
-
-   Adjust height for toolbar if TOOLBAR_P is 1.
-
-   This function does not make the coordinates positive.  */
-
-long
-gui_figure_window_size (struct frame *f, Lisp_Object parms, bool tabbar_p,
-                        bool toolbar_p)
-{
-  Lisp_Object height, width, user_size, top, left, user_position;
-  long window_prompting = 0;
-  Display_Info *dpyinfo = FRAME_DISPLAY_INFO (f);
-  int parent_done = -1, outer_done = -1;
-  int text_width = 80 * FRAME_COLUMN_WIDTH (f);
-  int text_height = 36 * FRAME_LINE_HEIGHT (f);
-
-  /* Window managers expect that if program-specified
-     positions are not (0,0), they're intentional, not defaults.  */
-  f->top_pos = 0;
-  f->left_pos = 0;
-
-  /* Calculate a tab bar height so that the user gets a text display
-     area of the size he specified with -g or via .Xdefaults.  Later
-     changes of the tab bar height don't change the frame size.  This
-     is done so that users can create tall Emacs frames without having
-     to guess how tall the tab bar will get.  */
-  if (tabbar_p && FRAME_TAB_BAR_LINES (f))
-    {
-      if (frame_default_tab_bar_height)
-	/* A default tab bar height was already set by the display code
-	   for some other frame, use that.  */
-	FRAME_TAB_BAR_HEIGHT (f) = frame_default_tab_bar_height;
-      else
-	/* Calculate the height from various other settings.  For some
-	   reason, these are usually off by 2 hence of no use.  */
-	{
-	  int margin, relief;
-
-	  relief = (tab_bar_button_relief < 0
-		    ? DEFAULT_TAB_BAR_BUTTON_RELIEF
-		    : min (tab_bar_button_relief, 1000000));
-
-	  if (RANGED_FIXNUMP (1, Vtab_bar_button_margin, INT_MAX))
-	    margin = XFIXNAT (Vtab_bar_button_margin);
-	  else if (CONSP (Vtab_bar_button_margin)
-		   && RANGED_FIXNUMP (1, XCDR (Vtab_bar_button_margin), INT_MAX))
-	    margin = XFIXNAT (XCDR (Vtab_bar_button_margin));
-	  else
-	    margin = 0;
-
-	  FRAME_TAB_BAR_HEIGHT (f)
-	    = DEFAULT_TAB_BAR_IMAGE_HEIGHT + 2 * margin + 2 * relief;
-	}
-    }
-
-  /* Calculate a tool bar height so that the user gets a text display
-     area of the size he specified with -g or via .Xdefaults.  Later
-     changes of the tool bar height don't change the frame size.  This
-     is done so that users can create tall Emacs frames without having
-     to guess how tall the tool bar will get.  */
-  if (toolbar_p && FRAME_TOOL_BAR_LINES (f))
-    {
-      if (frame_default_tool_bar_height)
-	FRAME_TOOL_BAR_HEIGHT (f) = frame_default_tool_bar_height;
-      else
-	{
-	  int margin, relief;
-
-	  relief = (tool_bar_button_relief < 0
-		    ? DEFAULT_TOOL_BAR_BUTTON_RELIEF
-		    : min (tool_bar_button_relief, 1000000));
-
-	  if (RANGED_FIXNUMP (1, Vtool_bar_button_margin, INT_MAX))
-	    margin = XFIXNAT (Vtool_bar_button_margin);
-	  else if (CONSP (Vtool_bar_button_margin)
-		   && RANGED_FIXNUMP (1, XCDR (Vtool_bar_button_margin), INT_MAX))
-	    margin = XFIXNAT (XCDR (Vtool_bar_button_margin));
-	  else
-	    margin = 0;
-
-	  FRAME_TOOL_BAR_HEIGHT (f)
-	    = DEFAULT_TOOL_BAR_IMAGE_HEIGHT + 2 * margin + 2 * relief;
-	}
-    }
-
-  /* Ensure that earlier new_width and new_height settings won't
-     override what we specify below.  */
-  f->new_width = f->new_height = -1;
-
-  height = gui_display_get_arg (dpyinfo, parms, Qheight, 0, 0, RES_TYPE_NUMBER);
-  width = gui_display_get_arg (dpyinfo, parms, Qwidth, 0, 0, RES_TYPE_NUMBER);
-  if (!BASE_EQ (width, Qunbound) || !BASE_EQ (height, Qunbound))
-    {
-      if (!BASE_EQ (width, Qunbound))
-	{
-	  if (CONSP (width) && EQ (XCAR (width), Qtext_pixels))
-	    {
-	      CHECK_FIXNUM (XCDR (width));
-	      if ((XFIXNUM (XCDR (width)) < 0 || XFIXNUM (XCDR (width)) > INT_MAX))
-		xsignal1 (Qargs_out_of_range, XCDR (width));
-
-	      text_width = XFIXNUM (XCDR (width));
-	    }
-	  else if (FLOATP (width))
-	    {
-	      double d_width = XFLOAT_DATA (width);
-
-	      if (d_width < 0.0 || d_width > 1.0)
-		xsignal1 (Qargs_out_of_range, width);
-	      else
-		{
-		  int new_width = frame_float (f, width, FRAME_FLOAT_WIDTH,
-					       &parent_done, &outer_done, -1);
-
-		  if (new_width > -1)
-		    text_width = new_width;
-		}
-	    }
-	  else
-	    {
-	      CHECK_FIXNUM (width);
-	      if ((XFIXNUM (width) < 0 || XFIXNUM (width) > INT_MAX))
-		xsignal1 (Qargs_out_of_range, width);
-
-	      text_width = XFIXNUM (width) * FRAME_COLUMN_WIDTH (f);
-	    }
-	}
-
-      if (!BASE_EQ (height, Qunbound))
-	{
-	  if (CONSP (height) && EQ (XCAR (height), Qtext_pixels))
-	    {
-	      CHECK_FIXNUM (XCDR (height));
-	      if ((XFIXNUM (XCDR (height)) < 0 || XFIXNUM (XCDR (height)) > INT_MAX))
-		xsignal1 (Qargs_out_of_range, XCDR (height));
-
-	      text_height = XFIXNUM (XCDR (height));
-	    }
-	  else if (FLOATP (height))
-	    {
-	      double d_height = XFLOAT_DATA (height);
-
-	      if (d_height < 0.0 || d_height > 1.0)
-		xsignal1 (Qargs_out_of_range, height);
-	      else
-		{
-		  int new_height = frame_float (f, height, FRAME_FLOAT_HEIGHT,
-						&parent_done, &outer_done, -1);
-
-		  if (new_height > -1)
-		    text_height = new_height;
-		}
-	    }
-	  else
-	    {
-	      CHECK_FIXNUM (height);
-	      if ((XFIXNUM (height) < 0) || (XFIXNUM (height) > INT_MAX))
-		xsignal1 (Qargs_out_of_range, height);
-
-	      text_height = XFIXNUM (height) * FRAME_LINE_HEIGHT (f);
-	    }
-	}
-
-      user_size = gui_display_get_arg (dpyinfo, parms, Quser_size, 0, 0,
-                                       RES_TYPE_NUMBER);
-      if (!NILP (user_size) && !BASE_EQ (user_size, Qunbound))
-	window_prompting |= USSize;
-      else
-	window_prompting |= PSize;
-    }
-
-  adjust_frame_size (f, text_width, text_height, 5, false,
-		     Qgui_figure_window_size);
-
-  top = gui_display_get_arg (dpyinfo, parms, Qtop, 0, 0, RES_TYPE_NUMBER);
-  left = gui_display_get_arg (dpyinfo, parms, Qleft, 0, 0, RES_TYPE_NUMBER);
-  user_position = gui_display_get_arg (dpyinfo, parms, Quser_position, 0, 0,
-                                       RES_TYPE_NUMBER);
-  if (! BASE_EQ (top, Qunbound) || ! BASE_EQ (left, Qunbound))
-    {
-      if (EQ (top, Qminus))
-	{
-	  f->top_pos = 0;
-	  window_prompting |= YNegative;
-	}
-      else if (CONSP (top) && EQ (XCAR (top), Qminus)
-	       && CONSP (XCDR (top))
-	       && RANGED_FIXNUMP (-INT_MAX, XCAR (XCDR (top)), INT_MAX))
-	{
-	  f->top_pos = - XFIXNUM (XCAR (XCDR (top)));
-	  window_prompting |= YNegative;
-	}
-      else if (CONSP (top) && EQ (XCAR (top), Qplus)
-	       && CONSP (XCDR (top))
-	       && TYPE_RANGED_FIXNUMP (int, XCAR (XCDR (top))))
-	{
-	  f->top_pos = XFIXNUM (XCAR (XCDR (top)));
-	}
-      else if (FLOATP (top))
-	f->top_pos = frame_float (f, top, FRAME_FLOAT_TOP, &parent_done,
-				  &outer_done, 0);
-      else if (BASE_EQ (top, Qunbound))
-	f->top_pos = 0;
-      else
-	{
-	  f->top_pos = check_integer_range (top, INT_MIN, INT_MAX);
-	  if (f->top_pos < 0)
-	    window_prompting |= YNegative;
-	}
-
-      if (EQ (left, Qminus))
-	{
-	  f->left_pos = 0;
-	  window_prompting |= XNegative;
-	}
-      else if (CONSP (left) && EQ (XCAR (left), Qminus)
-	       && CONSP (XCDR (left))
-	       && RANGED_FIXNUMP (-INT_MAX, XCAR (XCDR (left)), INT_MAX))
-	{
-	  f->left_pos = - XFIXNUM (XCAR (XCDR (left)));
-	  window_prompting |= XNegative;
-	}
-      else if (CONSP (left) && EQ (XCAR (left), Qplus)
-	       && CONSP (XCDR (left))
-	       && TYPE_RANGED_FIXNUMP (int, XCAR (XCDR (left))))
-	{
-	  f->left_pos = XFIXNUM (XCAR (XCDR (left)));
-	}
-      else if (FLOATP (left))
-	f->left_pos = frame_float (f, left, FRAME_FLOAT_LEFT, &parent_done,
-				   &outer_done, 0);
-      else if (BASE_EQ (left, Qunbound))
-	f->left_pos = 0;
-      else
-	{
-	  f->left_pos = check_integer_range (left, INT_MIN, INT_MAX);
-	  if (f->left_pos < 0)
-	    window_prompting |= XNegative;
-	}
-
-      if (!NILP (user_position) && ! BASE_EQ (user_position, Qunbound))
-	window_prompting |= USPosition;
-      else
-	window_prompting |= PPosition;
-    }
-
-  if (window_prompting & XNegative)
-    {
-      if (window_prompting & YNegative)
-	f->win_gravity = SouthEastGravity;
-      else
-	f->win_gravity = NorthEastGravity;
-    }
-  else
-    {
-      if (window_prompting & YNegative)
-	f->win_gravity = SouthWestGravity;
-      else
-	f->win_gravity = NorthWestGravity;
-    }
-
-  f->size_hint_flags = window_prompting;
-
-  return window_prompting;
-}
-
-
-
-#endif /* HAVE_WINDOW_SYSTEM */
-
 void
 frame_make_pointer_invisible (struct frame *f)
 {
@@ -7172,142 +4705,10 @@ This function is for internal use only.  */)
   return f->was_invisible ? Qt : Qnil;
 }
 
-#ifdef HAVE_WINDOW_SYSTEM
-
-DEFUN ("reconsider-frame-fonts", Freconsider_frame_fonts,
-       Sreconsider_frame_fonts, 1, 1, 0,
-       doc: /* Recreate FRAME's default font using updated font parameters.
-Signal an error if FRAME is not a window system frame.  This should be
-called after a `config-changed' event is received, signaling that the
-parameters (such as pixel density) used by the system to open fonts
-have changed.  */)
-  (Lisp_Object frame)
-{
-  struct frame *f;
-  Lisp_Object params, font_parameter;
-
-  f = decode_window_system_frame (frame);
-
-  /* Kludge: if a `font' parameter was already specified,
-     create an alist containing just that parameter.  (bug#59371)
-
-     This sounds so simple, right?  Well, read on below: */
-  params = Qnil;
-
-  /* The difference between Qfont and Qfont_parameter is that the
-     latter is not set automatically by the likes of x_new_font, and
-     implicitly as the default face is realized.  It is only set when
-     the user specifically specifies a `font' frame parameter, and is
-     cleared the moment the frame's font becomes defined by a face
-     attribute, instead of through the `font' frame parameter.  */
-  font_parameter = get_frame_param (f, Qfont_parameter);
-
-  if (!NILP (font_parameter))
-    params = list1 (Fcons (Qfont, font_parameter));
-
-  /* First, call this to reinitialize any font backend specific
-     stuff.  */
-
-  if (FRAME_RIF (f)->default_font_parameter)
-    FRAME_RIF (f)->default_font_parameter (f, params);
-
-  /* For a mysterious reason, x_default_font_parameter sets Qfont to
-     nil in the alist!  */
-
-  if (!NILP (font_parameter))
-    params = list1 (Fcons (Qfont, font_parameter));
-
-  /* Now call this to apply the existing value(s) of the `default'
-     face.  */
-  calln (Qface_set_after_frame_default, frame, params);
-
-  /* Restore the value of the `font-parameter' parameter, as
-     `face-set-after-frame-default' will have changed it through its
-     calls to `set-face-attribute'.  */
-  if (!NILP (font_parameter))
-    store_frame_param (f, Qfont_parameter, font_parameter);
-
-  return Qnil;
-}
-
-#endif
-
-
 /***********************************************************************
 			Multimonitor data
  ***********************************************************************/
 
-#ifdef HAVE_WINDOW_SYSTEM
-
-# if (defined USE_GTK || defined HAVE_PGTK || defined HAVE_NS || defined HAVE_XINERAMA \
-      || defined HAVE_XRANDR)
-void
-free_monitors (struct MonitorInfo *monitors, int n_monitors)
-{
-  int i;
-  for (i = 0; i < n_monitors; ++i)
-    xfree (monitors[i].name);
-  xfree (monitors);
-}
-# endif
-
-Lisp_Object
-make_monitor_attribute_list (struct MonitorInfo *monitors,
-                             int n_monitors,
-                             int primary_monitor,
-                             Lisp_Object monitor_frames,
-                             const char *source)
-{
-  Lisp_Object attributes_list = Qnil;
-  Lisp_Object primary_monitor_attributes = Qnil;
-  int i;
-
-  for (i = 0; i < n_monitors; ++i)
-    {
-      Lisp_Object geometry, workarea, attributes = Qnil;
-      struct MonitorInfo *mi = &monitors[i];
-
-      if (mi->geom.width == 0) continue;
-
-      workarea = list4i (mi->work.x, mi->work.y,
-			 mi->work.width, mi->work.height);
-      geometry = list4i (mi->geom.x, mi->geom.y,
-			 mi->geom.width, mi->geom.height);
-
-      if (source)
-	attributes = Fcons (Fcons (Qsource, build_string (source)),
-			    attributes);
-
-      attributes = Fcons (Fcons (Qframes, AREF (monitor_frames, i)),
-			  attributes);
-#ifdef HAVE_PGTK
-      attributes = Fcons (Fcons (Qscale_factor, make_float (mi->scale_factor)),
-			  attributes);
-#endif
-      attributes = Fcons (Fcons (Qmm_size,
-                                 list2i (mi->mm_width, mi->mm_height)),
-                          attributes);
-      attributes = Fcons (Fcons (Qworkarea, workarea), attributes);
-      attributes = Fcons (Fcons (Qgeometry, geometry), attributes);
-      if (mi->name)
-        attributes = Fcons (Fcons (Qname, make_string (mi->name,
-                                                       strlen (mi->name))),
-                            attributes);
-
-      if (i == primary_monitor)
-        primary_monitor_attributes = attributes;
-      else
-        attributes_list = Fcons (attributes, attributes_list);
-    }
-
-  if (!NILP (primary_monitor_attributes))
-    attributes_list = Fcons (primary_monitor_attributes, attributes_list);
-  return attributes_list;
-}
-
-#endif /* HAVE_WINDOW_SYSTEM */
-
-
 /***********************************************************************
 				Initialization
  ***********************************************************************/
@@ -7368,9 +4769,7 @@ syms_of_frame (void)
   DEFSYM (Quser_position, "user-position");
   DEFSYM (Quser_size, "user-size");
   DEFSYM (Qwindow_id, "window-id");
-#ifdef HAVE_X_WINDOWS
   DEFSYM (Qouter_window_id, "outer-window-id");
-#endif
   DEFSYM (Qparent_id, "parent-id");
   DEFSYM (Qx, "x");
   DEFSYM (Qw32, "w32");
@@ -7402,9 +4801,6 @@ syms_of_frame (void)
 
   DEFSYM (Qworkarea, "workarea");
   DEFSYM (Qmm_size, "mm-size");
-#ifdef HAVE_PGTK
-  DEFSYM (Qscale_factor, "scale-factor");
-#endif
   DEFSYM (Qframes, "frames");
   DEFSYM (Qsource, "source");
 
@@ -7432,14 +4828,6 @@ syms_of_frame (void)
   DEFSYM (Qgui_figure_window_size, "gui_figure_window_size");
   DEFSYM (Qtip_frame, "tip_frame");
   DEFSYM (Qterminal_frame, "terminal_frame");
-
-#ifdef HAVE_NS
-  DEFSYM (Qns_parse_geometry, "ns-parse-geometry");
-#endif
-#ifdef NS_IMPL_COCOA
-  DEFSYM (Qns_appearance, "ns-appearance");
-  DEFSYM (Qns_transparent_titlebar, "ns-transparent-titlebar");
-#endif
 
   DEFSYM (Qalpha, "alpha");
   DEFSYM (Qalpha_background, "alpha-background");
@@ -7513,37 +4901,6 @@ syms_of_frame (void)
       Fput (v, Qx_frame_parameter, make_fixnum (i));
     }
 
-#ifdef HAVE_WINDOW_SYSTEM
-  DEFVAR_LISP ("x-resource-name", Vx_resource_name,
-    doc: /* The name Emacs uses to look up X resources.
-`x-get-resource' uses this as the first component of the instance name
-when requesting resource values.
-Emacs initially sets `x-resource-name' to the name under which Emacs was
-invoked, or to the value specified with the `-name' switch, if present.
-
-It may be useful to bind this variable locally around a call
-to `x-get-resource'.  See also the variable `x-resource-class'.  */);
-  Vx_resource_name = Qnil;
-
-  DEFVAR_LISP ("x-resource-class", Vx_resource_class,
-    doc: /* The class Emacs uses to look up X resources.
-`x-get-resource' uses this as the first component of the instance class
-when requesting resource values.
-
-Emacs initially sets `x-resource-class' to "Emacs".
-
-Setting this variable permanently is not a reasonable thing to do,
-but binding this variable locally around a call to `x-get-resource'
-is a reasonable practice.  See also the variable `x-resource-name'.  */);
-  Vx_resource_class = build_string (EMACS_CLASS);
-
-  DEFVAR_LISP ("frame-alpha-lower-limit", Vframe_alpha_lower_limit,
-    doc: /* The lower limit of the frame opacity (alpha transparency).
-The value should range from 0 (invisible) to 100 (completely opaque).
-You can also use a floating number between 0.0 and 1.0.  */);
-  Vframe_alpha_lower_limit = make_fixnum (20);
-#endif
-
   DEFVAR_LISP ("default-frame-alist", Vdefault_frame_alist,
     doc: /* Alist of default values of frame parameters for frame creation.
 These may be set in your init file, like this:
@@ -7571,17 +4928,7 @@ Setting this variable does not affect existing frames, only new ones.  */);
 
   DEFVAR_LISP ("default-frame-scroll-bars", Vdefault_frame_scroll_bars,
 	       doc: /* Default position of vertical scroll bars on this window-system.  */);
-#if defined HAVE_WINDOW_SYSTEM && !defined HAVE_ANDROID
-#if defined (HAVE_NTGUI) || defined (NS_IMPL_COCOA) || (defined (USE_GTK) && defined (USE_TOOLKIT_SCROLL_BARS))
-  /* MS-Windows, macOS, and GTK have scroll bars on the right by
-     default.  */
-  Vdefault_frame_scroll_bars = Qright;
-#else
-  Vdefault_frame_scroll_bars = Qleft;
-#endif
-#else /* !HAVE_WINDOW_SYSTEM || HAVE_ANDROID */
   Vdefault_frame_scroll_bars = Qnil;
-#endif /* HAVE_WINDOW_SYSTEM && !HAVE_ANDROID */
 
   DEFVAR_BOOL ("scroll-bar-adjust-thumb-portion",
                scroll_bar_adjust_thumb_portion_p,
@@ -7667,11 +5014,7 @@ See the command `tool-bar-mode' for a description of this minor mode.
 Setting this variable directly does not take effect;
 either customize it (see the info node `Easy Customization')
 or call the function `tool-bar-mode'.  */);
-#ifdef HAVE_WINDOW_SYSTEM
-  Vtool_bar_mode = Qt;
-#else
   Vtool_bar_mode = Qnil;
-#endif
 
   DEFVAR_KBOARD ("default-minibuffer-frame", Vdefault_minibuffer_frame,
 		 doc: /* Minibuffer-less frames by default use this frame's minibuffer.
@@ -7801,15 +5144,7 @@ fullheight frames and the width of fullwidth frames never change
 implicitly.  Note also that when a frame is not large enough to
 accommodate a change of any of the parameters listed above, Emacs may
 try to enlarge the frame even if this option is non-nil.  */);
-#if defined (HAVE_WINDOW_SYSTEM) && !defined (HAVE_ANDROID)
-#if defined (USE_GTK) || defined (HAVE_NS)
-  frame_inhibit_implied_resize = list1 (Qtab_bar_lines);
-#else
-  frame_inhibit_implied_resize = list2 (Qtab_bar_lines, Qtool_bar_lines);
-#endif
-#else
   frame_inhibit_implied_resize = Qt;
-#endif
 
   DEFVAR_LISP ("frame-size-history", frame_size_history,
                doc: /* History of frame size adjustments.
@@ -7882,11 +5217,7 @@ allow `make-frame' to show the current buffer even if its hidden.  */);
 
   DEFVAR_LISP ("frame-internal-parameters", frame_internal_parameters,
 	       doc: /* Frame parameters specific to every frame.  */);
-#ifdef HAVE_X_WINDOWS
-  frame_internal_parameters = list4 (Qname, Qparent_id, Qwindow_id, Qouter_window_id);
-#else
   frame_internal_parameters = list3 (Qname, Qparent_id, Qwindow_id);
-#endif
   frame_internal_parameters = Fcons (Qframe_id, frame_internal_parameters);
   frame_internal_parameters = Fcons (Qcloned_from, frame_internal_parameters);
   frame_internal_parameters = Fcons (Qundeleted, frame_internal_parameters);
@@ -7908,11 +5239,7 @@ parameter of a frame.  The following values are provided:
 
 The default is \\+`inhibit' in NS builds and nil everywhere else.  */);
 
-#if defined (NS_IMPL_COCOA)
-  alter_fullscreen_frames = Qinhibit;
-#else
   alter_fullscreen_frames = Qnil;
-#endif
 
   DEFVAR_LISP ("delete-frame-choose-selected",
 	       delete_frame_choose_selected,
@@ -7992,25 +5319,6 @@ the same terminal.  */);
   defsubr (&Sframe_window_state_change);
   defsubr (&Sset_frame_window_state_change);
   defsubr (&Sframe_scale_factor);
-
-#ifdef HAVE_WINDOW_SYSTEM
-  defsubr (&Sx_get_resource);
-  defsubr (&Sx_parse_geometry);
-  defsubr (&Sreconsider_frame_fonts);
-#endif
-
-#ifdef HAVE_WINDOW_SYSTEM
-  DEFSYM (Qmove_toolbar, "move-toolbar");
-
-  /* The `tool-bar-position' frame parameter is supported on GTK and
-     builds using the internal tool bar.  Providing this feature
-     causes menu-bar.el to provide `tool-bar-position' as a user
-     option.  */
-
-#if !defined HAVE_EXT_TOOL_BAR || defined USE_GTK
-  Fprovide (Qmove_toolbar, Qnil);
-#endif /* !HAVE_EXT_TOOL_BAR || USE_GTK */
-#endif /* HAVE_WINDOW_SYSTEM */
 
   DEFVAR_LISP ("toolkit-theme", Vtoolkit_theme,
                doc: /* The current toolkit theme.

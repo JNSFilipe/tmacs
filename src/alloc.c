@@ -48,13 +48,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "pdumper.h"
 #include "termhooks.h"		/* For struct terminal.  */
 #include "itree.h"
-#ifdef HAVE_WINDOW_SYSTEM
-#include TERM_HEADER
-#endif /* HAVE_WINDOW_SYSTEM */
-
-#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
-#include "sfntfont.h"
-#endif
 
 #ifdef HAVE_TREE_SITTER
 #include "treesit.h"
@@ -127,9 +120,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include <unistd.h>
 #include <fcntl.h>
 
-#ifdef USE_GTK
-# include "gtkutil.h"
-#endif
 #ifdef WINDOWSNT
 #include "w32.h"
 #include "w32heap.h"	/* for sbrk */
@@ -3036,14 +3026,6 @@ cleanup_vector (struct Lisp_Vector *vector)
 	      }
 	  }
 
-#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
-	/* The Android font driver needs the ability to associate extra
-	   information with font entities.  */
-	if (((vector->header.size & PSEUDOVECTOR_SIZE_MASK)
-	     == FONT_ENTITY_MAX)
-	    && PSEUDOVEC_STRUCT (vector, font_entity)->is_android)
-	  android_finalize_font_entity (PSEUDOVEC_STRUCT (vector, font_entity));
-#endif
       }
       break;
     case PVEC_THREAD:
@@ -5368,106 +5350,7 @@ total_bytes_of_live_objects (void)
   return tot;
 }
 
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* Remove unmarked font-spec and font-entity objects from ENTRY, which is
-   (DRIVER-TYPE NUM-FRAMES FONT-CACHE-DATA ...), and return changed entry.  */
-
-static Lisp_Object
-compact_font_cache_entry (Lisp_Object entry)
-{
-  Lisp_Object tail, *prev = &entry;
-
-  for (tail = entry; CONSP (tail); tail = XCDR (tail))
-    {
-      bool drop = 0;
-      Lisp_Object obj = XCAR (tail);
-
-      /* Consider OBJ if it is (font-spec . [font-entity font-entity ...]).  */
-      if (CONSP (obj) && GC_FONT_SPEC_P (XCAR (obj))
-	  && !vectorlike_marked_p (&GC_XFONT_SPEC (XCAR (obj))->header)
-	  /* Don't use VECTORP here, as that calls ASIZE, which could
-	     hit assertion violation during GC.  */
-	  && (VECTORLIKEP (XCDR (obj))
-	      && ! (gc_asize (XCDR (obj)) & PSEUDOVECTOR_FLAG)))
-	{
-	  ptrdiff_t i, size = gc_asize (XCDR (obj));
-	  Lisp_Object obj_cdr = XCDR (obj);
-
-	  /* If font-spec is not marked, most likely all font-entities
-	     are not marked too.  But we must be sure that nothing is
-	     marked within OBJ before we really drop it.  */
-	  for (i = 0; i < size; i++)
-            {
-              Lisp_Object objlist;
-
-              if (vectorlike_marked_p (
-                    &GC_XFONT_ENTITY (AREF (obj_cdr, i))->header))
-                break;
-
-              objlist = AREF (AREF (obj_cdr, i), FONT_OBJLIST_INDEX);
-              for (; CONSP (objlist); objlist = XCDR (objlist))
-                {
-                  Lisp_Object val = XCAR (objlist);
-                  struct font *font = GC_XFONT_OBJECT (val);
-
-                  if (!NILP (AREF (val, FONT_TYPE_INDEX))
-                      && vectorlike_marked_p (&font->header))
-                    break;
-                }
-              if (CONSP (objlist))
-		{
-		  /* Found a marked font, bail out.  */
-		  break;
-		}
-            }
-
-	  if (i == size)
-	    {
-	      /* No marked fonts were found, so this entire font
-		 entity can be dropped.  */
-	      drop = 1;
-	    }
-	}
-      if (drop)
-	*prev = XCDR (tail);
-      else
-	prev = xcdr_addr (tail);
-    }
-  return entry;
-}
-
-/* Compact font caches on all terminals and mark
-   everything which is still here after compaction.  */
-
-static void
-compact_font_caches (void)
-{
-  struct terminal *t;
-
-  for (t = terminal_list; t; t = t->next_terminal)
-    {
-      Lisp_Object cache = TERMINAL_FONT_CACHE (t);
-      /* Inhibit compacting the caches if the user so wishes.  Some of
-	 the users don't mind a larger memory footprint, but do mind
-	 slower redisplay.  */
-      if (!inhibit_compacting_font_caches
-	  && CONSP (cache))
-	{
-	  Lisp_Object entry;
-
-	  for (entry = XCDR (cache); CONSP (entry); entry = XCDR (entry))
-	    XSETCAR (entry, compact_font_cache_entry (XCAR (entry)));
-	}
-      mark_object (cache);
-    }
-}
-
-#else /* not HAVE_WINDOW_SYSTEM */
-
 #define compact_font_caches() (void)(0)
-
-#endif /* HAVE_WINDOW_SYSTEM */
 
 /* Remove (MARKER . DATA) entries with unmarked MARKER
    from buffer undo LIST and return changed list.  */
@@ -5488,29 +5371,6 @@ compact_undo_list (Lisp_Object list)
     }
   return list;
 }
-
-#if defined HAVE_ANDROID && !defined (__clang__)
-
-/* The Android gcc is broken and needs the following version of
-   make_lisp_symbol.  Otherwise a mysterious ICE pops up.  */
-
-#define make_lisp_symbol android_make_lisp_symbol
-
-static Lisp_Object
-android_make_lisp_symbol (struct Lisp_Symbol *sym)
-{
-  intptr_t symoffset;
-
-  symoffset = (intptr_t) sym;
-  ckd_sub (&symoffset, symoffset, (intptr_t) &lispsym);
-
-  {
-    Lisp_Object a = TAG_PTR_INITIALLY (Lisp_Symbol, symoffset);
-    return a;
-  }
-}
-
-#endif
 
 static void
 visit_vectorlike_root (struct gc_root_visitor visitor,
@@ -5781,37 +5641,7 @@ garbage_collect (void)
   mark_threads ();
   mark_composite ();
   mark_profiler ();
-#ifdef HAVE_PGTK
-  mark_pgtkterm ();
-#endif
 
-#ifdef USE_GTK
-  xg_mark_data ();
-#endif
-
-#ifdef HAVE_HAIKU
-  mark_haiku_display ();
-#endif
-
-#ifdef HAVE_WINDOW_SYSTEM
-  mark_fringe_data ();
-#endif
-
-#ifdef HAVE_X_WINDOWS
-  mark_xterm ();
-  mark_xselect ();
-#endif
-
-#ifdef HAVE_ANDROID
-  mark_androidterm ();
-#ifndef ANDROID_STUBIFY
-  mark_sfntfont ();
-#endif
-#endif
-
-#ifdef HAVE_NS
-  mark_nsterm ();
-#endif
   mark_fns ();
 
   /* Everything is now marked, except for the data in font caches,
@@ -5871,11 +5701,6 @@ garbage_collect (void)
 
   /* GC is complete: now we can run our finalizer callbacks.  */
   run_finalizers (&doomed_finalizers);
-
-#ifdef HAVE_WINDOW_SYSTEM
-  /* Eject unused image cache entries.  */
-  image_prune_animation_caches (false);
-#endif
 
   /* Accumulate statistics.  */
   if (FLOATP (Vgc_elapsed))
@@ -6182,39 +6007,10 @@ static void
 mark_frame (struct Lisp_Vector *ptr)
 {
   struct frame *f = (struct frame *) ptr;
-#ifdef HAVE_TEXT_CONVERSION
-  struct text_conversion_action *tem;
-#endif
-
 
   mark_vectorlike (&ptr->header);
   mark_face_cache (f->face_cache);
-#ifdef HAVE_WINDOW_SYSTEM
-  if (FRAME_WINDOW_P (f) && FRAME_OUTPUT_DATA (f))
-    {
-      struct font *font = FRAME_FONT (f);
 
-      if (font && !vectorlike_marked_p (&font->header))
-        mark_vectorlike (&font->header);
-    }
-#endif
-
-#ifdef HAVE_TEXT_CONVERSION
-  mark_object (f->conversion.compose_region_start);
-  mark_object (f->conversion.compose_region_end);
-  mark_object (f->conversion.compose_region_overlay);
-  mark_object (f->conversion.field);
-
-  for (tem = f->conversion.actions; tem; tem = tem->next)
-    mark_object (tem->data);
-#endif
-
-#ifdef HAVE_WINDOW_SYSTEM
-  /* Mark this frame's image cache, though it might be common to several
-     frames with the same font size.  */
-  if (FRAME_IMAGE_CACHE (f))
-    mark_image_cache (FRAME_IMAGE_CACHE (f));
-#endif /* HAVE_WINDOW_SYSTEM */
 }
 
 static void
@@ -7460,17 +7256,9 @@ N should be nonnegative.  */);
 /* The below is for being able to do platform-specific stuff in .gdbinit
    without risking error messages from GDB about missing types and
    variables on other platforms.  */
-#ifdef HAVE_X_WINDOWS
-enum defined_HAVE_X_WINDOWS { defined_HAVE_X_WINDOWS = true };
-#else
 enum defined_HAVE_X_WINDOWS { defined_HAVE_X_WINDOWS = false };
-#endif
 
-#ifdef HAVE_PGTK
-enum defined_HAVE_PGTK { defined_HAVE_PGTK = true };
-#else
 enum defined_HAVE_PGTK { defined_HAVE_PGTK = false };
-#endif
 
 #ifdef WINDOWSNT
 enum defined_WINDOWSNT { defined_WINDOWSNT = true };

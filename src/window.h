@@ -287,21 +287,6 @@ struct window
        it should be positive.  */
     ptrdiff_t last_point;
 
-#ifdef HAVE_TEXT_CONVERSION
-    /* ``ephemeral'' last point position.  This is used while
-       processing text conversion events.
-
-       `last_point' is normally used during redisplay to indicate the
-       position of point as seem by the input method.  However, it is
-       not updated if consecutive conversions are processed at the
-       same time.
-
-       This `ephemeral_last_point' field is either the last point as
-       set in redisplay or the last point after a text editing
-       operation.  */
-    ptrdiff_t ephemeral_last_point;
-#endif
-
     /* Value of mark in the selected window at the time of the last
        redisplay.  -1 if the mark is not valid or active.  */
     ptrdiff_t last_mark;
@@ -337,19 +322,6 @@ struct window
     /* Vertical cursor position as of last update that completed
        without pause.  This is the position of last_point.  */
     int last_cursor_vpos;
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-    /* Cursor type of last cursor drawn on the window.  */
-    enum text_cursor_kinds phys_cursor_type;
-
-    /* Width of the cursor above.  */
-    int phys_cursor_width;
-
-    /* This is handy for undrawing the cursor.  */
-    int phys_cursor_ascent, phys_cursor_height;
-
-#endif /* HAVE_WINDOW_SYSTEM */
 
     /* Width of left and right fringes, in pixels.
        A value of -1 means use frame values.  */
@@ -766,32 +738,14 @@ wset_next_buffers (struct window *w, Lisp_Object val)
    + WINDOW_RIGHT_PIXEL_EDGE (W))
 
 /* True if W is a menu bar window.  */
-#if defined HAVE_WINDOW_SYSTEM && !defined HAVE_EXT_MENU_BAR
-#define WINDOW_MENU_BAR_P(W) \
-  (WINDOWP (WINDOW_XFRAME (W)->menu_bar_window) \
-   && (W) == XWINDOW (WINDOW_XFRAME (W)->menu_bar_window))
-#else /* !HAVE_WINDOW_SYSTEM || HAVE_EXT_MENU_BAR */
 /* No menu bar windows if X toolkit is in use.  */
 #define WINDOW_MENU_BAR_P(W) false
-#endif /* HAVE_WINDOW_SYSTEM && !HAVE_EXT_MENU_BAR */
 
 /* True if W is a tab bar window.  */
-#if defined (HAVE_WINDOW_SYSTEM)
-# define WINDOW_TAB_BAR_P(W) \
-   (WINDOWP (WINDOW_XFRAME (W)->tab_bar_window) \
-    && (W) == XWINDOW (WINDOW_XFRAME (W)->tab_bar_window))
-#else
 # define WINDOW_TAB_BAR_P(W) false
-#endif
 
 /* True if W is a tool bar window.  */
-#if defined (HAVE_WINDOW_SYSTEM) && ! defined (HAVE_EXT_TOOL_BAR)
-#define WINDOW_TOOL_BAR_P(W) \
-  (WINDOWP (WINDOW_XFRAME (W)->tool_bar_window) \
-   && (W) == XWINDOW (WINDOW_XFRAME (W)->tool_bar_window))
-#else
 #define WINDOW_TOOL_BAR_P(W) false
-#endif
 
 /* Return the frame y-position at which window W starts.  */
 #define WINDOW_TOP_EDGE_Y(W) \
@@ -895,13 +849,7 @@ wset_next_buffers (struct window *w, Lisp_Object val)
   (WINDOW_HAS_VERTICAL_SCROLL_BAR_ON_LEFT (W)		\
    || WINDOW_HAS_VERTICAL_SCROLL_BAR_ON_RIGHT (W))
 
-#if (defined (HAVE_WINDOW_SYSTEM)					\
-     && ((defined (USE_TOOLKIT_SCROLL_BARS))	\
-	 || defined (HAVE_NTGUI)))
-# define USE_HORIZONTAL_SCROLL_BARS true
-#else
 # define USE_HORIZONTAL_SCROLL_BARS false
-#endif
 
 /* Say whether horizontal scroll bars are currently enabled for window
    W.  Horizontal scrollbars exist for toolkit versions only.  */

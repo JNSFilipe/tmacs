@@ -40,10 +40,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "termhooks.h"
 #include "pdumper.h"
 
-#ifdef HAVE_WINDOW_SYSTEM
-#include TERM_HEADER
-#endif /* HAVE_WINDOW_SYSTEM */
-
 #define DEFAULT_ENCODING Qiso8859_1
 
 /* Vector of Vfont_weight_table, Vfont_slant_table, and Vfont_width_table. */
@@ -178,33 +174,8 @@ font_make_entity (void)
 			      FONT_ENTITY_MAX, FONT_ENTITY_MAX, PVEC_FONT));
   XSETFONT (font_entity, entity);
 
-#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
-  entity->is_android = false;
-#endif
-
   return font_entity;
 }
-
-#ifdef HAVE_ANDROID
-
-Lisp_Object
-font_make_entity_android (int size)
-{
-  Lisp_Object font_entity;
-  struct font_entity *entity
-    = ((struct font_entity *)
-       allocate_pseudovector (size, FONT_ENTITY_MAX, FONT_ENTITY_MAX,
-			      PVEC_FONT));
-
-#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
-  entity->is_android = true;
-#endif
-
-  XSETFONT (font_entity, entity);
-  return font_entity;
-}
-
-#endif
 
 /* Create a font-object whose structure size is SIZE.  If ENTITY is
    not nil, copy properties from ENTITY to the font-object.  If
@@ -238,44 +209,6 @@ font_make_object (int size, Lisp_Object entity, int pixelsize)
     font->props[FONT_SIZE_INDEX] = make_fixnum (pixelsize);
   return font_object;
 }
-
-#if defined (HAVE_XFT) || defined (HAVE_FREETYPE) || defined (HAVE_NS)
-
-static int font_unparse_fcname (Lisp_Object, int, char *, int);
-
-/* Like above, but also set `type', `name' and `fullname' properties
-   of font-object.  */
-
-Lisp_Object
-font_build_object (int vectorsize, Lisp_Object type,
-		   Lisp_Object entity, double pixelsize)
-{
-  int len;
-  char name[256];
-  char *xlfd_name;
-  Lisp_Object font_object;
-
-  font_object = font_make_object (vectorsize, entity, pixelsize);
-
-  ASET (font_object, FONT_TYPE_INDEX, type);
-  xlfd_name = font_dynamic_unparse_xlfd (entity, pixelsize);
-
-  if (xlfd_name)
-    {
-      ASET (font_object, FONT_NAME_INDEX, build_string (xlfd_name));
-      xfree (xlfd_name);
-    }
-
-  len = font_unparse_fcname (entity, pixelsize, name, sizeof name);
-  if (len > 0)
-    ASET (font_object, FONT_FULLNAME_INDEX, make_string (name, len));
-  else
-    ASET (font_object, FONT_FULLNAME_INDEX,
-	  AREF (font_object, FONT_NAME_INDEX));
-  return font_object;
-}
-
-#endif /* HAVE_XFT || HAVE_FREETYPE || HAVE_NS */
 
 static int font_pixel_size (struct frame *f, Lisp_Object);
 static Lisp_Object font_open_entity (struct frame *, Lisp_Object, int);
@@ -338,29 +271,6 @@ font_intern_prop (const char *str, ptrdiff_t len, bool force_symbol)
 static int
 font_pixel_size (struct frame *f, Lisp_Object spec)
 {
-#ifdef HAVE_WINDOW_SYSTEM
-  Lisp_Object size = AREF (spec, FONT_SIZE_INDEX);
-  double point_size;
-  int dpi, pixel_size;
-  Lisp_Object val;
-
-  if (FIXNUMP (size))
-    return XFIXNUM (size);
-  if (NILP (size))
-    return 0;
-  if (FRAME_WINDOW_P (f))
-    {
-      eassert (FLOATP (size));
-      point_size = XFLOAT_DATA (size);
-      val = AREF (spec, FONT_DPI_INDEX);
-      if (FIXNUMP (val))
-	dpi = XFIXNUM (val);
-      else
-	dpi = FRAME_RES (f);
-      pixel_size = POINT_TO_PIXEL (point_size, dpi);
-      return pixel_size;
-    }
-#endif
   return 1;
 }
 
@@ -1644,19 +1554,6 @@ font_parse_fcname (char *name, ptrdiff_t len, Lisp_Object font)
 	  bool decimal = 0, size_found = 1;
 	  for (q = p + 1; *q && *q != ':'; q++)
 	    {
-#ifdef HAVE_NTGUI
-	      /* MS-Windows has several CJK fonts whose name ends in
-                 "-ExtB".  It also has fonts whose names end in "-R" or
-                 "-B", and one font whose name ends in "-SB".  */
-	      if (q == p + 1 && (strncmp (q, "ExtB", 4) == 0
-				 || strncmp (q, "R", 1) == 0
-				 || strncmp (q, "B", 1) == 0
-				 || strncmp (q, "SB", 2) == 0))
-		{
-		  size_found = 0;
-		  break;
-		}
-#endif
 	      if (! c_isdigit (*q))
 		{
 		  if (*q != '.' || decimal)
@@ -1871,136 +1768,6 @@ font_parse_fcname (char *name, ptrdiff_t len, Lisp_Object font)
   return 0;
 }
 
-#if defined HAVE_XFT || defined HAVE_FREETYPE || defined HAVE_NS
-
-/* Store fontconfig's font name of FONT (font-spec or font-entity) in
-   NAME (NBYTES length), and return the name length.  If
-   FONT_SIZE_INDEX of FONT is 0, use PIXEL_SIZE instead.
-   Return a negative value on error.  */
-
-static int
-font_unparse_fcname (Lisp_Object font, int pixel_size, char *name, int nbytes)
-{
-  Lisp_Object family, foundry;
-  Lisp_Object val;
-  int point_size;
-  int i;
-  char *p;
-  char *lim;
-  Lisp_Object styles[3];
-  const char *style_names[3] = { "weight", "slant", "width" };
-
-  family = AREF (font, FONT_FAMILY_INDEX);
-  if (! NILP (family))
-    {
-      if (SYMBOLP (family))
-	family = SYMBOL_NAME (family);
-      else
-	family = Qnil;
-    }
-
-  val = AREF (font, FONT_SIZE_INDEX);
-  if (FIXNUMP (val))
-    {
-      if (XFIXNUM (val) != 0)
-	pixel_size = XFIXNUM (val);
-      point_size = -1;
-    }
-  else
-    {
-      eassert (FLOATP (val));
-      pixel_size = -1;
-      point_size = (int) XFLOAT_DATA (val);
-    }
-
-  foundry = AREF (font, FONT_FOUNDRY_INDEX);
-  if (! NILP (foundry))
-    {
-      if (SYMBOLP (foundry))
-	foundry = SYMBOL_NAME (foundry);
-      else
-	foundry = Qnil;
-    }
-
-  for (i = 0; i < 3; i++)
-    styles[i] = font_style_symbolic (font, FONT_WEIGHT_INDEX + i, 0);
-
-  p = name;
-  lim = name + nbytes;
-  if (! NILP (family))
-    {
-      int len = snprintf (p, lim - p, "%s", SSDATA (family));
-      if (! (0 <= len && len < lim - p))
-	return -1;
-      p += len;
-    }
-  if (point_size > 0)
-    {
-      int len = snprintf (p, lim - p, &"-%d"[p == name], point_size);
-      if (! (0 <= len && len < lim - p))
-	return -1;
-      p += len;
-    }
-  else if (pixel_size > 0)
-    {
-      int len = snprintf (p, lim - p, ":pixelsize=%d", pixel_size);
-      if (! (0 <= len && len < lim - p))
-	return -1;
-      p += len;
-    }
-  if (! NILP (AREF (font, FONT_FOUNDRY_INDEX)))
-    {
-      int len = snprintf (p, lim - p, ":foundry=%s",
-			  SSDATA (SYMBOL_NAME (AREF (font,
-						     FONT_FOUNDRY_INDEX))));
-      if (! (0 <= len && len < lim - p))
-	return -1;
-      p += len;
-    }
-  for (i = 0; i < 3; i++)
-    if (! NILP (styles[i]))
-      {
-	int len = snprintf (p, lim - p, ":%s=%s", style_names[i],
-			    SSDATA (SYMBOL_NAME (styles[i])));
-	if (! (0 <= len && len < lim - p))
-	  return -1;
-	p += len;
-      }
-
-  if (FIXNUMP (AREF (font, FONT_DPI_INDEX)))
-    {
-      int len = snprintf (p, lim - p, ":dpi=%"pI"d",
-			  XFIXNUM (AREF (font, FONT_DPI_INDEX)));
-      if (! (0 <= len && len < lim - p))
-	return -1;
-      p += len;
-    }
-
-  if (FIXNUMP (AREF (font, FONT_SPACING_INDEX)))
-    {
-      int len = snprintf (p, lim - p, ":spacing=%"pI"d",
-			  XFIXNUM (AREF (font, FONT_SPACING_INDEX)));
-      if (! (0 <= len && len < lim - p))
-	return -1;
-      p += len;
-    }
-
-  if (FIXNUMP (AREF (font, FONT_AVGWIDTH_INDEX)))
-    {
-      int len = snprintf (p, lim - p,
-			  (XFIXNUM (AREF (font, FONT_AVGWIDTH_INDEX)) == 0
-			   ? ":scalable=true"
-			   : ":scalable=false"));
-      if (! (0 <= len && len < lim - p))
-	return -1;
-      p += len;
-    }
-
-  return (p - name);
-}
-
-#endif
-
 /* Parse NAME (null terminated) and store information in FONT
    (font-spec or font-entity).  If NAME is successfully parsed, return
    0.  Otherwise return -1.  */
@@ -2031,15 +1798,6 @@ font_parse_family_registry (Lisp_Object family, Lisp_Object registry, Lisp_Objec
       len = SBYTES (family);
       p0 = SSDATA (family);
       p1 = strchr (p0, '-');
-#ifdef HAVE_NTGUI
-      /* MS-Windows has fonts whose family name ends in "-ExtB" and
-         other suffixes which include a hyphen.  */
-      if (p1 && (strcmp (p1, "-ExtB") == 0
-		 || strcmp (p1, "-R") == 0
-		 || strcmp (p1, "-B") == 0
-		 || strcmp (p1, "-SB") == 0))
-	p1 = NULL;
-#endif
       if (p1)
 	{
 	  if ((*p0 != '*' && p1 - p0 > 0)
@@ -2747,20 +2505,6 @@ font_delete_unmatched (Lisp_Object vec, Lisp_Object spec, int size)
 		  int candidate = XFIXNUM (AREF (entity, prop)) >> 8;
 
 		  if (candidate != required
-#ifdef HAVE_NTGUI
-		      /* A kludge for w32 font search, where listing a
-			 family returns only 4 standard weights: regular,
-			 italic, bold, bold-italic.  For other values one
-			 must specify the font, not just the family in the
-			 :family attribute of the face.  But specifying
-			 :family in the face attributes looks for regular
-			 weight, so if we require exact match, the
-			 non-regular font will be rejected.  So we relax
-			 the accuracy of the match here, and let
-			 font_sort_entities find the best match.  */
-		      && (prop != FONT_WEIGHT_INDEX
-			  || eabs (candidate - required) > 100)
-#endif
 		      )
 		    prop = FONT_SPEC_MAX;
 		}
@@ -2986,34 +2730,12 @@ font_open_entity (struct frame *f, Lisp_Object entity, int pixel_size)
 	Fcons (font_object, AREF (entity, FONT_OBJLIST_INDEX)));
 
   font = XFONT_OBJECT (font_object);
-#ifdef HAVE_WINDOW_SYSTEM
-  int min_width = (font->min_width ? font->min_width
-		   : font->average_width ? font->average_width
-		   : font->space_width ? font->space_width
-		   : 1);
-#endif
 
   int font_ascent, font_descent;
   get_font_ascent_descent (font, &font_ascent, &font_descent);
   height = font_ascent + font_descent;
   if (height <= 0)
     height = 1;
-#ifdef HAVE_WINDOW_SYSTEM
-  FRAME_DISPLAY_INFO (f)->n_fonts++;
-  if (FRAME_DISPLAY_INFO (f)->n_fonts == 1)
-    {
-      FRAME_SMALLEST_CHAR_WIDTH (f) = min_width;
-      FRAME_SMALLEST_FONT_HEIGHT (f) = height;
-      f->fonts_changed = 1;
-    }
-  else
-    {
-      if (FRAME_SMALLEST_CHAR_WIDTH (f) > min_width)
-	FRAME_SMALLEST_CHAR_WIDTH (f) = min_width, f->fonts_changed = 1;
-      if (FRAME_SMALLEST_FONT_HEIGHT (f) > height)
-	FRAME_SMALLEST_FONT_HEIGHT (f) = height, f->fonts_changed = 1;
-    }
-#endif
 
   return font_object;
 }
@@ -3031,10 +2753,6 @@ font_close_object (struct frame *f, Lisp_Object font_object)
     return;
   FONT_ADD_LOG ("close", font_object, Qnil);
   font->driver->close_font (font);
-#ifdef HAVE_WINDOW_SYSTEM
-  eassert (FRAME_DISPLAY_INFO (f)->n_fonts);
-  FRAME_DISPLAY_INFO (f)->n_fonts--;
-#endif
 }
 
 
@@ -3413,15 +3131,6 @@ font_open_for_lface (struct frame *f, Lisp_Object entity, Lisp_Object *attrs, Li
 
 	  pt /= 10;
 	  size = POINT_TO_PIXEL (pt, FRAME_RES (f));
-#ifdef HAVE_NS
-	  if (size == 0)
-	    {
-	      Lisp_Object ffsize = get_frame_param (f, Qfontsize);
-	      size = (NUMBERP (ffsize)
-		      ? POINT_TO_PIXEL (XFLOATINT (ffsize), FRAME_RES (f))
-		      : 0);
-	    }
-#endif
 	}
       size *= font_rescale_ratio (entity);
     }
@@ -3526,11 +3235,7 @@ font_open_by_spec (struct frame *f, Lisp_Object spec)
   attrs[LFACE_FAMILY_INDEX] = attrs[LFACE_FOUNDRY_INDEX] = Qnil;
   attrs[LFACE_SWIDTH_INDEX] = attrs[LFACE_WEIGHT_INDEX]
     = attrs[LFACE_SLANT_INDEX] = Qnormal;
-#ifndef HAVE_NS
   attrs[LFACE_HEIGHT_INDEX] = make_fixnum (120);
-#else
-  attrs[LFACE_HEIGHT_INDEX] = make_fixnum (0);
-#endif
   attrs[LFACE_FONT_INDEX] = Qnil;
 
   return font_load_for_lface (f, attrs, spec);
@@ -3570,12 +3275,6 @@ register_font_driver (struct font_driver const *driver, struct frame *f)
 {
   struct font_driver_list *root = f ? f->font_driver_list : font_driver_list;
   struct font_driver_list *prev, *list;
-
-#ifdef HAVE_WINDOW_SYSTEM
-  if (f && ! driver->draw)
-    error ("Unusable font driver for a frame: %s",
-	   SDATA (SYMBOL_NAME (driver->type)));
-#endif /* HAVE_WINDOW_SYSTEM */
 
   for (prev = NULL, list = root; list; prev = list, list = list->next)
     if (EQ (list->driver->type, driver->type))
@@ -3729,41 +3428,6 @@ font_update_drivers (struct frame *f, Lisp_Object new_drivers)
   return active_drivers;
 }
 
-#if (defined HAVE_XFT || defined HAVE_FREETYPE) && !defined USE_CAIRO
-
-static void
-fset_font_data (struct frame *f, Lisp_Object val)
-{
-  f->font_data = val;
-}
-
-void
-font_put_frame_data (struct frame *f, Lisp_Object driver, void *data)
-{
-  Lisp_Object val = assq_no_quit (driver, f->font_data);
-
-  if (!data)
-    fset_font_data (f, Fdelq (val, f->font_data));
-  else
-    {
-      if (NILP (val))
-	fset_font_data (f, Fcons (Fcons (driver, make_mint_ptr (data)),
-				  f->font_data));
-      else
-	XSETCDR (val, make_mint_ptr (data));
-    }
-}
-
-void *
-font_get_frame_data (struct frame *f, Lisp_Object driver)
-{
-  Lisp_Object val = assq_no_quit (driver, f->font_data);
-
-  return NILP (val) ? NULL : xmint_pointer (XCDR (val));
-}
-
-#endif /* (HAVE_XFT || HAVE_FREETYPE) && !USE_CAIRO */
-
 /* Sets attributes on a font.  Any properties that appear in ALIST and
    BOOLEAN_PROPERTIES or NON_BOOLEAN_PROPERTIES are set on the font.
    BOOLEAN_PROPERTIES and NON_BOOLEAN_PROPERTIES are NULL-terminated
@@ -3890,112 +3554,6 @@ font_at (int c, ptrdiff_t pos, struct face *face, struct window *w,
   return font_object;
 }
 
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* Check if CH is a codepoint for which we should attempt to use the
-   emoji font, even if the codepoint itself has Emoji_Presentation =
-   No.  Vauto_composition_emoji_eligible_codepoints is filled in for
-   us by admin/unidata/emoji-zwj.awk.  */
-static bool
-codepoint_is_emoji_eligible (int ch)
-{
-  if (EQ (CHAR_TABLE_REF (Vchar_script_table, ch), Qemoji))
-    return true;
-
-  if (! NILP (Fmemq (make_fixnum (ch),
-		     Vauto_composition_emoji_eligible_codepoints)))
-    return true;
-
-  return false;
-}
-
-/* Check how many characters after character/byte position POS/POS_BYTE
-   (at most to *LIMIT) can be displayed by the same font in the window W.
-   FACE, if non-NULL, is the face selected for the character at POS.
-   If STRING is not nil, it is the string to check instead of the current
-   buffer.  In that case, FACE must be not NULL.
-
-   CH is the character that actually caused the composition
-   process to start, it may be different from the character at POS.
-
-   The return value is the font-object for the character at POS.
-   *LIMIT is set to the position where that font can't be used.
-
-   It is assured that the current buffer (or STRING) is multibyte.  */
-
-Lisp_Object
-font_range (ptrdiff_t pos, ptrdiff_t pos_byte, ptrdiff_t *limit,
-	    struct window *w, struct face *face, Lisp_Object string,
-	    int ch)
-{
-  ptrdiff_t ignore;
-  int c;
-  Lisp_Object font_object = Qnil;
-  struct frame *f = XFRAME (w->frame);
-
-  if (!face)
-    {
-      int face_id;
-
-      if (NILP (string))
-	  face_id = face_at_buffer_position (w, pos, &ignore, *limit,
-	                                     false, -1, 0);
-      else
-	{
-	  face_id =
-	    NILP (Vface_remapping_alist)
-	    ? DEFAULT_FACE_ID
-	    : lookup_basic_face (w, f, DEFAULT_FACE_ID);
-
-	  face_id = face_at_string_position (w, string, pos, 0, &ignore,
-	                                     face_id, false, 0);
-	}
-      face = FACE_FROM_ID (f, face_id);
-    }
-
-  /* If the composition was triggered by an emoji, use a character
-     from 'script-representative-chars', rather than the first
-     character in the string, to determine the font to use.  */
-  if (codepoint_is_emoji_eligible (ch))
-    {
-      Lisp_Object val = assq_no_quit (Qemoji, Vscript_representative_chars);
-      if (CONSP (val))
-	{
-	  val = XCDR (val);
-	  if (CONSP (val))
-	    val = XCAR (val);
-	  else if (VECTORP (val))
-	    val = AREF (val, 0);
-	  font_object = font_for_char (face, XFIXNAT (val), pos, string);
-	}
-    }
-
-  while (pos < *limit)
-    {
-      c = (NILP (string)
-	   ? fetch_char_advance_no_check (&pos, &pos_byte)
-	   : fetch_string_char_advance_no_check (string, &pos, &pos_byte));
-      Lisp_Object category = CHAR_TABLE_REF (Vunicode_category_table, c);
-      if (FIXNUMP (category)
-	  && (XFIXNUM (category) == UNICODE_CATEGORY_Cf
-	      || CHAR_VARIATION_SELECTOR_P (c)))
-	continue;
-      if (NILP (font_object))
-	{
-	  font_object = font_for_char (face, c, pos - 1, string);
-	  if (NILP (font_object))
-	    return Qnil;
-	  continue;
-	}
-      if (font_encode_char (font_object, c) == FONT_INVALID_CODE)
-	*limit = pos - 1;
-    }
-  return font_object;
-}
-#endif
-
-
 /* Lisp API.  */
 
 DEFUN ("fontp", Ffontp, Sfontp, 1, 2, 0,
@@ -4274,88 +3832,6 @@ for the specific meanings as below:
     val = Fcdr (val);
   return val;
 }
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-DEFUN ("font-face-attributes", Ffont_face_attributes, Sfont_face_attributes, 1, 2, 0,
-       doc: /* Return a plist of face attributes generated by FONT.
-FONT is a font name, a font-spec, a font-entity, or a font-object.
-The return value is a list of the form
-
-\(:family FAMILY :height HEIGHT :weight WEIGHT :slant SLANT :width WIDTH)
-
-where FAMILY, HEIGHT, WEIGHT, SLANT, and WIDTH are face attribute values
-compatible with `set-face-attribute'.  Some of these key-attribute pairs
-may be omitted from the list if they are not specified by FONT.
-
-The optional argument FRAME specifies the frame that the face attributes
-are to be displayed on.  If omitted, the selected frame is used.  */)
-  (Lisp_Object font, Lisp_Object frame)
-{
-  struct frame *f = decode_live_frame (frame);
-  Lisp_Object plist[10];
-  Lisp_Object val;
-  int n = 0;
-
-  if (STRINGP (font))
-    {
-      int fontset = fs_query_fontset (font, 0);
-      Lisp_Object name = font;
-      if (fontset >= 0)
-	font = fontset_ascii (fontset);
-      font = font_spec_from_name (name);
-      if (! FONTP (font))
-	signal_error ("Invalid font name", name);
-    }
-  else if (! FONTP (font))
-    signal_error ("Invalid font object", font);
-
-  val = AREF (font, FONT_FAMILY_INDEX);
-  if (! NILP (val))
-    {
-      plist[n++] = QCfamily;
-      plist[n++] = SYMBOL_NAME (val);
-    }
-
-  val = AREF (font, FONT_SIZE_INDEX);
-  if (FIXNUMP (val))
-    {
-      Lisp_Object font_dpi = AREF (font, FONT_DPI_INDEX);
-      int dpi = FIXNUMP (font_dpi) ? XFIXNUM (font_dpi) : FRAME_RES (f);
-      plist[n++] = QCheight;
-      plist[n++] = make_fixnum (PIXEL_TO_POINT (XFIXNUM (val) * 10, dpi));
-    }
-  else if (FLOATP (val))
-    {
-      plist[n++] = QCheight;
-      plist[n++] = make_fixnum (10 * (int) XFLOAT_DATA (val));
-    }
-
-  val = FONT_WEIGHT_FOR_FACE (font);
-  if (! NILP (val))
-    {
-      plist[n++] = QCweight;
-      plist[n++] = val;
-    }
-
-  val = FONT_SLANT_FOR_FACE (font);
-  if (! NILP (val))
-    {
-      plist[n++] = QCslant;
-      plist[n++] = val;
-    }
-
-  val = FONT_WIDTH_FOR_FACE (font);
-  if (! NILP (val))
-    {
-      plist[n++] = QCwidth;
-      plist[n++] = val;
-    }
-
-  return Flist (n, plist);
-}
-
-#endif
 
 DEFUN ("font-put", Ffont_put, Sfont_put, 3, 3, 0,
        doc: /* Set one property of FONT: give property KEY value VAL.
@@ -4944,201 +4420,6 @@ check_otf_features (Lisp_Object otf_features)
     }
 }
 
-#ifdef HAVE_LIBOTF
-#include <otf.h>
-
-Lisp_Object otf_list;
-
-static Lisp_Object
-otf_tag_symbol (OTF_Tag tag)
-{
-  char name[5];
-
-  OTF_tag_name (tag, name);
-  return Fintern (make_unibyte_string (name, 4), Qnil);
-}
-
-static OTF *
-otf_open (Lisp_Object file)
-{
-  Lisp_Object val = Fassoc (file, otf_list, Qnil);
-  OTF *otf;
-
-  if (! NILP (val))
-    otf = xmint_pointer (XCDR (val));
-  else
-    {
-      otf = STRINGP (file) ? OTF_open (SSDATA (file)) : NULL;
-      val = make_mint_ptr (otf);
-      otf_list = Fcons (Fcons (file, val), otf_list);
-    }
-  return otf;
-}
-
-
-/* Return a list describing which scripts/languages FONT supports by
-   which GSUB/GPOS features of OpenType tables.  See the comment of
-   (struct font_driver).otf_capability.  */
-
-Lisp_Object
-font_otf_capability (struct font *font)
-{
-  OTF *otf;
-  Lisp_Object capability = Fcons (Qnil, Qnil);
-  int i;
-
-  otf = otf_open (font->props[FONT_FILE_INDEX]);
-  if (! otf)
-    return Qnil;
-  for (i = 0; i < 2; i++)
-    {
-      OTF_GSUB_GPOS *gsub_gpos;
-      Lisp_Object script_list = Qnil;
-      int j;
-
-      if (OTF_get_features (otf, i == 0) < 0)
-	continue;
-      gsub_gpos = i == 0 ? otf->gsub : otf->gpos;
-      for (j = gsub_gpos->ScriptList.ScriptCount - 1; j >= 0; j--)
-	{
-	  OTF_Script *script = gsub_gpos->ScriptList.Script + j;
-	  Lisp_Object langsys_list = Qnil;
-	  Lisp_Object script_tag = otf_tag_symbol (script->ScriptTag);
-	  int k;
-
-	  for (k = script->LangSysCount; k >= 0; k--)
-	    {
-	      OTF_LangSys *langsys;
-	      Lisp_Object feature_list = Qnil;
-	      Lisp_Object langsys_tag;
-	      int l;
-
-	      if (k == script->LangSysCount)
-		{
-		  langsys = &script->DefaultLangSys;
-		  langsys_tag = Qnil;
-		}
-	      else
-		{
-		  langsys = script->LangSys + k;
-		  langsys_tag
-		    = otf_tag_symbol (script->LangSysRecord[k].LangSysTag);
-		}
-	      for (l = langsys->FeatureCount - 1; l >= 0; l--)
-		{
-		  OTF_Feature *feature
-		    = gsub_gpos->FeatureList.Feature + langsys->FeatureIndex[l];
-		  Lisp_Object feature_tag
-		    = otf_tag_symbol (feature->FeatureTag);
-
-		  feature_list = Fcons (feature_tag, feature_list);
-		}
-	      langsys_list = Fcons (Fcons (langsys_tag, feature_list),
-				    langsys_list);
-	    }
-	  script_list = Fcons (Fcons (script_tag, langsys_list),
-			       script_list);
-	}
-
-      if (i == 0)
-	XSETCAR (capability, script_list);
-      else
-	XSETCDR (capability, script_list);
-    }
-
-  return capability;
-}
-
-/* Parse OTF features in SPEC and write a proper features spec string
-   in FEATURES for the call of OTF_drive_gsub/gpos (of libotf).  It is
-   assured that the sufficient memory has already allocated for
-   FEATURES.  */
-
-static void
-generate_otf_features (Lisp_Object spec, char *features)
-{
-  Lisp_Object val;
-  char *p;
-  bool asterisk;
-
-  p = features;
-  *p = '\0';
-  for (asterisk = 0; CONSP (spec); spec = XCDR (spec))
-    {
-      val = XCAR (spec);
-      CHECK_SYMBOL (val);
-      if (p > features)
-	*p++ = ',';
-      if (SREF (SYMBOL_NAME (val), 0) == '*')
-	{
-	  asterisk = 1;
-	  *p++ = '*';
-	}
-      else if (! asterisk)
-	{
-	  val = SYMBOL_NAME (val);
-	  p += esprintf (p, "%s", SDATA (val));
-	}
-      else
-	{
-	  val = SYMBOL_NAME (val);
-	  p += esprintf (p, "~%s", SDATA (val));
-	}
-    }
-  if (CONSP (spec))
-    error ("OTF spec too long");
-}
-
-Lisp_Object
-font_otf_DeviceTable (OTF_DeviceTable *device_table)
-{
-  int len = device_table->StartSize - device_table->EndSize + 1;
-
-  return Fcons (make_fixnum (len),
-		make_unibyte_string (device_table->DeltaValue, len));
-}
-
-Lisp_Object
-font_otf_ValueRecord (int value_format, OTF_ValueRecord *value_record)
-{
-  Lisp_Object val = make_nil_vector (8);
-
-  if (value_format & OTF_XPlacement)
-    ASET (val, 0, make_fixnum (value_record->XPlacement));
-  if (value_format & OTF_YPlacement)
-    ASET (val, 1, make_fixnum (value_record->YPlacement));
-  if (value_format & OTF_XAdvance)
-    ASET (val, 2, make_fixnum (value_record->XAdvance));
-  if (value_format & OTF_YAdvance)
-    ASET (val, 3, make_fixnum (value_record->YAdvance));
-  if (value_format & OTF_XPlaDevice)
-    ASET (val, 4, font_otf_DeviceTable (&value_record->XPlaDevice));
-  if (value_format & OTF_YPlaDevice)
-    ASET (val, 4, font_otf_DeviceTable (&value_record->YPlaDevice));
-  if (value_format & OTF_XAdvDevice)
-    ASET (val, 4, font_otf_DeviceTable (&value_record->XAdvDevice));
-  if (value_format & OTF_YAdvDevice)
-    ASET (val, 4, font_otf_DeviceTable (&value_record->YAdvDevice));
-  return val;
-}
-
-Lisp_Object
-font_otf_Anchor (OTF_Anchor *anchor)
-{
-  Lisp_Object val = make_nil_vector (anchor->AnchorFormat + 1);
-  ASET (val, 0, make_fixnum (anchor->XCoordinate));
-  ASET (val, 1, make_fixnum (anchor->YCoordinate));
-  if (anchor->AnchorFormat == 2)
-    ASET (val, 2, make_fixnum (anchor->f.f1.AnchorPoint));
-  else
-    {
-      ASET (val, 3, font_otf_DeviceTable (&anchor->f.f2.XDeviceTable));
-      ASET (val, 4, font_otf_DeviceTable (&anchor->f.f2.YDeviceTable));
-    }
-  return val;
-}
-#endif	/* HAVE_LIBOTF */
-
 DEFUN ("font-drive-otf", Ffont_drive_otf, Sfont_drive_otf, 6, 6, 0,
        doc: /* Apply OpenType features on glyph-string GSTRING-IN.
 OTF-FEATURES specifies which features to apply in this format:
@@ -5599,129 +4880,11 @@ DEFUN ("frame-font-cache", Fframe_font_cache, Sframe_font_cache, 0, 1, 0,
 If FRAME is omitted or nil, use the selected frame.  */)
   (Lisp_Object frame)
 {
-#ifdef HAVE_WINDOW_SYSTEM
-  struct frame *f = decode_live_frame (frame);
-
-  if (FRAME_WINDOW_P (f))
-    return FRAME_DISPLAY_INFO (f)->name_list_element;
-  else
-#endif
     return Qnil;
 }
 
 #endif	/* FONT_DEBUG */
 
-#ifdef HAVE_WINDOW_SYSTEM
-
-DEFUN ("font-info", Ffont_info, Sfont_info, 1, 2, 0,
-       doc: /* Return information about a font named NAME on frame FRAME.
-If FRAME is omitted or nil, use the selected frame.
-
-The returned value is a vector of 14 elements:
-  [ OPENED-NAME FULL-NAME SIZE HEIGHT BASELINE-OFFSET RELATIVE-COMPOSE
-    DEFAULT-ASCENT MAX-WIDTH ASCENT DESCENT SPACE-WIDTH AVERAGE-WIDTH
-    FILENAME CAPABILITY ]
-where
-  OPENED-NAME is the name used for opening the font,
-  FULL-NAME is the full name of the font,
-  SIZE is the pixelsize of the font,
-  HEIGHT is the pixel-height of the font (i.e., ascent + descent),
-  BASELINE-OFFSET is the upward offset pixels from ASCII baseline,
-  RELATIVE-COMPOSE and DEFAULT-ASCENT are the numbers controlling
-    how to compose characters,
-  MAX-WIDTH is the maximum advance width of the font,
-  ASCENT, DESCENT, SPACE-WIDTH, and AVERAGE-WIDTH are metrics of
-    the font in pixels,
-  FILENAME is the font file name, a string (or nil if the font backend
-    doesn't provide a file name).
-  CAPABILITY is a list whose first element is a symbol representing the
-    font format, one of `x', `opentype', `truetype', `type1', `pcf', or `bdf'.
-    The remaining elements describe the details of the font capabilities,
-    as follows:
-
-      If the font is OpenType font, the form of the list is
-        (opentype GSUB GPOS)
-      where GSUB shows which "GSUB" features the font supports, and GPOS
-      shows which "GPOS" features the font supports.  Both GSUB and GPOS are
-      lists of the form:
-	((SCRIPT (LANGSYS FEATURE ...) ...) ...)
-
-      where
-        SCRIPT is a symbol representing OpenType script tag.
-        LANGSYS is a symbol representing OpenType langsys tag, or nil
-         representing the default langsys.
-        FEATURE is a symbol representing OpenType feature tag.
-
-      If the font is not an OpenType font, there are no elements
-      in CAPABILITY except the font format symbol.
-
-If the named font cannot be opened and loaded, return nil.  */)
-  (Lisp_Object name, Lisp_Object frame)
-{
-  struct frame *f;
-  struct font *font;
-  Lisp_Object info;
-  Lisp_Object font_object;
-
-  if (! FONTP (name))
-    CHECK_STRING (name);
-  f = decode_window_system_frame (frame);
-
-  if (STRINGP (name))
-    {
-      int fontset = fs_query_fontset (name, 0);
-
-      if (fontset >= 0)
-	name = fontset_ascii (fontset);
-      font_object = font_open_by_name (f, name);
-    }
-  else if (FONT_OBJECT_P (name))
-    font_object = name;
-  else if (FONT_ENTITY_P (name))
-    font_object = font_open_entity (f, name, 0);
-  else
-    {
-      struct face *face = FACE_FROM_ID (f, DEFAULT_FACE_ID);
-      Lisp_Object entity = font_matching_entity (f, face->lface, name);
-
-      font_object = ! NILP (entity) ? font_open_entity (f, entity, 0) : Qnil;
-    }
-  if (NILP (font_object))
-    return Qnil;
-  font = XFONT_OBJECT (font_object);
-
-  /* Sanity check to make sure we have initialized max_width.  */
-  eassert (XFONT_OBJECT (font_object)->max_width < 1024 * 1024 * 1024);
-
-  info = CALLN (Fvector,
-		AREF (font_object, FONT_NAME_INDEX),
-		AREF (font_object, FONT_FULLNAME_INDEX),
-		make_fixnum (font->pixel_size),
-		make_fixnum (font->height),
-		make_fixnum (font->baseline_offset),
-		make_fixnum (font->relative_compose),
-		make_fixnum (font->default_ascent),
-		make_fixnum (font->max_width),
-		make_fixnum (font->ascent),
-		make_fixnum (font->descent),
-		make_fixnum (font->space_width),
-		make_fixnum (font->average_width),
-		AREF (font_object, FONT_FILE_INDEX),
-		(font->driver->otf_capability
-		 ? Fcons (Qopentype, font->driver->otf_capability (font))
-		 : Qnil));
-
-#if 0
-  /* As font_object is still in FONT_OBJLIST of the entity, we can't
-     close it now.  Perhaps, we should manage font-objects
-     by `reference-count'.  */
-  font_close_object (f, font_object);
-#endif
-  return info;
-}
-#endif
-
-
 #define BUILD_STYLE_TABLE(TBL) build_style_table (TBL, countof (TBL))
 
 static Lisp_Object
@@ -5932,18 +5095,11 @@ syms_of_font (void)
   staticpro (&Vfont_log_deferred);
 
 #if 0
-#ifdef HAVE_LIBOTF
-  staticpro (&otf_list);
-  otf_list = Qnil;
-#endif	/* HAVE_LIBOTF */
 #endif	/* 0 */
 
   defsubr (&Sfontp);
   defsubr (&Sfont_spec);
   defsubr (&Sfont_get);
-#ifdef HAVE_WINDOW_SYSTEM
-  defsubr (&Sfont_face_attributes);
-#endif
   defsubr (&Sfont_put);
   defsubr (&Slist_fonts);
   defsubr (&Sfont_family_list);
@@ -5971,9 +5127,6 @@ syms_of_font (void)
 #endif
   defsubr (&Sframe_font_cache);
 #endif	/* FONT_DEBUG */
-#ifdef HAVE_WINDOW_SYSTEM
-  defsubr (&Sfont_info);
-#endif
 
   DEFVAR_LISP ("font-encoding-alist", Vfont_encoding_alist,
 	       doc: /*
@@ -6073,38 +5226,6 @@ By default Emacs will stop searching for a matching font at the first
 match.  */);
   query_all_font_backends = false;
 
-#ifdef HAVE_WINDOW_SYSTEM
-#ifdef HAVE_FREETYPE
-  syms_of_ftfont ();
-#ifdef HAVE_X_WINDOWS
-  syms_of_xfont ();
-#ifdef USE_CAIRO
-  syms_of_ftcrfont ();
-#else
-#ifdef HAVE_XFT
-  syms_of_xftfont ();
-#endif  /* HAVE_XFT */
-#endif  /* not USE_CAIRO */
-#else	/* not HAVE_X_WINDOWS */
-#ifdef USE_CAIRO
-  syms_of_ftcrfont ();
-#endif
-#endif	/* not HAVE_X_WINDOWS */
-#else	/* not HAVE_FREETYPE */
-#ifdef HAVE_X_WINDOWS
-  syms_of_xfont ();
-#endif	/* HAVE_X_WINDOWS */
-#endif	/* not HAVE_FREETYPE */
-#ifdef HAVE_BDFFONT
-  syms_of_bdffont ();
-#endif	/* HAVE_BDFFONT */
-#ifdef HAVE_NTGUI
-  syms_of_w32font ();
-#endif	/* HAVE_NTGUI */
-#ifdef USE_BE_CAIRO
-  syms_of_ftcrfont ();
-#endif
-#endif	/* HAVE_WINDOW_SYSTEM */
 }
 
 void

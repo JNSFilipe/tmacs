@@ -24,27 +24,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 #include "character.h"
 
-#ifdef HAVE_X_WINDOWS
-
-#include <X11/Xlib.h>
-#ifdef USE_X_TOOLKIT
-#include <X11/Intrinsic.h>
-#endif /* USE_X_TOOLKIT */
-
-#ifdef HAVE_XRENDER
-# include <X11/extensions/Xrender.h>
-#endif
-
-typedef XColor Emacs_Color;
-typedef Cursor Emacs_Cursor;
-#define No_Cursor (None)
-#ifndef USE_CAIRO
-typedef Pixmap Emacs_Pixmap;
-#endif
-typedef XRectangle Emacs_Rectangle;
-typedef XGCValues Emacs_GC;
-#else /* !HAVE_X_WINDOWS */
-
 /* XColor-like struct used by non-X code.  */
 
 typedef struct
@@ -53,14 +32,8 @@ typedef struct
   unsigned short red, green, blue;
 } Emacs_Color;
 
-#ifndef HAVE_ANDROID
 /* Accommodate X's usage of None as a null resource ID.  */
 #define No_Cursor (NULL)
-#else
-#define No_Cursor 0
-#endif
-
-#ifndef HAVE_ANDROID
 
 /* XRectangle-like struct used by non-X GUI code.  */
 typedef struct
@@ -82,21 +55,6 @@ typedef struct
 #define GCForeground 0x01
 #define GCBackground 0x02
 
-#else
-
-typedef struct android_rectangle Emacs_Rectangle;
-typedef struct android_gc_values Emacs_GC;
-
-#define GCForeground		ANDROID_GC_FOREGROUND
-#define GCBackground		ANDROID_GC_BACKGROUND
-#define GCFillStyle		ANDROID_GC_FILL_STYLE
-#define GCStipple		ANDROID_GC_STIPPLE
-#define FillOpaqueStippled	ANDROID_FILL_OPAQUE_STIPPLED
-
-#endif
-
-#endif /* HAVE_X_WINDOWS */
-
 #ifdef MSDOS
 #include "msdos.h"
 #endif
@@ -110,105 +68,10 @@ xstrcasecmp (char const *a, char const *b)
   return c_strcasecmp (a, b);
 }
 
-#ifdef HAVE_X_WINDOWS
-#include <X11/Xresource.h> /* for XrmDatabase */
-typedef struct x_display_info Display_Info;
-#ifndef USE_CAIRO
-typedef XImage *Emacs_Pix_Container;
-#endif	/* !USE_CAIRO */
-#define NativeRectangle XRectangle
-#endif
-
-#ifdef USE_CAIRO
-/* Minimal version of XImage.  */
-typedef struct
-{
-  int width, height;		/* size of image */
-  char *data;			/* pointer to image data */
-  int bytes_per_line;		/* accelerator to next line */
-  int bits_per_pixel;		/* bits per pixel (ZPixmap) */
-} *Emacs_Pix_Container;
-typedef Emacs_Pix_Container Emacs_Pixmap;
-#endif
-
-#ifdef HAVE_NTGUI
-#include "w32gui.h"
-typedef struct w32_display_info Display_Info;
-typedef XImage *Emacs_Pix_Container;
-typedef HDC Emacs_Pix_Context;
-# define PIX_CONTAINER_TO_CONTEXT(c) ((Emacs_Pix_Context) (c))
-#endif
-
-#ifdef HAVE_NS
-#include "nsgui.h"
-/* Following typedef needed to accommodate the MSDOS port, believe it or not.  */
-typedef struct ns_display_info Display_Info;
-typedef Emacs_Pixmap Emacs_Pix_Container;
-#endif
-
-#ifdef HAVE_PGTK
-#include "pgtkgui.h"
-/* Following typedef needed to accommodate the MSDOS port, believe it or not.  */
-typedef struct pgtk_display_info Display_Info;
-typedef Emacs_Pixmap XImagePtr;
-typedef XImagePtr XImagePtr_or_DC;
-#endif /* HAVE_PGTK */
-
-#ifdef HAVE_HAIKU
-#include "haikugui.h"
-typedef struct haiku_display_info Display_Info;
-typedef Emacs_Pixmap Emacs_Pix_Container;
-#endif
-
-#ifdef HAVE_ANDROID
-#include "androidgui.h"
-typedef struct android_display_info Display_Info;
-typedef struct android_image *Emacs_Pix_Container;
-#endif
-
-#ifdef HAVE_WINDOW_SYSTEM
-# include <time.h>
-# include "fontset.h"
-#endif
-
-#ifndef HAVE_WINDOW_SYSTEM
 typedef void *Emacs_Cursor;
-#endif
 
 #ifndef NativeRectangle
 #define NativeRectangle int
-#endif
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* Convert a window handle to uintptr_t.  This default uses a compound literal,
-   which is good for platforms where handles are integers, as it checks
-   types better than a cast would.  Platforms where handles are pointers
-   should override the default with a more-powerful cast.  */
-# ifndef WINDOW_HANDLE_UINTPTR
-#  define WINDOW_HANDLE_UINTPTR(h) ((uintptr_t) {(h)})
-# endif
-
-/* Ordinarily an Emacs_Pix_Context is just an Emacs_Pix_Container;
-   platforms can override this by defining the latter type
-   and defining the conversion macro PIX_CONTAINER_TO_CONTEXT.  */
-# ifndef PIX_CONTAINER_TO_CONTEXT
-typedef Emacs_Pix_Container Emacs_Pix_Context;
-#  define PIX_CONTAINER_TO_CONTEXT(c) (c)
-# endif
-
-/* ``box'' structure similar to that found in the X sample server,
-   meaning that X2 and Y2 are not actually the end of the box, but one
-   pixel past the end of the box, which makes checking for overlaps
-   less necessary.  This is convenient to use in every GUI port.  */
-
-struct gui_box
-{
-  /* Bounds of the box.  */
-  int x1, y1;
-  int x2, y2;
-};
-
 #endif
 
 /* Text cursor types.  */
@@ -603,11 +466,6 @@ struct glyph
 
     /* Image ID for image glyphs (type == IMAGE_GLYPH).  */
     int img_id;
-
-#ifdef HAVE_XWIDGETS
-    /* Xwidget ID.  */
-    uint32_t xwidget;
-#endif
 
     /* Sub-structure for type == STRETCH_GLYPH.  */
     struct
@@ -1146,11 +1004,6 @@ struct glyph_row
   /* Continuation lines width at the start of the row.  */
   int continuation_lines_width;
 
-#ifdef HAVE_WINDOW_SYSTEM
-  /* Non-NULL means the current clipping area.  This is temporarily
-     set while exposing a region.  Coordinates are frame-relative.  */
-  const Emacs_Rectangle *clip;
-#endif
 };
 
 
@@ -1355,160 +1208,6 @@ enum draw_glyphs_face
   DRAW_IMAGE_SUNKEN
 };
 
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* A sequence of glyphs to be drawn in the same face.  */
-
-struct glyph_string
-{
-  /* X-origin of the string.  */
-  int x;
-
-  /* Y-origin and y-position of the base line of this string.  */
-  int y, ybase;
-
-  /* The width of the string, not including a face extension.  */
-  int width;
-
-  /* The width of the string, including a face extension.  */
-  int background_width;
-
-  /* The height of this string.  This is the height of the line this
-     string is drawn in, and can be different from the height of the
-     font the string is drawn in.  */
-  int height;
-
-  /* Number of pixels this string overwrites in front of its x-origin.
-     This number is zero if the string has an lbearing >= 0; it is
-     -lbearing, if the string has an lbearing < 0.  */
-  int left_overhang;
-
-  /* Number of pixels this string overwrites past its right-most
-     nominal x-position, i.e. x + width.  Zero if the string's
-     rbearing is <= its nominal width, rbearing - width otherwise.  */
-  int right_overhang;
-
-  /* The frame on which the glyph string is drawn.  */
-  struct frame *f;
-
-  /* The window on which the glyph string is drawn.  */
-  struct window *w;
-
-  /* The glyph row for which this string was built.  It determines the
-     y-origin and height of the string.  */
-  struct glyph_row *row;
-
-  /* The area within row.  */
-  enum glyph_row_area area;
-
-  /* Characters to be drawn, and number of characters.  Note that
-     NCHARS can be zero if this is a composition glyph string, as
-     evidenced by FIRST_GLYPH->type.  */
-  unsigned *char2b;
-  int nchars;
-
-  /* A face-override for drawing cursors, mouse face and similar.  */
-  enum draw_glyphs_face hl;
-
-  /* Face in which this string is to be drawn.  */
-  struct face *face;
-
-  /* Font in which this string is to be drawn.  */
-  struct font *font;
-
-  /* Non-null means this string describes (part of) a static
-     composition.  */
-  struct composition *cmp;
-
-  /* If not negative, this string describes a compos.  */
-  ptrdiff_t cmp_id;
-
-  /* Start and end glyph indices in a glyph-string.  */
-  int cmp_from, cmp_to;
-
-  /* True means this glyph strings face has to be drawn to the right end
-     of the window's drawing area.  */
-  bool_bf extends_to_end_of_line_p : 1;
-
-  /* True means the background of this string has been drawn.  */
-  bool_bf background_filled_p : 1;
-
-  /* True means that the original font determined for drawing this glyph
-     string could not be loaded.  The member `font' has been set to
-     the frame's default font in this case.  */
-  bool_bf font_not_found_p : 1;
-
-  /* True means that the face in which this glyph string is drawn has a
-     stipple pattern.  */
-  bool_bf stippled_p : 1;
-
-#define OVERLAPS_PRED		(1 << 0)
-#define OVERLAPS_SUCC		(1 << 1)
-#define OVERLAPS_BOTH		(OVERLAPS_PRED | OVERLAPS_SUCC)
-#define OVERLAPS_ERASED_CURSOR 	(1 << 2)
-  /* Non-zero means only the foreground of this glyph string must be
-     drawn, and we should use the physical height of the line this
-     glyph string appears in as clip rect.  If the value is
-     OVERLAPS_ERASED_CURSOR, the clip rect is restricted to the rect
-     of the erased cursor.  OVERLAPS_PRED and OVERLAPS_SUCC mean we
-     draw overlaps with the preceding and the succeeding rows,
-     respectively.  */
-  unsigned for_overlaps : 3;
-
-  /* True means that all glyphs in this glyph string has the flag
-     padding_p set, and thus must be drawn one by one to have 1-pixel
-     width even though the logical width in the font is zero.  */
-  bool_bf padding_p : 1;
-
-  /* The GC to use for drawing this glyph string.  */
-#if defined (HAVE_X_WINDOWS)
-  GC gc;
-#elif defined HAVE_ANDROID
-  struct android_gc *gc;
-#endif
-#if defined (HAVE_NTGUI)
-  Emacs_GC *gc;
-  HDC hdc;
-#endif
-#if defined (HAVE_PGTK)
-  Emacs_GC xgcv;
-#endif
-
-  /* A pointer to the first glyph in the string.  This glyph
-     corresponds to char2b[0].  Needed to draw rectangles if
-     font_not_found_p is true.  */
-  struct glyph *first_glyph;
-
-  /* Image, if any.  */
-  struct image *img;
-
-  /* Xwidget.  */
-  struct xwidget *xwidget;
-
-  /* Slice */
-  struct glyph_slice slice;
-
-  /* Non-null means the horizontal clipping region starts from the
-     left edge of *clip_head, and ends with the right edge of
-     *clip_tail, not including their overhangs.  */
-  struct glyph_string *clip_head, *clip_tail;
-
-  /* The current clipping areas.  */
-  NativeRectangle clip[2];
-
-  /* Number of clipping areas. */
-  int num_clips;
-
-  int underline_position;
-
-  int underline_thickness;
-
-  struct glyph_string *next, *prev;
-};
-
-#endif /* HAVE_WINDOW_SYSTEM */
-
-
 /************************************************************************
 			  Display Dimensions
  ************************************************************************/
@@ -1794,23 +1493,6 @@ struct face
      vector faces_by_id of its face cache.  */
   int id;
 
-#ifdef HAVE_WINDOW_SYSTEM
-
-  /* If non-zero, this is a GC that we can use without modification for
-     drawing the characters in this face.  */
-# ifdef HAVE_X_WINDOWS
-  GC gc;
-# elif defined HAVE_ANDROID
-  struct android_gc *gc;
-# else
-  Emacs_GC *gc;
-# endif
-  /* Background stipple or bitmap used for this face.  This is
-     an id as returned from load_pixmap.  */
-  ptrdiff_t stipple;
-
-#endif /* not HAVE_WINDOW_SYSTEM */
-
   /* Pixel value of foreground color for X frames.  Color index
      for tty frames.  */
   unsigned long foreground;
@@ -1904,10 +1586,6 @@ struct face
 
 /* NOTE: this is not used yet, but eventually this impl should be done
          similarly to overstrike */
-#ifdef HAVE_NS
-  /* If non-zero, use geometric rotation (to simulate italic).  */
-  bool_bf synth_ital : 1;
-#endif
 
   /* The hash value of this face.  */
   uintptr_t hash;
@@ -1920,10 +1598,6 @@ struct face
      attributes except the font.  */
   struct face *ascii_face;
 
-#if defined HAVE_XFT || defined HAVE_FREETYPE
-/* Extra member that a font-driver uses privately.  */
-  void *extra;
-#endif
 };
 
 
@@ -2015,11 +1689,7 @@ struct face_cache
 INLINE bool
 FACE_SUITABLE_FOR_ASCII_CHAR_P (struct face *face)
 {
-#ifdef HAVE_WINDOW_SYSTEM
-  return face == face->ascii_face;
-#else
   return true;
-#endif
 }
 
 /* Return the id of the realized face on frame F that is like the face
@@ -2031,11 +1701,7 @@ INLINE int
 FACE_FOR_CHAR (struct frame *f, struct face *face, int character,
 	       ptrdiff_t pos, Lisp_Object object)
 {
-#ifdef HAVE_WINDOW_SYSTEM
-  return face_for_char (f, face, character, pos, object);
-#else
   return face->id;
-#endif
 }
 
 /* Return true if G contains a valid character code.  */
@@ -3128,71 +2794,6 @@ struct redisplay_interface
   void (*fix_overlapping_area) (struct window *w, struct glyph_row *row,
                                 enum glyph_row_area area, int);
 
-#ifdef HAVE_WINDOW_SYSTEM
-
-  /* Draw a fringe bitmap in window W of row ROW using parameters P.  */
-  void (*draw_fringe_bitmap) (struct window *w, struct glyph_row *row,
-                              struct draw_fringe_bitmap_params *p);
-
-  /* Define and destroy fringe bitmap no. WHICH.  */
-  void (*define_fringe_bitmap) (int which, unsigned short *bits,
-                                int h, int wd);
-  void (*destroy_fringe_bitmap) (int which);
-
-  /* Compute left and right overhang of glyph string S.
-     A NULL pointer if platform does not support this. */
-  void (*compute_glyph_string_overhangs) (struct glyph_string *s);
-
-  /* Draw a glyph string S.  */
-  void (*draw_glyph_string) (struct glyph_string *s);
-
-  /* Define cursor CURSOR on frame F.  */
-  void (*define_frame_cursor) (struct frame *f, Emacs_Cursor cursor);
-
-  /* Clear the area at (X,Y,WIDTH,HEIGHT) of frame F.  */
-  void (*clear_frame_area) (struct frame *f, int x, int y,
-                            int width, int height);
-
- /* Clear area of frame F's internal border.  If the internal border
-    face of F has been specified (is not null), fill the area with
-    that face.  */
-  void (*clear_under_internal_border) (struct frame *f);
-
-  /* Draw specified cursor CURSOR_TYPE of width CURSOR_WIDTH
-     at row GLYPH_ROW on window W if ON_P is true.  If ON_P is
-     false, don't draw cursor.  If ACTIVE_P is true, system caret
-     should track this cursor (when applicable).  */
-  void (*draw_window_cursor) (struct window *w,
-			      struct glyph_row *glyph_row,
-			      int x, int y,
-			      enum text_cursor_kinds cursor_type,
-			      int cursor_width, bool on_p, bool active_p);
-
-  /* Draw vertical border for window W from (X,Y_0) to (X,Y_1).  */
-  void (*draw_vertical_window_border) (struct window *w,
-                                       int x, int y_0, int y_1);
-
-  /* Draw window divider for window W from (X_0, Y_0) to (X_1, ,Y_1).  */
-  void (*draw_window_divider) (struct window *w,
-			       int x_0, int x_1, int y_0, int y_1);
-
-  /* Shift display of frame F to make room for inserted glyphs.
-     The area at pixel (X,Y) of width WIDTH and height HEIGHT is
-     shifted right by SHIFT_BY pixels.  */
-  void (*shift_glyphs_for_insert) (struct frame *f,
-                                   int x, int y, int width,
-                                   int height, int shift_by);
-
-  /* Start display hourglass cursor on frame F.  */
-  void (*show_hourglass) (struct frame *f);
-
-  /* Cancel hourglass cursor on frame F.  */
-  void (*hide_hourglass) (struct frame *f);
-
-  /* Called to (re)calculate the default face when changing the font
-     backend.  */
-  void (*default_font_parameter) (struct frame *f, Lisp_Object parms);
-#endif /* HAVE_WINDOW_SYSTEM */
 };
 
 
@@ -3200,203 +2801,6 @@ struct redisplay_interface
 				Images
  ***********************************************************************/
 
-#ifdef HAVE_WINDOW_SYSTEM
-
-# if (defined USE_CAIRO || defined HAVE_XRENDER				\
-      || defined HAVE_NS || defined HAVE_NTGUI || defined HAVE_HAIKU	\
-      || defined HAVE_ANDROID)
-#  define HAVE_NATIVE_TRANSFORMS
-# endif
-
-/* Structure describing an image.  Specific image formats like XBM are
-   converted into this form, so that display only has to deal with
-   this type of image.  */
-
-struct image
-{
-  /* The time in seconds at which the image was last displayed.  Set
-     in prepare_image_for_display.  */
-  struct timespec timestamp;
-
-  /* Pixmaps of the image.  */
-  Emacs_Pixmap pixmap, mask;
-
-#ifdef USE_CAIRO
-  void *cr_data;
-  void *cr_surface;
-#endif
-#ifdef HAVE_X_WINDOWS
-  /* X images of the image, corresponding to the above Pixmaps.
-     Non-NULL means it and its Pixmap counterpart may be out of sync
-     and the latter is outdated.  NULL means the X image has been
-     synchronized to Pixmap.  */
-  XImage *ximg, *mask_img;
-
-# if !defined USE_CAIRO && defined HAVE_XRENDER
-  /* Picture versions of pixmap and mask for compositing.  */
-  Picture picture, mask_picture;
-# endif
-#endif	/* HAVE_X_WINDOWS */
-#ifdef HAVE_ANDROID
-  /* Android images of the image, corresponding to the above Pixmaps.
-     Non-NULL means it and its Pixmap counterpart may be out of sync
-     and the latter is outdated.  NULL means the X image has been
-     synchronized to Pixmap.  */
-  struct android_image *ximg, *mask_img;
-#endif /* HAVE_ANDROID */
-#ifdef HAVE_NTGUI
-  XFORM xform;
-  bool smoothing;
-#endif
-#ifdef HAVE_HAIKU
-  /* The affine transformation to apply to this image.  */
-  double transform[3][3];
-
-  /* Whether or not bilinear filtering should be used to "smooth" the
-     image.  */
-  bool use_bilinear_filtering;
-#endif
-
-  /* Colors allocated for this image, if any.  Allocated via xmalloc.  */
-  unsigned long *colors;
-  int ncolors;
-
-  /* A single `background color' for this image, for the use of anyone that
-     cares about such a thing.  Only valid if the `background_valid' field
-     is true.  This should generally be accessed by calling the accessor
-     macro `IMAGE_BACKGROUND', which will heuristically calculate a value
-     if necessary.  */
-  unsigned long background;
-
-  /* Foreground and background colors of the face on which the image
-     is created.  */
-  unsigned long face_foreground, face_background;
-
-  /* Details of the font, only really relevant for types like SVG that
-     allow us to draw text. */
-  int face_font_size;
-  char *face_font_family;
-
-  /* Details of the font used to calculate image size relative to the
-     canonical character size, with `ch' and `cw' specifiers.  */
-  int face_font_height;
-  int face_font_width;
-
-  /* True if this image has a `transparent' background -- that is, it
-     uses an image mask.  The accessor macro for this is
-     `IMAGE_BACKGROUND_TRANSPARENT'.  */
-  bool_bf background_transparent : 1;
-
-  /* True if the `background' and `background_transparent' fields are
-     valid, respectively. */
-  bool_bf background_valid : 1, background_transparent_valid : 1;
-
-  /* Refresh counter reflecting the current version of the image.
-     Always larger than zero for images which may need refreshing.
-     Right now it is only used by canvas images.  */
-  uint32_t refresh;
-
-  /* The original width and height of the image before transformations
-     like scaling or rotation.  */
-  int original_width, original_height;
-
-  /* Width and height of the image.  These values depend on
-     the :scale or :rotation image parameters.  */
-  int width, height;
-
-  /* The scale factor applied to the image.  */
-  double scale;
-
-  /* These values are used for the rectangles displayed for images
-     that can't be loaded.  */
-#define DEFAULT_IMAGE_WIDTH 30
-#define DEFAULT_IMAGE_HEIGHT 30
-
-  /* Top/left and bottom/right corner pixel of actual image data.
-     Used by four_corners_best to consider the real image data,
-     rather than looking at the optional image margin.  */
-  int corners[4];
-#define TOP_CORNER 0
-#define LEFT_CORNER 1
-#define BOT_CORNER 2
-#define RIGHT_CORNER 3
-
-  /* Percent of image height used as ascent.  A value of
-     CENTERED_IMAGE_ASCENT means draw the image centered on the
-     line.  */
-  int ascent;
-#define DEFAULT_IMAGE_ASCENT 50
-#define CENTERED_IMAGE_ASCENT -1
-
-  /* Lisp specification of this image.  */
-  Lisp_Object spec;
-
-  /* List of "references" followed to build the image.
-     Typically will just contain the name of the image file.
-     Used to allow fine-grained cache flushing.  */
-  Lisp_Object dependencies;
-
-  /* Relief to draw around the image.  */
-  int relief;
-
-  /* Optional margins around the image.  This includes the relief.  */
-  int hmargin, vmargin;
-
-  /* Reference to the type of the image.  */
-  struct image_type const *type;
-
-  /* True means that loading the image failed.  Don't try again.  */
-  bool load_failed_p;
-
-  /* A place for image types to store additional data.  It is marked
-     during GC.  */
-  Lisp_Object lisp_data;
-
-  /* Hash value of image specification to speed up comparisons.  */
-  EMACS_UINT hash;
-
-  /* Image id of this image.  */
-  ptrdiff_t id;
-
-  /* Hash collision chain.  */
-  struct image *next, *prev;
-};
-
-
-/* Cache of images.  Each frame has a cache.  X frames with the same
-   x_display_info share their caches.  */
-
-struct image_cache
-{
-  /* Hash table of images.  */
-  struct image **buckets;
-
-  /* Vector mapping image ids to images.  */
-  struct image **images;
-
-  /* Allocated size of `images'.  */
-  ptrdiff_t size;
-
-  /* Number of images in the cache.  */
-  ptrdiff_t used;
-
-  /* Reference count (number of frames sharing this cache).  */
-  ptrdiff_t refcount;
-
-  /* Column width by which images whose QCscale property is Qdefault
-     will be scaled, which is 10 or FRAME_COLUMN_WIDTH of each frame
-     assigned this image cache, whichever is greater.  */
-  int scaling_col_width;
-};
-
-/* Size of bucket vector of image caches.  Should be prime.  */
-
-#define IMAGE_CACHE_BUCKETS_SIZE 1009
-
-#endif /* HAVE_WINDOW_SYSTEM */
-
-
-
 /***********************************************************************
 			       Tab-bars
  ***********************************************************************/
@@ -3631,71 +3035,14 @@ extern void forget_escape_and_glyphless_faces (void);
 
 extern void get_font_ascent_descent (struct font *, int *, int *);
 
-#ifdef HAVE_WINDOW_SYSTEM
-
-extern void redraw_image_glyphs (Lisp_Object);
-extern void gui_get_glyph_overhangs (struct glyph *, struct frame *,
-                                     int *, int *);
-extern struct font *font_for_underline_metrics (struct glyph_string *);
-extern void gui_produce_glyphs (struct it *);
-
-extern void gui_write_glyphs (struct window *, struct glyph_row *,
-                              struct glyph *, enum glyph_row_area, int);
-extern void gui_insert_glyphs (struct window *, struct glyph_row *,
-                               struct glyph *, enum glyph_row_area, int);
-extern void gui_clear_end_of_line (struct window *, struct glyph_row *,
-                                   enum glyph_row_area, int);
-extern void gui_fix_overlapping_area (struct window *, struct glyph_row *,
-                                      enum glyph_row_area, int);
-extern void draw_phys_cursor_glyph (struct window *,
-                                    struct glyph_row *,
-                                    enum draw_glyphs_face);
-extern void get_phys_cursor_geometry (struct window *, struct glyph_row *,
-                                      struct glyph *, int *, int *, int *);
-extern void erase_phys_cursor (struct window *);
-extern void display_and_set_cursor (struct window *, bool, int, int, int, int);
-extern void gui_update_cursor (struct frame *, bool);
-extern void gui_clear_cursor (struct window *);
-extern void gui_draw_vertical_border (struct window *w);
-extern void gui_draw_right_divider (struct window *w);
-
-extern int get_glyph_string_clip_rects (struct glyph_string *,
-                                        NativeRectangle *, int);
-extern void get_glyph_string_clip_rect (struct glyph_string *,
-                                        NativeRectangle *nr);
-extern Lisp_Object find_hot_spot (Lisp_Object, int, int);
-
-extern int get_tab_bar_item_kbd (struct frame *, int, int, int *, bool *);
-extern Lisp_Object handle_tab_bar_click (struct frame *,
-					 int, int, bool, int);
-extern void handle_tool_bar_click (struct frame *,
-                                   int, int, bool, int);
-extern void handle_tool_bar_click_with_device (struct frame *, int, int, bool,
-					       int, Lisp_Object);
-
-extern void expose_frame (struct frame *, int, int, int, int);
-extern bool gui_intersect_rectangles (const Emacs_Rectangle *,
-                                      const Emacs_Rectangle *,
-                                      Emacs_Rectangle *);
-extern void gui_union_rectangles (const Emacs_Rectangle *,
-				  const Emacs_Rectangle *,
-				  Emacs_Rectangle *);
-extern void gui_consider_frame_title (Lisp_Object);
-# ifndef HAVE_EXT_MENU_BAR
-extern void x_y_to_column_row (struct window *, int, int, int *, int *);
-# endif
-#endif	/* HAVE_WINDOW_SYSTEM */
-
 extern void note_mouse_highlight (struct frame *, int, int);
 extern void gui_clear_window_mouse_face (struct window *);
 extern void cancel_mouse_face (struct frame *);
 extern bool clear_mouse_face (Mouse_HLInfo *);
 extern bool cursor_in_mouse_face_p (struct window *w);
-#ifndef HAVE_ANDROID
 extern void tty_draw_row_with_mouse_face (struct window *, struct glyph_row *,
 					  int, int, enum draw_glyphs_face);
 extern void display_tty_menu_item (const char *, int, int, int, int, bool);
-#endif
 /* Flags passed to try_window.  */
 #define TRY_WINDOW_CHECK_MARGINS	(1 << 0)
 #define TRY_WINDOW_IGNORE_FONTS_CHANGE	(1 << 1)
@@ -3711,10 +3058,6 @@ void gui_init_fringe (struct redisplay_interface *);
 extern int max_used_fringe_bitmap;
 void gui_define_fringe_bitmap (struct frame *, int);
 
-#ifdef HAVE_NTGUI
-void w32_reset_fringes (void);
-#endif
-
 extern unsigned row_hash (struct glyph_row *);
 
 extern bool buffer_flipping_blocked_p (void);
@@ -3724,57 +3067,6 @@ extern void update_redisplay_ticks (int, struct window *);
 /* Defined in image.c */
 
 extern uint32_t *canvas_data (Lisp_Object);
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-extern void clear_image_cache (struct frame *, Lisp_Object);
-extern ptrdiff_t image_bitmap_pixmap (struct frame *, ptrdiff_t);
-extern void image_reference_bitmap (struct frame *, ptrdiff_t);
-extern ptrdiff_t image_create_bitmap_from_data (struct frame *, char *,
-                                                unsigned int, unsigned int);
-extern ptrdiff_t image_create_bitmap_from_file (struct frame *, Lisp_Object);
-#if defined HAVE_XPM && defined HAVE_X_WINDOWS && !defined USE_GTK
-extern ptrdiff_t x_create_bitmap_from_xpm_data (struct frame *, const char **);
-#endif
-#ifndef image_destroy_bitmap
-extern void image_destroy_bitmap (struct frame *, ptrdiff_t);
-#endif
-extern void image_destroy_all_bitmaps (Display_Info *);
-#ifdef HAVE_X_WINDOWS
-extern void x_create_bitmap_mask (struct frame *, ptrdiff_t);
-#ifndef USE_CAIRO
-extern void x_kill_gs_process (Pixmap, struct frame *);
-#endif	/* !USE_CAIRO */
-#endif
-extern Lisp_Object image_find_image_file (Lisp_Object);
-
-struct image_cache *make_image_cache (void);
-extern void free_image_cache (struct frame *);
-void clear_image_caches (Lisp_Object);
-void mark_image_cache (struct image_cache *);
-void image_prune_animation_caches (bool);
-bool valid_image_p (Lisp_Object);
-void prepare_image_for_display (struct frame *, struct image *);
-ptrdiff_t lookup_image (struct frame *, Lisp_Object, int);
-Lisp_Object image_spec_value (Lisp_Object, Lisp_Object, bool *);
-
-#if defined HAVE_X_WINDOWS || defined USE_CAIRO || defined HAVE_NS \
-  || defined HAVE_HAIKU || defined HAVE_ANDROID
-#define RGB_PIXEL_COLOR unsigned long
-#endif
-
-#ifdef HAVE_NTGUI
-#define RGB_PIXEL_COLOR COLORREF
-#endif
-
-RGB_PIXEL_COLOR image_background (struct image *, struct frame *,
-                                  Emacs_Pix_Context img);
-int image_background_transparent (struct image *, struct frame *,
-                                  Emacs_Pix_Context mask);
-
-int image_ascent (struct image *, struct face *, struct glyph_slice *);
-
-#endif
 
 /* Defined in sysdep.c */
 
@@ -3786,11 +3078,6 @@ void init_baud_rate (int);
 void init_sigio (int);
 
 /* Defined in xfaces.c.  */
-
-#ifdef HAVE_X_WINDOWS
-void unload_color (struct frame *, unsigned long);
-void x_free_colors (struct frame *, unsigned long *, int);
-#endif
 
 void update_face_from_frame_parameter (struct frame *, Lisp_Object,
                                        Lisp_Object);
@@ -3807,18 +3094,12 @@ unsigned long load_color (struct frame *, struct face *, Lisp_Object,
 #endif
 char *choose_face_font (struct frame *, Lisp_Object *, Lisp_Object,
                         int *);
-#ifdef HAVE_WINDOW_SYSTEM
-void prepare_face_for_display (struct frame *, struct face *);
-#endif
 int lookup_named_face (struct window *, struct frame *, Lisp_Object, bool);
 int lookup_basic_face (struct window *, struct frame *, int);
 int smaller_face (struct frame *, int, int);
 int face_with_height (struct frame *, int, int);
 int lookup_derived_face (struct window *, struct frame *,
                          Lisp_Object, int, bool);
-#ifdef HAVE_WINDOW_SYSTEM
-extern struct image_cache *share_image_cache (struct frame *f);
-#endif /* HAVE_WINDOW_SYSTEM */
 void init_frame_faces (struct frame *);
 void free_frame_faces (struct frame *);
 void recompute_basic_faces (struct frame *);
@@ -3835,45 +3116,6 @@ void free_all_realized_faces (Lisp_Object);
 extern char unspecified_fg[], unspecified_bg[];
 
 /* Defined in xfns.c.  */
-
-#ifdef HAVE_X_WINDOWS
-void gamma_correct (struct frame *, XColor *);
-#endif
-#ifdef HAVE_NTGUI
-void gamma_correct (struct frame *, COLORREF *);
-#endif
-#ifdef HAVE_HAIKU
-void gamma_correct (struct frame *, Emacs_Color *);
-#endif
-#ifdef HAVE_ANDROID
-extern void gamma_correct (struct frame *, Emacs_Color *);
-#endif
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-extern void start_hourglass (void);
-extern void cancel_hourglass (void);
-
-/* Returns the background color of IMG, calculating one heuristically if
-   necessary.  If non-zero, XIMG is an existing XImage object to use for
-   the heuristic.  */
-
-#define IMAGE_BACKGROUND(img, f, ximg)					      \
-   ((img)->background_valid						      \
-    ? (img)->background							      \
-    : image_background (img, f, ximg))
-
-/* Returns true if IMG has a `transparent' background, using heuristics
-   to decide if necessary.  If non-zero, MASK is an existing XImage
-   object to use for the heuristic.  */
-
-#define IMAGE_BACKGROUND_TRANSPARENT(img, f, mask)			      \
-   ((img)->background_transparent_valid					      \
-    ? (img)->background_transparent					      \
-    : image_background_transparent (img, f, mask))
-
-#endif /* HAVE_WINDOW_SYSTEM */
-
 
 /* Defined in xmenu.c.  */
 
@@ -3917,10 +3159,6 @@ void clear_glyph_matrix_rows (struct glyph_matrix *, int, int);
 void clear_glyph_row (struct glyph_row *);
 void prepare_desired_row (struct window *, struct glyph_row *, bool);
 void update_single_window (struct window *);
-#ifdef HAVE_WINDOW_SYSTEM
-extern void gui_update_window_begin (struct window *);
-extern void gui_update_window_end (struct window *, bool, bool);
-#endif
 void do_pending_window_change (bool);
 void change_frame_size (struct frame *, int, int, bool, bool, bool);
 extern bool frame_size_change_delayed (struct frame *);
@@ -3977,37 +3215,6 @@ void scrolling_1 (struct frame *, int, int, int, int *, int *, unsigned *,
                   unsigned *, int);
 
 /* Defined in frame.c */
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* Types we might convert a resource string into.  */
-enum resource_types
-{
-  RES_TYPE_NUMBER,
-  RES_TYPE_FLOAT,
-  RES_TYPE_BOOLEAN,
-  RES_TYPE_STRING,
-  RES_TYPE_SYMBOL,
-  RES_TYPE_BOOLEAN_NUMBER
-};
-
-extern Display_Info *check_x_display_info (Lisp_Object);
-extern Lisp_Object gui_display_get_arg (Display_Info *, Lisp_Object,
-                                        Lisp_Object, const char *, const char *,
-                                        enum resource_types);
-extern Lisp_Object gui_frame_get_and_record_arg (struct frame *, Lisp_Object,
-                                                 Lisp_Object,
-                                                 const char *, const char *,
-                                                 enum resource_types);
-extern Lisp_Object gui_default_parameter (struct frame *, Lisp_Object,
-                                          Lisp_Object, Lisp_Object,
-                                          const char *, const char *,
-                                          enum resource_types);
-
-extern bool gui_mouse_grabbed (Display_Info *);
-extern void gui_redo_mouse_highlight (Display_Info *);
-
-#endif /* HAVE_WINDOW_SYSTEM */
 
 Lisp_Object frames_in_reverse_z_order (struct frame *f, bool visible);
 bool is_tty_frame (struct frame *f);

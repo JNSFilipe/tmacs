@@ -106,28 +106,11 @@ top_builddir = @top_builddir@
 
 FIND_DELETE = @FIND_DELETE@
 
-USE_STARTUP_NOTIFICATION = @USE_STARTUP_NOTIFICATION@
-
 HAVE_NATIVE_COMP = @HAVE_NATIVE_COMP@
-HAVE_BE_APP = @HAVE_BE_APP@
-HAVE_PGTK = @HAVE_PGTK@
-HAVE_GSETTINGS = @HAVE_GSETTINGS@
-
-ANDROID = @ANDROID@
 
 DOCLANGS?=@DOCLANGS@
 
 # ==================== Where To Install Things ====================
-
-# Location to install Emacs.app under GNUstep / macOS.
-# Later values may use these.
-ns_appdir=@ns_appdir@
-ns_appbindir=@ns_appbindir@
-ns_applibexecdir=@ns_applibexecdir@
-ns_appresdir=@ns_appresdir@
-ns_applibdir=@ns_applibdir@
-# Either yes or no depending on whether this is a relocatable Emacs.app.
-ns_self_contained=@ns_self_contained@
 
 # The default location for installation.  Everything is placed in
 # subdirectories of this directory.  The default values for many of
@@ -182,9 +165,6 @@ INFO_NONMISC=emacs.info eintr.info elisp.info
 # Directory for local state files for all programs.
 localstatedir=@localstatedir@
 
-# Where to look for bitmap files.
-bitmapdir=@bitmapdir@
-
 # Where to find the source code.  The source code for Emacs's C kernel is
 # expected to be in ${srcdir}/src, and the source code for Emacs's
 # utility programs is expected to be in ${srcdir}/lib-src.  This is
@@ -200,9 +180,6 @@ mansrcdir=$(srcdir)/doc/man
 # Tell make where to find source files; this is needed for the makefiles.
 VPATH=@srcdir@
 
-# Where to find the application default.
-x_default_search_path=@x_default_search_path@
-
 # Where the etc/emacs.desktop file is to be installed.
 desktopdir=$(datarootdir)/applications
 
@@ -217,9 +194,6 @@ icondir=$(datarootdir)/icons
 
 # The source directory for the icon files.
 iconsrcdir=$(srcdir)/etc/images/icons
-
-# Where to install the gsettings schema file.
-gsettingsschemadir = $(datadir)/glib-2.0/schemas
 
 # ==================== Emacs-specific directories ====================
 
@@ -315,8 +289,6 @@ LN_S_FILEONLY = @LN_S_FILEONLY@
 # We use gzip to compress installed .el and some .txt files.
 GZIP_PROG = @GZIP_PROG@
 
-GLIB_COMPILE_SCHEMAS = glib-compile-schemas
-
 # ============================= Targets ==============================
 
 # Program name transformation.
@@ -333,10 +305,6 @@ EMACS_PDMP = `./src/emacs${EXEEXT} --fingerprint`.pdmp
 
 # Subdirectories to make recursively.
 SUBDIR = $(NTDIR) lib lib-src src lisp
-
-ifeq ($(ANDROID),yes)
-SUBDIR := $(SUBDIR) java
-endif
 
 # The subdir makefiles created by config.status.
 SUBDIR_MAKEFILES_IN = @SUBDIR_MAKEFILES_IN@
@@ -355,15 +323,8 @@ CONFIG_STATUS_FILES_IN = \
 COPYDIR = ${srcdir}/etc ${srcdir}/lisp
 COPYDESTS = "$(DESTDIR)${etcdir}" "$(DESTDIR)${lispdir}"
 
-ifeq (${ns_self_contained},no)
 BIN_DESTDIR = $(DESTDIR)${bindir}/
 ELN_DESTDIR = $(DESTDIR)${libdir}/emacs/${version}/
-else
-BIN_DESTDIR = ${ns_appbindir}/
-ELN_DESTDIR = ${ns_applibdir}/
-endif
-
-gsettings_SCHEMAS = etc/org.gnu.emacs.defaults.gschema.xml
 
 all:
 	$(MAKE) actual-all || $(MAKE) advice-on-failure make-target=all exit-status=$$?
@@ -376,7 +337,7 @@ bootstrap-all:
 
 .PHONY: bootstrap-all actual-all advice-on-failure sanity-check
 
-actual-all: ${SUBDIR} info $(gsettings_SCHEMAS:.xml=.valid) src-depending-on-lisp blessmail
+actual-all: ${SUBDIR} info src-depending-on-lisp blessmail
 
 # ADVICE-ON-FAILURE-BEGIN:all
 # You could try to:
@@ -429,7 +390,7 @@ sanity-check:
 	echo >&2 '***'; \
 	exit 1
 
-.PHONY: all ${SUBDIR} blessmail epaths-force epaths-force-w32 epaths-force-ns-self-contained etc-emacsver
+.PHONY: all ${SUBDIR} blessmail epaths-force epaths-force-w32 etc-emacsver
 
 # Changes in lisp may require us to reconsider the build in src.  For
 # example, if loaddefs.{el,elc} were built in lisp, we need a new
@@ -476,8 +437,6 @@ epaths-force:
 	  -e 's;\(#define.*PATH_EXEC\).*$$;\1 "${archlibdir}";'				\
 	  -e 's;\(#define.*PATH_INFO\).*$$;\1 "${infodir}";'				\
 	  -e 's;\(#define.*PATH_DATA\).*$$;\1 "${etcdir}";'				\
-	  -e 's;\(#define.*PATH_BITMAPS\).*$$;\1 "${bitmapdir}";'			\
-	  -e 's;\(#define.*PATH_X_DEFAULTS\).*$$;\1 "${x_default_search_path}";'	\
 	  -e 's;\(#define.*PATH_GAME\).*$$;\1 $(PATH_GAME);'				\
 	  -e 's;\(#define.*PATH_DOC\).*$$;\1 "${etcdocdir}";') &&			\
 	${srcdir}/build-aux/move-if-change epaths.h.$$$$ src/epaths.h
@@ -505,17 +464,6 @@ epaths-force-w32:
 	  -e "/^.*#/s|@SRC@|$${w32srcdir}|g") &&		\
 	${srcdir}/build-aux/move-if-change epaths.h.$$$$ src/epaths.h
 
-# A NextStep style app bundle is relocatable, so instead of
-# hard-coding paths try to generate them at run-time.
-#
-# The paths are mostly the same, and the bundle paths are different
-# between macOS and GNUstep, so just replace any references to the app
-# bundle root itself with the relative path.
-epaths-force-ns-self-contained: epaths-force
-	@(sed < src/epaths.h > epaths.h.$$$$		\
-	  -e 's;${ns_appdir}/;;') &&			\
-	${srcdir}/build-aux/move-if-change epaths.h.$$$$ src/epaths.h
-
 ifneq ($(NTDIR),)
 $(NTDIR): lib
 endif
@@ -529,12 +477,6 @@ lisp: src
 
 # These targets should be "${SUBDIR} without 'src'".
 lib lib-src lisp nt: Makefile
-	$(MAKE) -C $@ all
-
-java: lisp info
-	$(MAKE) -C $@ all
-
-cross: src
 	$(MAKE) -C $@ all
 
 trampolines: src lisp
@@ -597,7 +539,7 @@ $(srcdir)/configure: $(srcdir)/configure.ac $(srcdir)/m4/*.m4
 ## don't have to duplicate the list of utilities to install in
 ## this Makefile as well.
 
-install: actual-all install-arch-indep install-etcdoc install-arch-dep install-$(NTDIR) install-eln install-gsettings-schemas
+install: actual-all install-arch-indep install-etcdoc install-arch-dep install-$(NTDIR) install-eln
 	@true
 
 ## Ensure that $subdir contains a subdirs.el file.
@@ -621,28 +563,14 @@ write_subdir=if [ -f "$${subdir}/subdirs.el" ]; \
 install-arch-dep: src install-arch-indep install-etcdoc install-$(NTDIR)
 	umask 022; ${MKDIR_P} "$(DESTDIR)${bindir}"
 	$(MAKE) -C lib-src install
-ifeq (${ns_self_contained},no)
 	${INSTALL_PROGRAM} $(INSTALL_STRIP) src/emacs${EXEEXT} "$(DESTDIR)${bindir}/$(EMACSFULL)"
-ifeq (${HAVE_BE_APP},yes)
-	${INSTALL_PROGRAM} $(INSTALL_STRIP) src/Emacs "$(DESTDIR)${prefix}/apps/Emacs"
-endif
 ifeq (${DUMPING},pdumper)
-ifeq (${HAVE_BE_APP},yes)
-	${INSTALL_DATA} src/Emacs.pdmp "$(DESTDIR)${libexecdir}/emacs/${version}/${configuration}"/Emacs.pdmp
-endif
 	${INSTALL_DATA} src/emacs.pdmp "$(DESTDIR)${libexecdir}/emacs/${version}/${configuration}"/emacs-${EMACS_PDMP}
 endif
 	-chmod 755 "$(DESTDIR)${bindir}/$(EMACSFULL)"
 ifndef NO_BIN_LINK
 	rm -f "$(DESTDIR)${bindir}/$(EMACS)"
 	cd "$(DESTDIR)${bindir}" && $(LN_S_FILEONLY) "$(EMACSFULL)" "$(EMACS)"
-endif
-else
-ifeq (${DUMPING},pdumper)
-	${INSTALL_DATA} src/emacs.pdmp "$(DESTDIR)${libexecdir}/Emacs.pdmp"
-endif
-	subdir=${ns_appresdir}/site-lisp && ${write_subdir}
-	rm -rf ${ns_appresdir}/share
 endif
 
 ### Windows-specific install target for installing programs produced
@@ -655,10 +583,6 @@ install-nt: | $(NTDIR)
 ## applications (with emacs.desktop, also found in etc/)
 ## emacs (basically empty except for unneeded site-lisp directories)
 ## icons (duplicates etc/images/icons/hicolor)
-
-## This is install-etc for everything except self-contained-ns builds.
-## For them, it is empty.
-INSTALL_ARCH_INDEP_EXTRA = @INSTALL_ARCH_INDEP_EXTRA@
 
 ## https://lists.gnu.org/r/emacs-devel/2007-10/msg01672.html
 ## Needs to be the user running install, so configure can't set it.
@@ -706,7 +630,7 @@ set_installuser=for installuser in $${LOGNAME} $${USERNAME} $${USER} \
 ## work correctly, and therefore no idea when tar can be replaced.
 ## See also these comments from 2004 about cp -r working fine:
 ## https://lists.gnu.org/r/autoconf-patches/2004-11/msg00005.html
-install-arch-indep: lisp install-info install-man ${INSTALL_ARCH_INDEP_EXTRA}
+install-arch-indep: lisp install-info install-man install-etc
 	umask 022 && $(MKDIR_P) "$(DESTDIR)$(includedir)"
 	$(INSTALL_DATA) src/emacs-module.h "$(DESTDIR)$(includedir)/emacs-module.h"
 	-set ${COPYDESTS} ; \
@@ -837,12 +761,7 @@ install-man:
 ## Note: emacs22 does not have all the resolutions.
 EMACS_ICON=emacs
 
-ifeq (${USE_STARTUP_NOTIFICATION},no)
 USE_STARTUP_NOTIFICATION_SED_CMD=-e "/^StartupNotify=true$$/d"
-endif
-ifeq ($(HAVE_PGTK),yes)
-USE_WAYLAND_DISPLAY_SED_CMD=-e "s/display=[^ ]*/reuse-frame/"
-endif
 install-etc:
 	umask 022; ${MKDIR_P} "$(DESTDIR)${desktopdir}"
 	tmp=etc/emacs.tmpdesktop; rm -f $${tmp}; \
@@ -857,7 +776,6 @@ install-etc:
 	sed -e "/^Exec=/ s|emacsclient|${bindir}/$${client_name}|g" \
 	  -e "/^Icon=emacs/ s/emacs/${EMACS_NAME}/" \
 	  $(USE_STARTUP_NOTIFICATION_SED_CMD) \
-	  $(USE_WAYLAND_DISPLAY_SED_CMD) \
 	  ${srcdir}/etc/emacsclient.desktop > $${tmp}; \
 	${INSTALL_DATA} $${tmp} "$(DESTDIR)${desktopdir}/$${client_name}.desktop"; \
 	rm -f $${tmp}
@@ -871,7 +789,6 @@ install-etc:
 	client_name=`echo emacsclient | sed '$(TRANSFORM)'`${EXEEXT}; \
 	sed -e "/^Exec=/ s|emacsclient|${bindir}/$${client_name}|" \
 	  -e "/^Icon=emacs/ s/emacs/${EMACS_NAME}/" \
-	  $(USE_WAYLAND_DISPLAY_SED_CMD) \
 	  ${srcdir}/etc/emacsclient-mail.desktop > $${tmp}; \
 	${INSTALL_DATA} $${tmp} "$(DESTDIR)${desktopdir}/$${client_name}-mail.desktop"; \
 	rm -f $${tmp}
@@ -928,7 +845,7 @@ install-strip:
 ### create (but not the noninstalled files such as 'make all' would create).
 ###
 ### Don't delete the lisp and etc directories if they're in the source tree.
-uninstall: uninstall-$(NTDIR) uninstall-doc uninstall-gsettings-schemas
+uninstall: uninstall-$(NTDIR) uninstall-doc
 	rm -f "$(DESTDIR)$(includedir)/emacs-module.h"
 	$(MAKE) -C lib-src uninstall
 	-unset CDPATH; \
@@ -1008,14 +925,8 @@ endef
 ###      normally don't want to recompile.  For example, the 'mostlyclean'
 ###      target for GCC does not delete 'libgcc.a', because recompiling it
 ###      is rarely necessary and takes a lot of time.
-mostlyclean_dirs = src oldXMenu lwlib lib lib-src nt doc/emacs doc/misc \
+mostlyclean_dirs = src lib lib-src nt doc/emacs doc/misc \
   doc/lispref doc/lispintro test
-
-### Add the libexec directory to mostlyclean_dirs if its Makefile has
-### been created.
-ifneq ($(wildcard exec/Makefile),)
-mostlyclean_dirs := $(mostlyclean_dirs) exec
-endif
 
 $(foreach dir,$(mostlyclean_dirs),$(eval $(call submake_template,$(dir),mostlyclean)))
 
@@ -1029,12 +940,12 @@ mostlyclean: $(mostlyclean_dirs:=_mostlyclean)
 ###      with them.
 ###
 ###      Delete '.dvi' files here if they are not part of the distribution.
-clean_dirs = $(mostlyclean_dirs) java cross nextstep admin/charsets \
+clean_dirs = $(mostlyclean_dirs) admin/charsets \
   admin/unidata
 
 $(foreach dir,$(clean_dirs),$(eval $(call submake_template,$(dir),clean)))
 
-clean: $(clean_dirs:=_clean) clean-gsettings-schemas
+clean: $(clean_dirs:=_clean)
 	-rm -f ./*.tmp etc/*.tmp*
 	-rm -rf info-dir.*
 	-rm -rf native-lisp
@@ -1059,7 +970,7 @@ distclean_dirs = $(clean_dirs) leim lisp admin/grammars
 
 $(foreach dir,$(distclean_dirs),$(eval $(call submake_template,$(dir),distclean)))
 
-distclean: $(distclean_dirs:=_distclean) clean-gsettings-schemas
+distclean: $(distclean_dirs:=_distclean)
 	${top_distclean}
 ifeq ($(HAVE_NATIVE_COMP),yes)
 	rm -rf native-lisp
@@ -1112,8 +1023,6 @@ extraclean: maintainer-clean
 	-[ "${srcdir}" = "." ] || \
 	  find ${srcdir} '(' -name '*~' -o -name '#*' ')' ${FIND_DELETE}
 	-find . '(' -name '*~' -o -name '#*' ')' ${FIND_DELETE}
-	-rm -f ${srcdir}/exec/config-tmp-* ${srcdir}/exec/aclocal.m4 \
-	  ${srcdir}/src/config.in ${srcdir}/exec/configure
 
 # The src subdir knows how to do the right thing
 # even when the build directory and source dir are different.
@@ -1420,31 +1329,3 @@ gitmerge:
 	${GITMERGE_EMACS} -batch --no-site-file --no-site-lisp \
 	  -l ${srcdir}/admin/gitmerge.el \
 	  --eval '(setq gitmerge-minimum-missing ${GITMERGE_NMIN})' -f gitmerge
-
-install-gsettings-schemas:
-ifeq ($(HAVE_PGTK)$(HAVE_GSETTINGS),yesyes)
-	$(MKDIR_P) "$(DESTDIR)$(gsettingsschemadir)"
-	$(INSTALL_DATA) $(srcdir)/$(gsettings_SCHEMAS) "$(DESTDIR)$(gsettingsschemadir)"
-	if [ -z "$(DESTDIR)" ]; then $(GLIB_COMPILE_SCHEMAS) $(gsettingsschemadir); fi
-endif
-
-uninstall-gsettings-schemas:
-ifeq ($(HAVE_PGTK)$(HAVE_GSETTINGS),yesyes)
-	for x in $(gsettings_SCHEMAS); do \
-	  xx=`echo $$x | sed -e 's|.*/||'`; \
-	  rm -f "$(DESTDIR)$(gsettingsschemadir)/$${xx}"; \
-	done
-	if [ -z "$(DESTDIR)" ]; then $(GLIB_COMPILE_SCHEMAS) $(gsettingsschemadir); fi
-endif
-
-clean-gsettings-schemas:
-ifeq ($(HAVE_PGTK)$(HAVE_GSETTINGS),yesyes)
-	rm -f $(gsettings_SCHEMAS:.xml=.valid)
-endif
-
-$(gsettings_SCHEMAS:.xml=.valid): $(srcdir)/$(gsettings_SCHEMAS)
-ifeq ($(HAVE_PGTK)$(HAVE_GSETTINGS),yesyes)
-	$(GLIB_COMPILE_SCHEMAS) --strict --dry-run --schema-file=$(srcdir)/$(gsettings_SCHEMAS)
-	$(MKDIR_P) $(@D)
-	touch $@
-endif

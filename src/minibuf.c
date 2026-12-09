@@ -34,10 +34,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "systty.h"
 #include "pdumper.h"
 
-#ifdef HAVE_NTGUI
-#include "w32term.h"
-#endif
-
 /* List of buffers for use as minibuffers.
    The first element of the list is used for the outermost minibuffer
    invocation, the next element is used for a recursive minibuffer
@@ -604,11 +600,6 @@ read_minibuf (Lisp_Object map, Lisp_Object initial, Lisp_Object prompt,
   if (EQ (Vminibuffer_completing_file_name, Qlambda))
     Vminibuffer_completing_file_name = Qnil;
 
-#ifdef HAVE_WINDOW_SYSTEM
-  if (display_hourglass_p)
-    cancel_hourglass ();
-#endif
-
   if (!NILP (initial))
     {
       if (CONSP (initial))
@@ -930,17 +921,7 @@ read_minibuf (Lisp_Object map, Lisp_Object initial, Lisp_Object prompt,
       if (is_tty_frame (sf))
 	combine_updates_for_frame (sf, true);
 
-#ifndef HAVE_NTGUI
       flush_frame (XFRAME (XWINDOW (minibuf_window)->frame));
-#else
-      /* The reason this function isn't `flush_display' in the RIF is
-	 that `flush_frame' is also called in many other circumstances
-	 when some code wants X requests to be sent to the X server,
-	 but there is no corresponding "flush" concept on MS Windows,
-	 and flipping buffers every time `flush_frame' is called
-	 causes flicker.  */
-      w32_flip_buffers_if_dirty (XFRAME (XWINDOW (minibuf_window)->frame));
-#endif
     }
 
   /* Make minibuffer contents into a string.  */
@@ -1392,20 +1373,6 @@ and some related functions, which use zero-indexing for POSITION.  */)
     histvar = Qminibuffer_history;
   if (NILP (histpos))
     XSETFASTINT (histpos, 0);
-
-#ifdef HAVE_TEXT_CONVERSION
-  /* If overriding-text-conversion-style is set, assume that it was
-     changed prior to this call and force text conversion to be reset,
-     since redisplay might conclude that the value was retained
-     unmodified from a previous call to Fread_from_minibuffer as the
-     selected window will not have changed.  */
-  if (!EQ (Voverriding_text_conversion_style, Qlambda)
-      /* Separate minibuffer frames are not material here, since they
-         will already be selected if the situation that this is meant to
-         prevent is possible.  */
-      && FRAME_WINDOW_P (SELECTED_FRAME ()))
-    reset_frame_conversion (SELECTED_FRAME ());
-#endif /* HAVE_TEXT_CONVERSION */
 
   val = read_minibuf (keymap, initial_contents, prompt,
 		      !NILP (read),

@@ -358,9 +358,6 @@ lisp_string_width (Lisp_Object string, ptrdiff_t from, ptrdiff_t to,
     ? XFRAME (selected_frame)
     : NULL;
   int font_width = -1;
-#ifdef HAVE_WINDOW_SYSTEM
-  Lisp_Object default_font, frame_font;
-#endif
 
   eassert (precision <= 0 || (nchars && nbytes));
 
@@ -392,32 +389,6 @@ lisp_string_width (Lisp_Object string, ptrdiff_t from, ptrdiff_t to,
 	      break;
 
 	  int pixelwidth = composition_gstring_width (val, 0, j, NULL);
-
-#ifdef HAVE_WINDOW_SYSTEM
-	  /* The below is somewhat expensive, so compute it only once
-	     for the entire loop, and only if needed.  */
-	  if (FRAME_WINDOW_P (f) && font_width < 0)
-	    {
-	      font_width = FRAME_COLUMN_WIDTH (f);
-	      default_font = Fface_font (Qdefault, Qnil, Qnil);
-	      frame_font = Fframe_parameter (Qnil, Qfont);
-
-	      if (STRINGP (default_font) && STRINGP (frame_font)
-		  && (SCHARS (default_font) != SCHARS (frame_font)
-		      || SBYTES (default_font) != SBYTES (frame_font)
-		      || memcmp (SDATA (default_font), SDATA (frame_font),
-				 SBYTES (default_font))))
-		{
-		  Lisp_Object font_info = Ffont_info (default_font, Qnil);
-		  if (VECTORP (font_info))
-		    {
-		      font_width = XFIXNUM (AREF (font_info, 11));
-		      if (font_width <= 0)
-			font_width = XFIXNUM (AREF (font_info, 10));
-		    }
-		}
-	    }
-#endif
 
 	  thiswidth = FRAME_WINDOW_P (f)
 	    ? ((double) pixelwidth / font_width + 0.5)

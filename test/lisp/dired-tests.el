@@ -295,7 +295,7 @@
   "Test for https://debbugs.gnu.org/27899 ."
   :tags '(:unstable)
   (dired (list (expand-file-name "src" source-directory)
-               "cygw32.c" "alloc.c" "w32xfns.c" "xdisp.c"))
+               "cygw32.c" "alloc.c" "w32console.c" "xdisp.c"))
   (let ((orig dired-hide-details-mode))
     (dired-goto-file (expand-file-name "cygw32.c"))
     (forward-line 0)
@@ -360,7 +360,7 @@
 (ert-deftest dired-test-bug59047 ()
   "Test for https://debbugs.gnu.org/59047 ."
   (dired (list (expand-file-name "src" source-directory)
-               "cygw32.c" "alloc.c" "w32xfns.c" "xdisp.c"))
+               "cygw32.c" "alloc.c" "w32console.c" "xdisp.c"))
   (dired-hide-all)
   (dired-hide-all)
   (dired-next-line 1)

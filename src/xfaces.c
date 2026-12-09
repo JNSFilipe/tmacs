@@ -227,38 +227,9 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "character.h"
 #include "frame.h"
 
-#ifdef USE_MOTIF
-#include <Xm/Xm.h>
-#include <Xm/XmStrDefs.h>
-#endif /* USE_MOTIF */
-
 #ifdef MSDOS
 #include "dosfns.h"
 #endif
-
-#ifdef HAVE_WINDOW_SYSTEM
-#include TERM_HEADER
-#include "fontset.h"
-#ifdef HAVE_NTGUI
-#define GCGraphicsExposures 0
-#endif /* HAVE_NTGUI */
-
-#ifdef HAVE_NS
-#define GCGraphicsExposures 0
-#endif /* HAVE_NS */
-
-#ifdef HAVE_PGTK
-#define GCGraphicsExposures 0
-#endif /* HAVE_PGTK */
-
-#ifdef HAVE_HAIKU
-#define GCGraphicsExposures 0
-#endif /* HAVE_HAIKU */
-
-#ifdef HAVE_ANDROID
-#define GCGraphicsExposures 0
-#endif /* HAVE_ANDROID */
-#endif /* HAVE_WINDOW_SYSTEM */
 
 #include "buffer.h"
 #include "dispextern.h"
@@ -267,27 +238,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "termchar.h"
 
 #include "font.h"
-
-#ifdef HAVE_X_WINDOWS
-
-/* Compensate for a bug in Xos.h on some systems, on which it requires
-   time.h.  On some such systems, Xos.h tries to redefine struct
-   timeval and struct timezone if USG is #defined while it is
-   #included.  */
-
-#ifdef XOS_NEEDS_TIME_H
-#include <time.h>
-#undef USG
-#include <X11/Xos.h>
-#define USG
-#define __TIMEVAL__
-#if defined USG || defined __TIMEVAL__ /* Don't warn about unused macros.  */
-#endif
-#else /* not XOS_NEEDS_TIME_H */
-#include <X11/Xos.h>
-#endif /* not XOS_NEEDS_TIME_H */
-
-#endif /* HAVE_X_WINDOWS */
 
 #include <c-ctype.h>
 
@@ -330,18 +280,6 @@ static int next_lface_id;
 
 static Lisp_Object *lface_id_to_name;
 static ptrdiff_t lface_id_to_name_size;
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* Counter for calls to clear_face_cache.  If this counter reaches
-   CLEAR_FONT_TABLE_COUNT, and a frame has more than
-   CLEAR_FONT_TABLE_NFONTS load, unused fonts are freed.  */
-
-static int clear_font_table_count;
-#define CLEAR_FONT_TABLE_COUNT	100
-#define CLEAR_FONT_TABLE_NFONTS	10
-
-#endif /* HAVE_WINDOW_SYSTEM */
 
 /* True means face attributes have been changed since the last
    redisplay.  Used in redisplay_internal.  */
@@ -388,282 +326,13 @@ static bool merge_face_ref (struct window *w,
                             enum lface_attribute_index);
 static int color_distance (Emacs_Color *x, Emacs_Color *y);
 
-#ifdef HAVE_WINDOW_SYSTEM
-static void set_font_frame_param (Lisp_Object, Lisp_Object);
-static void clear_face_gcs (struct face_cache *);
-static struct face *realize_non_ascii_face (struct frame *, Lisp_Object,
-					    struct face *);
-#endif /* HAVE_WINDOW_SYSTEM */
-
 /***********************************************************************
 			      Utilities
  ***********************************************************************/
 
-#ifdef HAVE_X_WINDOWS
-
-#ifdef DEBUG_X_COLORS
-
-/* The following is a poor mans infrastructure for debugging X color
-   allocation problems on displays with PseudoColor-8.  Some X servers
-   like 3.3.5 XF86_SVGA with Matrox cards apparently don't implement
-   color reference counts completely so that they don't signal an
-   error when a color is freed whose reference count is already 0.
-   Other X servers do.  To help me debug this, the following code
-   implements a simple reference counting schema of its own, for a
-   single display/screen.  --gerd.  */
-
-/* Reference counts for pixel colors.  */
-
-int color_count[256];
-
-/* Register color PIXEL as allocated.  */
-
-void
-register_color (unsigned long pixel)
-{
-  eassert (pixel < 256);
-  ++color_count[pixel];
-}
-
-
-/* Register color PIXEL as deallocated.  */
-
-void
-unregister_color (unsigned long pixel)
-{
-  eassert (pixel < 256);
-  if (color_count[pixel] > 0)
-    --color_count[pixel];
-  else
-    emacs_abort ();
-}
-
-
-/* Register N colors from PIXELS as deallocated.  */
-
-void
-unregister_colors (unsigned long *pixels, int n)
-{
-  int i;
-  for (i = 0; i < n; ++i)
-    unregister_color (pixels[i]);
-}
-
-
-DEFUN ("dump-colors", Fdump_colors, Sdump_colors, 0, 0, 0,
-       doc: /* Dump currently allocated colors to stderr.  */)
-  (void)
-{
-  int i, n;
-
-  putc ('\n', stderr);
-
-  for (i = n = 0; i < countof (color_count); ++i)
-    if (color_count[i])
-      {
-	fprintf (stderr, "%3d: %5d", i, color_count[i]);
-	++n;
-	putc (n % 5 == 0 ? '\n' : '\t', stderr);
-      }
-
-  if (n % 5 != 0)
-    putc ('\n', stderr);
-  return Qnil;
-}
-
-#endif /* DEBUG_X_COLORS */
-
-
-/* Free colors used on frame F.  PIXELS is an array of NPIXELS pixel
-   color values.  Interrupt input must be blocked when this function
-   is called.  */
-
-void
-x_free_colors (struct frame *f, unsigned long *pixels, int npixels)
-{
-  /* If display has an immutable color map, freeing colors is not
-     necessary and some servers don't allow it.  So don't do it.  */
-  if (x_mutable_colormap (FRAME_X_VISUAL_INFO (f)))
-    {
-#ifdef DEBUG_X_COLORS
-      unregister_colors (pixels, npixels);
-#endif
-      XFreeColors (FRAME_X_DISPLAY (f), FRAME_X_COLORMAP (f),
-		   pixels, npixels, 0);
-    }
-}
-
-
-#ifdef USE_X_TOOLKIT
-
-/* Free colors used on display DPY.  PIXELS is an array of NPIXELS pixel
-   color values.  Interrupt input must be blocked when this function
-   is called.  */
-
-void
-x_free_dpy_colors (Display *dpy, Screen *screen, Colormap cmap,
-		   unsigned long *pixels, int npixels)
-{
-  struct x_display_info *dpyinfo = x_dpyinfo (dpy);
-
-  /* If display has an immutable color map, freeing colors is not
-     necessary and some servers don't allow it.  So don't do it.  */
-  if (x_mutable_colormap (&dpyinfo->visual_info))
-    {
-#ifdef DEBUG_X_COLORS
-      unregister_colors (pixels, npixels);
-#endif
-      XFreeColors (dpy, cmap, pixels, npixels, 0);
-    }
-}
-#endif /* USE_X_TOOLKIT */
-
-/* Create and return a GC for use on frame F.  GC values and mask
-   are given by XGCV and MASK.  */
-
-static GC
-x_create_gc (struct frame *f, unsigned long mask, XGCValues *xgcv)
-{
-  GC gc;
-  block_input ();
-  gc = XCreateGC (FRAME_X_DISPLAY (f), FRAME_X_DRAWABLE (f), mask, xgcv);
-  unblock_input ();
-  IF_DEBUG (++ngcs);
-  return gc;
-}
-
-
-/* Free GC which was used on frame F.  */
-
-static void
-x_free_gc (struct frame *f, GC gc)
-{
-  eassert (input_blocked_p ());
-  IF_DEBUG ((eassert (ngcs > 0), ngcs--));
-  XFreeGC (FRAME_X_DISPLAY (f), gc);
-}
-
-#endif /* HAVE_X_WINDOWS */
-
-#ifdef HAVE_NTGUI
-/* W32 emulation of GCs */
-
-static Emacs_GC *
-x_create_gc (struct frame *f, unsigned long mask, Emacs_GC *egc)
-{
-  Emacs_GC *gc;
-  block_input ();
-  gc = XCreateGC (NULL, FRAME_W32_WINDOW (f), mask, egc);
-  unblock_input ();
-  IF_DEBUG (++ngcs);
-  return gc;
-}
-
-
-/* Free GC which was used on frame F.  */
-
-static void
-x_free_gc (struct frame *f, Emacs_GC *gc)
-{
-  IF_DEBUG ((eassert (ngcs > 0), ngcs--));
-  xfree (gc);
-}
-
-#endif  /* HAVE_NTGUI */
-
-#if defined (HAVE_NS) || defined (HAVE_HAIKU)
-/* NS and Haiku emulation of GCs */
-
-static Emacs_GC *
-x_create_gc (struct frame *f,
-	     unsigned long mask,
-	     Emacs_GC *egc)
-{
-  Emacs_GC *gc = xmalloc (sizeof *gc);
-  *gc = *egc;
-  return gc;
-}
-
-static void
-x_free_gc (struct frame *f, Emacs_GC *gc)
-{
-  xfree (gc);
-}
-#endif  /* HAVE_NS */
-
-#ifdef HAVE_PGTK
-/* PGTK emulation of GCs */
-
-static Emacs_GC *
-x_create_gc (struct frame *f,
-	     unsigned long mask,
-	     Emacs_GC *xgcv)
-{
-  Emacs_GC *gc = xmalloc (sizeof *gc);
-  *gc = *xgcv;
-  return gc;
-}
-
-static void
-x_free_gc (struct frame *f, Emacs_GC *gc)
-{
-  xfree (gc);
-}
-#endif  /* HAVE_NS */
-
-#ifdef HAVE_ANDROID
-
-/* Android real GCs.  */
-
-static struct android_gc *
-x_create_gc (struct frame *f, unsigned long value_mask,
-	     Emacs_GC *xgcv)
-{
-  return android_create_gc (value_mask, xgcv);
-}
-
-static void
-x_free_gc (struct frame *f, struct android_gc *gc)
-{
-  android_free_gc (gc);
-}
-
-#endif
-
 /***********************************************************************
 			   Frames and faces
  ***********************************************************************/
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* Find an existing image cache registered for a frame on F's display
-   and with a `scaling_col_width' of F's FRAME_COLUMN_WIDTH, or, in the
-   absence of an eligible image cache, allocate an image cache with the
-   same width value.  */
-
-struct image_cache *
-share_image_cache (struct frame *f)
-{
-  int width = max (10, FRAME_COLUMN_WIDTH (f));
-  Lisp_Object tail, frame;
-  struct image_cache *cache;
-
-  FOR_EACH_FRAME (tail, frame)
-    {
-      struct frame *x = XFRAME (frame);
-
-      if (FRAME_TERMINAL (x) == FRAME_TERMINAL (f)
-	  && FRAME_IMAGE_CACHE (x)
-	  && FRAME_IMAGE_CACHE (x)->scaling_col_width == width)
-	return FRAME_IMAGE_CACHE (x);
-    }
-
-  cache = make_image_cache ();
-  cache->scaling_col_width = width;
-  return cache;
-}
-
-#endif /* HAVE_WINDOW_SYSTEM */
 
 /* Initialize face cache and basic faces for frame F.  */
 
@@ -673,15 +342,6 @@ init_frame_faces (struct frame *f)
   /* Make a face cache, if F doesn't have one.  */
   if (FRAME_FACE_CACHE (f) == NULL)
     FRAME_FACE_CACHE (f) = make_face_cache (f);
-
-#ifdef HAVE_WINDOW_SYSTEM
-  /* Make or share an image cache.  */
-  if (FRAME_WINDOW_P (f))
-    {
-      FRAME_IMAGE_CACHE (f) = share_image_cache (f);
-      ++FRAME_IMAGE_CACHE (f)->refcount;
-    }
-#endif /* HAVE_WINDOW_SYSTEM */
 
   /* Realize faces early (Bug#17889).  */
   if (!realize_basic_faces (f))
@@ -702,23 +362,6 @@ free_frame_faces (struct frame *f)
       FRAME_FACE_CACHE (f) = NULL;
     }
 
-#ifdef HAVE_WINDOW_SYSTEM
-  if (FRAME_WINDOW_P (f))
-    {
-      struct image_cache *image_cache = FRAME_IMAGE_CACHE (f);
-      if (image_cache)
-	{
-	  --image_cache->refcount;
-	  if (image_cache->refcount == 0)
-	    free_image_cache (f);
-
-	  /* The `image_cache' field must be emptied, in case references
-	     to this dead frame should remain and be scanned by GC.
-	     (bug#71929) */
-	  FRAME_IMAGE_CACHE (f) = NULL;
-	}
-    }
-#endif /* HAVE_WINDOW_SYSTEM */
 }
 
 
@@ -754,41 +397,6 @@ recompute_basic_faces (struct frame *f)
 void
 clear_face_cache (bool clear_fonts_p)
 {
-#ifdef HAVE_WINDOW_SYSTEM
-  Lisp_Object tail, frame;
-
-  if (clear_fonts_p
-      || ++clear_font_table_count == CLEAR_FONT_TABLE_COUNT)
-    {
-      /* From time to time see if we can unload some fonts.  This also
-	 frees all realized faces on all frames.  Fonts needed by
-	 faces will be loaded again when faces are realized again.  */
-      clear_font_table_count = 0;
-
-      FOR_EACH_FRAME (tail, frame)
-	{
-	  struct frame *f = XFRAME (frame);
-	  if (FRAME_WINDOW_P (f)
-	      && FRAME_DISPLAY_INFO (f)->n_fonts > CLEAR_FONT_TABLE_NFONTS
-	      && !f->inhibit_clear_image_cache)
-	    {
-	      clear_font_cache (f);
-	      free_all_realized_faces (frame);
-	    }
-	}
-    }
-  else
-    {
-      /* Clear GCs of realized faces.  */
-      FOR_EACH_FRAME (tail, frame)
-	{
-	  struct frame *f = XFRAME (frame);
-	  if (FRAME_WINDOW_P (f))
-	      clear_face_gcs (FRAME_FACE_CACHE (f));
-	}
-      clear_image_caches (Qnil);
-    }
-#endif /* HAVE_WINDOW_SYSTEM */
 }
 
 DEFUN ("clear-face-cache", Fclear_face_cache, Sclear_face_cache, 0, 1, 0,
@@ -807,115 +415,6 @@ Optional THOROUGHLY non-nil means try to free unused fonts, too.  */)
 			      X Pixmaps
  ***********************************************************************/
 
-#ifdef HAVE_WINDOW_SYSTEM
-
-DEFUN ("bitmap-spec-p", Fbitmap_spec_p, Sbitmap_spec_p, 1, 1, 0,
-       doc: /* Value is non-nil if OBJECT is a valid bitmap specification.
-A bitmap specification is either a string, a file name, or a list
-\(WIDTH HEIGHT DATA) where WIDTH is the pixel width of the bitmap,
-HEIGHT is its height, and DATA is a string containing the bits of
-the pixmap.  Bits are stored row by row, each row occupies
-\(WIDTH + 7)/8 bytes.  */)
-  (Lisp_Object object)
-{
-  bool pixmap_p = false;
-
-  if (STRINGP (object))
-    /* If OBJECT is a string, it's a file name.  */
-    pixmap_p = true;
-  else if (CONSP (object))
-    {
-      /* Otherwise OBJECT must be (WIDTH HEIGHT DATA), WIDTH and
-	 HEIGHT must be ints > 0, and DATA must be string large
-	 enough to hold a bitmap of the specified size.  */
-      Lisp_Object width, height, data;
-
-      height = width = data = Qnil;
-
-      if (CONSP (object))
-	{
-	  width = XCAR (object);
-	  object = XCDR (object);
-	  if (CONSP (object))
-	    {
-	      height = XCAR (object);
-	      object = XCDR (object);
-	      if (CONSP (object))
-		data = XCAR (object);
-	    }
-	}
-
-      if (STRINGP (data)
-	  && RANGED_FIXNUMP (1, width, INT_MAX)
-	  && RANGED_FIXNUMP (1, height, INT_MAX))
-	{
-	  int bytes_per_row = (XFIXNUM (width) + CHAR_BIT - 1) / CHAR_BIT;
-	  if (XFIXNUM (height) <= SBYTES (data) / bytes_per_row)
-	    pixmap_p = true;
-	}
-    }
-
-  return pixmap_p ? Qt : Qnil;
-}
-
-
-/* Load a bitmap according to NAME (which is either a file name or a
-   pixmap spec) for use on frame F.  Value is the bitmap_id (see
-   xfns.c).  If NAME is nil, return with a bitmap id of zero.  If
-   bitmap cannot be loaded, display a message saying so, and return
-   zero.  */
-
-static ptrdiff_t
-load_pixmap (struct frame *f, Lisp_Object name)
-{
-  ptrdiff_t bitmap_id;
-
-  if (NILP (name))
-    return 0;
-
-  CHECK_TYPE (!NILP (Fbitmap_spec_p (name)), Qbitmap_spec_p, name);
-
-  block_input ();
-  if (CONSP (name))
-    {
-      /* Decode a bitmap spec into a bitmap.  */
-
-      int h, w;
-      Lisp_Object bits;
-
-      w = XFIXNUM (Fcar (name));
-      h = XFIXNUM (Fcar (Fcdr (name)));
-      bits = Fcar (Fcdr (Fcdr (name)));
-
-      bitmap_id = image_create_bitmap_from_data (f, SSDATA (bits),
-                                                 w, h);
-    }
-  else
-    {
-      /* It must be a string -- a file name.  */
-      bitmap_id = image_create_bitmap_from_file (f, name);
-    }
-  unblock_input ();
-
-  if (bitmap_id < 0)
-    {
-      add_to_log ("Invalid or undefined bitmap `%s'", name);
-      bitmap_id = 0;
-    }
-  else
-    {
-#ifdef GLYPH_DEBUG
-      ++npixmaps_allocated;
-#endif
-    }
-
-  return bitmap_id;
-}
-
-#endif /* HAVE_WINDOW_SYSTEM */
-
-
-
 /***********************************************************************
                             Color Handling
  ***********************************************************************/
@@ -1247,17 +746,6 @@ face_color_supported_p (struct frame *f, const char *color_name,
 
   XSETFRAME (frame, f);
   return
-#ifdef HAVE_WINDOW_SYSTEM
-    FRAME_WINDOW_P (f)
-    ? (!NILP (Fxw_display_color_p (frame))
-       || xstrcasecmp (color_name, "black") == 0
-       || xstrcasecmp (color_name, "white") == 0
-       || (background_p
-	   && face_color_gray_p (f, color_name))
-       || (!NILP (Fx_display_grayscale_p (frame))
-	   && face_color_gray_p (f, color_name)))
-    :
-#endif
     tty_defined_color (f, color_name, &not_used, false, false);
 }
 
@@ -1373,134 +861,6 @@ load_color (struct frame *f, struct face *face, Lisp_Object name,
   return load_color2 (f, face, name, target_index, &color);
 }
 
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* Load colors for face FACE which is used on frame F.  Colors are
-   specified by slots LFACE_BACKGROUND_INDEX and LFACE_FOREGROUND_INDEX
-   of ATTRS.  If the background color specified is not supported on F,
-   try to emulate gray colors with a stipple from Vface_default_stipple.  */
-
-static void
-load_face_colors (struct frame *f, struct face *face,
-		  Lisp_Object attrs[LFACE_VECTOR_SIZE])
-{
-  Lisp_Object fg, bg, dfg;
-  Emacs_Color xfg, xbg;
-
-  bg = attrs[LFACE_BACKGROUND_INDEX];
-  fg = attrs[LFACE_FOREGROUND_INDEX];
-
-  /* Swap colors if face is inverse-video.  */
-  if (EQ (attrs[LFACE_INVERSE_INDEX], Qt))
-    {
-      Lisp_Object tmp;
-      tmp = fg;
-      fg = bg;
-      bg = tmp;
-    }
-
-  /* Check for support for foreground, not for background because
-     face_color_supported_p is smart enough to know that grays are
-     "supported" as background because we are supposed to use stipple
-     for them.  */
-  if (!face_color_supported_p (f, SSDATA (bg), false)
-      && !NILP (Fbitmap_spec_p (Vface_default_stipple)))
-    {
-      image_destroy_bitmap (f, face->stipple);
-      face->stipple = load_pixmap (f, Vface_default_stipple);
-    }
-
-  face->background = load_color2 (f, face, bg, LFACE_BACKGROUND_INDEX, &xbg);
-  face->foreground = load_color2 (f, face, fg, LFACE_FOREGROUND_INDEX, &xfg);
-
-  dfg = attrs[LFACE_DISTANT_FOREGROUND_INDEX];
-  if (!NILP (dfg) && !UNSPECIFIEDP (dfg)
-      && color_distance (&xbg, &xfg) < face_near_same_color_threshold)
-    {
-      if (EQ (attrs[LFACE_INVERSE_INDEX], Qt))
-        face->background = load_color (f, face, dfg, LFACE_BACKGROUND_INDEX);
-      else
-        face->foreground = load_color (f, face, dfg, LFACE_FOREGROUND_INDEX);
-    }
-}
-
-#ifdef HAVE_X_WINDOWS
-
-/* Free color PIXEL on frame F.  */
-
-void
-unload_color (struct frame *f, unsigned long pixel)
-{
-  if (pixel != -1)
-    {
-      block_input ();
-      x_free_colors (f, &pixel, 1);
-      unblock_input ();
-    }
-}
-
-/* Free colors allocated for FACE.  */
-
-static void
-free_face_colors (struct frame *f, struct face *face)
-{
-  /* PENDING(NS): need to do something here? */
-
-  if (face->colors_copied_bitwise_p)
-    return;
-
-  block_input ();
-
-  if (!face->foreground_defaulted_p)
-    {
-      x_free_colors (f, &face->foreground, 1);
-      IF_DEBUG (--ncolors_allocated);
-    }
-
-  if (!face->background_defaulted_p)
-    {
-      x_free_colors (f, &face->background, 1);
-      IF_DEBUG (--ncolors_allocated);
-    }
-
-  if (face->underline
-      && !face->underline_defaulted_p)
-    {
-      x_free_colors (f, &face->underline_color, 1);
-      IF_DEBUG (--ncolors_allocated);
-    }
-
-  if (face->overline_p
-      && !face->overline_color_defaulted_p)
-    {
-      x_free_colors (f, &face->overline_color, 1);
-      IF_DEBUG (--ncolors_allocated);
-    }
-
-  if (face->strike_through_p
-      && !face->strike_through_color_defaulted_p)
-    {
-      x_free_colors (f, &face->strike_through_color, 1);
-      IF_DEBUG (--ncolors_allocated);
-    }
-
-  if (face->box != FACE_NO_BOX
-      && !face->box_color_defaulted_p)
-    {
-      x_free_colors (f, &face->box_color, 1);
-      IF_DEBUG (--ncolors_allocated);
-    }
-
-  unblock_input ();
-}
-
-#endif /* HAVE_X_WINDOWS */
-
-#endif /* HAVE_WINDOW_SYSTEM */
-
-
-
 /***********************************************************************
 			   XLFD Font Names
  ***********************************************************************/
@@ -1533,259 +893,6 @@ enum xlfd_field
 
 static int font_sort_order[4];
 
-#ifdef HAVE_WINDOW_SYSTEM
-
-static enum font_property_index font_props_for_sorting[FONT_SIZE_INDEX];
-
-static int
-compare_fonts_by_sort_order (const void *v1, const void *v2)
-{
-  Lisp_Object const *p1 = v1;
-  Lisp_Object const *p2 = v2;
-  Lisp_Object font1 = *p1;
-  Lisp_Object font2 = *p2;
-  int i;
-
-  for (i = 0; i < FONT_SIZE_INDEX; i++)
-    {
-      enum font_property_index idx = font_props_for_sorting[i];
-      Lisp_Object val1 = AREF (font1, idx), val2 = AREF (font2, idx);
-      int result;
-
-      if (idx <= FONT_REGISTRY_INDEX)
-	{
-	  if (STRINGP (val1))
-	    result = STRINGP (val2) ? strcmp (SSDATA (val1), SSDATA (val2)) : -1;
-	  else
-	    result = STRINGP (val2) ? 1 : 0;
-	}
-      else
-	{
-	  if (FIXNUMP (val1))
-	    result = (FIXNUMP (val2) && XFIXNUM (val1) >= XFIXNUM (val2)
-		      ? XFIXNUM (val1) > XFIXNUM (val2)
-		      : -1);
-	  else
-	    result = FIXNUMP (val2) ? 1 : 0;
-	}
-      if (result)
-	return result;
-    }
-  return 0;
-}
-
-DEFUN ("x-family-fonts", Fx_family_fonts, Sx_family_fonts, 0, 2, 0,
-       doc: /* Return a list of available fonts of family FAMILY on FRAME.
-If FAMILY is omitted or nil, list all families.
-Otherwise, FAMILY must be a string, possibly containing wildcards
-`?' and `*'.
-If FRAME is omitted or nil, use the selected frame.
-
-Each element of the result is a vector [FAMILY WIDTH POINT-SIZE WEIGHT
-SLANT FIXED-P FULL REGISTRY-AND-ENCODING].
-
-FAMILY is the font family name.
-POINT-SIZE is the size of the font in 1/10 pt.
-WIDTH, WEIGHT, and SLANT are symbols describing the width, weight
-  and slant of the font.  These symbols are the same as for face
-  attributes, see `set-face-attribute'.
-FIXED-P is non-nil if the font is fixed-pitch.
-FULL is the full name of the font.
-REGISTRY-AND-ENCODING is a string giving the registry and encoding of
-  the font.
-
-The resulting list is sorted according to the current setting of
-the face font sort order, see `face-font-selection-order'.  */)
-  (Lisp_Object family, Lisp_Object frame)
-{
-  Lisp_Object font_spec, list, *drivers, vec;
-  struct frame *f = decode_live_frame (frame);
-  ptrdiff_t i, nfonts;
-  Lisp_Object result;
-  USE_SAFE_ALLOCA;
-
-  font_spec = Ffont_spec (0, NULL);
-  if (!NILP (family))
-    {
-      CHECK_STRING (family);
-      font_parse_family_registry (family, Qnil, font_spec);
-    }
-
-  list = font_list_entities (f, font_spec);
-  if (NILP (list))
-    return Qnil;
-
-  /* Sort the font entities.  */
-  for (i = 0; i < 4; i++)
-    switch (font_sort_order[i])
-      {
-      case XLFD_SWIDTH:
-	font_props_for_sorting[i] = FONT_WIDTH_INDEX; break;
-      case XLFD_POINT_SIZE:
-	font_props_for_sorting[i] = FONT_SIZE_INDEX; break;
-      case XLFD_WEIGHT:
-	font_props_for_sorting[i] = FONT_WEIGHT_INDEX; break;
-      default:
-	font_props_for_sorting[i] = FONT_SLANT_INDEX; break;
-      }
-  font_props_for_sorting[i++] = FONT_FAMILY_INDEX;
-  font_props_for_sorting[i++] = FONT_FOUNDRY_INDEX;
-  font_props_for_sorting[i++] = FONT_ADSTYLE_INDEX;
-  font_props_for_sorting[i++] = FONT_REGISTRY_INDEX;
-
-  ptrdiff_t ndrivers = list_length (list);
-  SAFE_ALLOCA_LISP (drivers, ndrivers);
-  for (i = 0; i < ndrivers; i++, list = XCDR (list))
-    drivers[i] = XCAR (list);
-  vec = Fvconcat (ndrivers, drivers);
-  nfonts = ASIZE (vec);
-
-  qsort (XVECTOR (vec)->contents, nfonts, word_size,
-	 compare_fonts_by_sort_order);
-
-  result = Qnil;
-  for (i = nfonts - 1; i >= 0; --i)
-    {
-      Lisp_Object font = AREF (vec, i);
-      int point = PIXEL_TO_POINT (XFIXNUM (AREF (font, FONT_SIZE_INDEX)) * 10,
-				  FRAME_RES (f));
-      Lisp_Object spacing = Ffont_get (font, QCspacing);
-      Lisp_Object v = CALLN (Fvector,
-			     AREF (font, FONT_FAMILY_INDEX),
-			     FONT_WIDTH_SYMBOLIC (font),
-			     make_fixnum (point),
-			     FONT_WEIGHT_SYMBOLIC (font),
-			     FONT_SLANT_SYMBOLIC (font),
-			     (NILP (spacing)
-			      || EQ (spacing, Qp)
-			      /* If the font was specified in a way
-				 different from XLFD (e.g., on MS-Windows),
-				 we will have a number there, not 'p'.  */
-			      || BASE_EQ (spacing,
-					  make_fixnum
-					  (FONT_SPACING_PROPORTIONAL)))
-			     ? Qnil : Qt,
-			     Ffont_xlfd_name (font, Qnil, Qt),
-			     AREF (font, FONT_REGISTRY_INDEX));
-      result = Fcons (v, result);
-    }
-
-  SAFE_FREE ();
-  return result;
-}
-
-DEFUN ("x-list-fonts", Fx_list_fonts, Sx_list_fonts, 1, 5, 0,
-       doc: /* Return a list of the names of available fonts matching PATTERN.
-If optional arguments FACE and FRAME are specified, return only fonts
-the same size as FACE on FRAME.
-
-PATTERN should be a string containing a font name in the XLFD,
-Fontconfig, or GTK format.  A font name given in the XLFD format may
-contain wildcard characters:
-  the * character matches any substring, and
-  the ? character matches any single character.
-  PATTERN is case-insensitive.
-
-The return value is a list of strings, suitable as arguments to
-`set-face-font'.
-
-Fonts Emacs can't use may or may not be excluded
-even if they match PATTERN and FACE.
-The optional fourth argument MAXIMUM sets a limit on how many
-fonts to match.  The first MAXIMUM fonts are reported.
-The optional fifth argument WIDTH, if specified, is a number of columns
-occupied by a character of a font.  In that case, return only fonts
-the WIDTH times as wide as FACE on FRAME.  */)
-  (Lisp_Object pattern, Lisp_Object face, Lisp_Object frame,
-   Lisp_Object maximum, Lisp_Object width)
-{
-  struct frame *f;
-  int size, avgwidth;
-
-  check_window_system (NULL);
-  CHECK_STRING (pattern);
-
-  if (! NILP (maximum))
-    CHECK_FIXNAT (maximum);
-
-  if (!NILP (width))
-    CHECK_FIXNUM (width);
-
-  /* We can't simply call decode_window_system_frame because
-     this function may be called before any frame is created.  */
-  f = decode_live_frame (frame);
-  if (! FRAME_WINDOW_P (f))
-    {
-      /* Perhaps we have not yet created any frame.  */
-      f = NULL;
-      frame = Qnil;
-      face = Qnil;
-    }
-  else
-    XSETFRAME (frame, f);
-
-  /* Determine the width standard for comparison with the fonts we find.  */
-
-  if (NILP (face))
-    size = 0;
-  else
-    {
-      /* This is of limited utility since it works with character
-	 widths.  Keep it for compatibility.  --gerd.  */
-      int face_id = lookup_named_face (NULL, f, face, false);
-      struct face *width_face = FACE_FROM_ID_OR_NULL (f, face_id);
-
-      if (width_face && width_face->font)
-	{
-	  size = width_face->font->pixel_size;
-	  avgwidth = width_face->font->average_width;
-	}
-      else
-	{
-	  size = FRAME_FONT (f)->pixel_size;
-	  avgwidth = FRAME_FONT (f)->average_width;
-	}
-      if (!NILP (width))
-	avgwidth *= XFIXNUM (width);
-    }
-
-  Lisp_Object font_spec = font_spec_from_name (pattern);
-  if (!FONTP (font_spec))
-    signal_error ("Invalid font name", pattern);
-
-  if (size)
-    {
-      Ffont_put (font_spec, QCsize, make_fixnum (size));
-      Ffont_put (font_spec, QCavgwidth, make_fixnum (avgwidth));
-    }
-  Lisp_Object fonts = Flist_fonts (font_spec, frame, maximum, font_spec);
-  for (Lisp_Object tail = fonts; CONSP (tail); tail = XCDR (tail))
-    {
-      Lisp_Object font_entity;
-
-      font_entity = XCAR (tail);
-      if ((NILP (AREF (font_entity, FONT_SIZE_INDEX))
-	   || XFIXNUM (AREF (font_entity, FONT_SIZE_INDEX)) == 0)
-	  && ! NILP (AREF (font_spec, FONT_SIZE_INDEX)))
-	{
-	  /* This is a scalable font.  For backward compatibility,
-	     we set the specified size. */
-	  font_entity = copy_font_spec (font_entity);
-	  ASET (font_entity, FONT_SIZE_INDEX,
-		AREF (font_spec, FONT_SIZE_INDEX));
-	}
-      XSETCAR (tail, Ffont_xlfd_name (font_entity, Qnil, Qt));
-    }
-  if (NILP (frame))
-    /* We don't have to check fontsets.  */
-    return fonts;
-  Lisp_Object fontsets = list_fontsets (f, pattern, size);
-  return nconc2 (fonts, fontsets);
-}
-
-#endif /* HAVE_WINDOW_SYSTEM */
-
-
 /***********************************************************************
 			      Lisp Faces
  ***********************************************************************/
@@ -1906,21 +1013,6 @@ check_lface_attrs (Lisp_Object attrs[LFACE_VECTOR_SIZE])
 	   || NILP (attrs[LFACE_INHERIT_INDEX])
 	   || SYMBOLP (attrs[LFACE_INHERIT_INDEX])
 	   || CONSP (attrs[LFACE_INHERIT_INDEX]));
-#ifdef HAVE_WINDOW_SYSTEM
-  eassert (UNSPECIFIEDP (attrs[LFACE_STIPPLE_INDEX])
-	   || IGNORE_DEFFACE_P (attrs[LFACE_STIPPLE_INDEX])
-	   || RESET_P (attrs[LFACE_STIPPLE_INDEX])
-	   || SYMBOLP (attrs[LFACE_STIPPLE_INDEX])
-	   || !NILP (Fbitmap_spec_p (attrs[LFACE_STIPPLE_INDEX])));
-  eassert (UNSPECIFIEDP (attrs[LFACE_FONT_INDEX])
-	   || IGNORE_DEFFACE_P (attrs[LFACE_FONT_INDEX])
-	   || RESET_P (attrs[LFACE_FONT_INDEX])
-	   || FONTP (attrs[LFACE_FONT_INDEX]));
-  eassert (UNSPECIFIEDP (attrs[LFACE_FONTSET_INDEX])
-	   || STRINGP (attrs[LFACE_FONTSET_INDEX])
-	   || RESET_P (attrs[LFACE_FONTSET_INDEX])
-	   || NILP (attrs[LFACE_FONTSET_INDEX]));
-#endif
 }
 
 
@@ -2180,68 +1272,6 @@ lface_fully_specified_p (Lisp_Object attrs[LFACE_VECTOR_SIZE])
 
   return i == LFACE_VECTOR_SIZE;
 }
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* Set font-related attributes of Lisp face LFACE from FONT-OBJECT.
-   If FORCE_P is zero, set only unspecified attributes of LFACE.  The
-   exception is `font' attribute.  It is set to FONT_OBJECT regardless
-   of FORCE_P.  */
-
-static void
-set_lface_from_font (struct frame *f, Lisp_Object lface,
-		     Lisp_Object font_object, bool force_p)
-{
-  Lisp_Object val;
-  struct font *font = XFONT_OBJECT (font_object);
-
-  /* Set attributes only if unspecified, otherwise face defaults for
-     new frames would never take effect.  If the font doesn't have a
-     specific property, set a normal value for that.  */
-
-  if (force_p || UNSPECIFIEDP (LFACE_FAMILY (lface)))
-    {
-      Lisp_Object family = AREF (font_object, FONT_FAMILY_INDEX);
-
-      ASET (lface, LFACE_FAMILY_INDEX, SYMBOL_NAME (family));
-    }
-
-  if (force_p || UNSPECIFIEDP (LFACE_FOUNDRY (lface)))
-    {
-      Lisp_Object foundry = AREF (font_object, FONT_FOUNDRY_INDEX);
-
-      ASET (lface, LFACE_FOUNDRY_INDEX, SYMBOL_NAME (foundry));
-    }
-
-  if (force_p || UNSPECIFIEDP (LFACE_HEIGHT (lface)))
-    {
-      int pt = PIXEL_TO_POINT (font->pixel_size * 10, FRAME_RES (f));
-
-      eassert (pt > 0);
-      ASET (lface, LFACE_HEIGHT_INDEX, make_fixnum (pt));
-    }
-
-  if (force_p || UNSPECIFIEDP (LFACE_WEIGHT (lface)))
-    {
-      val = FONT_WEIGHT_FOR_FACE (font_object);
-      ASET (lface, LFACE_WEIGHT_INDEX, ! NILP (val) ? val :Qnormal);
-    }
-  if (force_p || UNSPECIFIEDP (LFACE_SLANT (lface)))
-    {
-      val = FONT_SLANT_FOR_FACE (font_object);
-      ASET (lface, LFACE_SLANT_INDEX, ! NILP (val) ? val : Qnormal);
-    }
-  if (force_p || UNSPECIFIEDP (LFACE_SWIDTH (lface)))
-    {
-      val = FONT_WIDTH_FOR_FACE (font_object);
-      ASET (lface, LFACE_SWIDTH_INDEX, ! NILP (val) ? val : Qnormal);
-    }
-
-  ASET (lface, LFACE_FONT_INDEX, font_object);
-}
-
-#endif /* HAVE_WINDOW_SYSTEM */
-
 
 /* Merges the face height FROM with the face height TO, and returns the
    merged height.  If FROM is an invalid height, then INVALID is
@@ -2933,12 +1963,6 @@ merge_face_ref (struct window *w,
 		}
 	      else if (EQ (keyword, QCstipple))
 		{
-#if defined (HAVE_WINDOW_SYSTEM)
-		  if (NILP (value) || !NILP (Fbitmap_spec_p (value)))
-		    to[LFACE_STIPPLE_INDEX] = value;
-		  else
-		    err = true;
-#endif /* HAVE_WINDOW_SYSTEM */
 		}
 	      else if (EQ (keyword, QCwidth))
 		{
@@ -3611,16 +2635,6 @@ FRAME 0 means change the face on all frames, and change the default
     }
   else if (EQ (attr, QCstipple))
     {
-#if defined (HAVE_WINDOW_SYSTEM)
-      if (!UNSPECIFIEDP (value)
-	  && !IGNORE_DEFFACE_P (value)
-	  && !RESET_P (value)
-	  && !NILP (value)
-	  && NILP (Fbitmap_spec_p (value)))
-	signal_error ("Invalid stipple attribute", value);
-      old_value = LFACE_STIPPLE (lface);
-      ASET (lface, LFACE_STIPPLE_INDEX, value);
-#endif /* HAVE_WINDOW_SYSTEM */
     }
   else if (EQ (attr, QCwidth))
     {
@@ -3638,80 +2652,9 @@ FRAME 0 means change the face on all frames, and change the default
     }
   else if (EQ (attr, QCfont))
     {
-#ifdef HAVE_WINDOW_SYSTEM
-      if (EQ (frame, Qt) || FRAME_WINDOW_P (f))
-	{
-	  if (!UNSPECIFIEDP (value)
-	      && !IGNORE_DEFFACE_P (value)
-	      && !RESET_P (value))
-	    {
-	      struct frame *f1;
-
-	      old_value = LFACE_FONT (lface);
-	      if (! FONTP (value))
-		{
-		  if (STRINGP (value))
-		    {
-		      Lisp_Object name = value;
-		      int fontset = fs_query_fontset (name, 0);
-
-		      if (fontset >= 0)
-			name = fontset_ascii (fontset);
-		      value = font_spec_from_name (name);
-		      if (!FONTP (value))
-			signal_error ("Invalid font name", name);
-		    }
-		  else
-		    signal_error ("Invalid font or font-spec", value);
-		}
-	      if (EQ (frame, Qt))
-		f1 = XFRAME (selected_frame);
-	      else
-		f1 = XFRAME (frame);
-
-              /* FIXME:
-                 If frame is t, and selected frame is a tty frame, the font
-                 can't be realized.  An improvement would be to loop over frames
-                 for a non-tty frame and use that.  See discussion in Bug#18573.
-                 For a daemon, frame may be an initial frame (Bug#18869).  */
-              if (FRAME_WINDOW_P (f1))
-                {
-                  if (! FONT_OBJECT_P (value))
-                    {
-                      Lisp_Object *attrs = XVECTOR (lface)->contents;
-                      Lisp_Object font_object;
-
-                      font_object = font_load_for_lface (f1, attrs, value);
-                      if (NILP (font_object))
-                        signal_error ("Font not available", value);
-                      value = font_object;
-                    }
-                  set_lface_from_font (f1, lface, value, true);
-		  f1->face_change = 1;
-                }
-	    }
-	  else
-	    ASET (lface, LFACE_FONT_INDEX, value);
-	}
-#endif /* HAVE_WINDOW_SYSTEM */
     }
   else if (EQ (attr, QCfontset))
     {
-#ifdef HAVE_WINDOW_SYSTEM
-      if (EQ (frame, Qt) || FRAME_WINDOW_P (f))
-	{
-	  Lisp_Object tmp = value;
-
-	  old_value = LFACE_FONTSET (lface);
-	  if (!RESET_P (value))
-	    {
-	      tmp = Fquery_fontset (value, Qnil);
-	      if (NILP (tmp))
-		signal_error ("Invalid fontset name", value);
-	    }
-	  ASET (lface, LFACE_FONTSET_INDEX, value = tmp);
-	}
-#endif /* HAVE_WINDOW_SYSTEM */
     }
   else if (EQ (attr, QCinherit))
     {
@@ -3784,55 +2727,12 @@ FRAME 0 means change the face on all frames, and change the default
 
       if (EQ (face, Qdefault))
 	{
-#ifdef HAVE_WINDOW_SYSTEM
-	  /* Changed font-related attributes of the `default' face are
-	     reflected in changed `font' frame parameters.  */
-	  if (FRAMEP (frame)
-	      && (prop_index || EQ (attr, QCfont))
-	      && lface_fully_specified_p (XVECTOR (lface)->contents))
-	    set_font_frame_param (frame, lface);
-	  else
-#endif /* HAVE_WINDOW_SYSTEM */
 
 	  if (EQ (attr, QCforeground))
 	    param = Qforeground_color;
 	  else if (EQ (attr, QCbackground))
 	    param = Qbackground_color;
 	}
-#ifdef HAVE_WINDOW_SYSTEM
-#ifndef HAVE_NTGUI
-      else if (EQ (face, Qscroll_bar))
-	{
-	  /* Changing the colors of `scroll-bar' sets frame parameters
-	     `scroll-bar-foreground' and `scroll-bar-background'. */
-	  if (EQ (attr, QCforeground))
-	    param = Qscroll_bar_foreground;
-	  else if (EQ (attr, QCbackground))
-	    param = Qscroll_bar_background;
-	}
-#endif /* not HAVE_NTGUI */
-      else if (EQ (face, Qborder))
-	{
-	  /* Changing background color of `border' sets frame parameter
-	     `border-color'.  */
-	  if (EQ (attr, QCbackground))
-	    param = Qborder_color;
-	}
-      else if (EQ (face, Qcursor))
-	{
-	  /* Changing background color of `cursor' sets frame parameter
-	     `cursor-color'.  */
-	  if (EQ (attr, QCbackground))
-	    param = Qcursor_color;
-	}
-      else if (EQ (face, Qmouse))
-	{
-	  /* Changing background color of `mouse' sets frame parameter
-	     `mouse-color'.  */
-	  if (EQ (attr, QCbackground))
-	    param = Qmouse_color;
-	}
-#endif /* HAVE_WINDOW_SYSTEM */
       else if (EQ (face, Qmenu))
 	{
 	  /* Indicate that we have to update the menu bar when realizing
@@ -3909,29 +2809,6 @@ update_face_from_frame_parameter (struct frame *f, Lisp_Object param,
 	    (STRINGP (new_value) ? new_value : Qunspecified));
       realize_basic_faces (f);
     }
-#ifdef HAVE_WINDOW_SYSTEM
-  else if (EQ (param, Qborder_color))
-    {
-      face = Qborder;
-      lface = lface_from_face_name (f, face, true);
-      ASET (lface, LFACE_BACKGROUND_INDEX,
-	    (STRINGP (new_value) ? new_value : Qunspecified));
-    }
-  else if (EQ (param, Qcursor_color))
-    {
-      face = Qcursor;
-      lface = lface_from_face_name (f, face, true);
-      ASET (lface, LFACE_BACKGROUND_INDEX,
-	    (STRINGP (new_value) ? new_value : Qunspecified));
-    }
-  else if (EQ (param, Qmouse_color))
-    {
-      face = Qmouse;
-      lface = lface_from_face_name (f, face, true);
-      ASET (lface, LFACE_BACKGROUND_INDEX,
-	    (STRINGP (new_value) ? new_value : Qunspecified));
-    }
-#endif
 
   /* Changing a named face means that all realized faces depending on
      that face are invalid.  Since we cannot tell which realized faces
@@ -3946,249 +2823,9 @@ update_face_from_frame_parameter (struct frame *f, Lisp_Object param,
     }
 }
 
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* Set the `font' frame parameter of FRAME determined from the
-   font-object set in `default' face attributes LFACE.  */
-
-static void
-set_font_frame_param (Lisp_Object frame, Lisp_Object lface)
-{
-  struct frame *f = XFRAME (frame);
-  Lisp_Object font;
-
-  if (FRAME_WINDOW_P (f)
-      /* Don't do anything if the font is `unspecified'.  This can
-	 happen during frame creation.  */
-      && (font = LFACE_FONT (lface),
-	  ! UNSPECIFIEDP (font)))
-    {
-      if (FONT_SPEC_P (font))
-	{
-	  font = font_load_for_lface (f, XVECTOR (lface)->contents, font);
-	  if (NILP (font))
-	    return;
-	  ASET (lface, LFACE_FONT_INDEX, font);
-	}
-      f->default_face_done_p = false;
-      AUTO_LIST2 (arg, AUTO_CONS_EXPR (Qfont, font),
-		  /* Clear the `font-parameter' frame property, as the
-		     font is now being specified by a face, not a
-		     frame property.  */
-		  AUTO_CONS_EXPR (Qfont_parameter, Qnil));
-      gui_set_frame_parameters_1 (f, arg, true);
-    }
-}
-
-DEFUN ("internal-face-x-get-resource", Finternal_face_x_get_resource,
-       Sinternal_face_x_get_resource, 2, 3, 0,
-       doc: /* Get the value of X resource RESOURCE, class CLASS.
-Returned value is for the display of frame FRAME.  If FRAME is not
-specified or nil, use selected frame.  This function exists because
-ordinary `x-get-resource' doesn't take a frame argument.  */)
-  (Lisp_Object resource, Lisp_Object class, Lisp_Object frame)
-{
-  Lisp_Object value = Qnil;
-  struct frame *f;
-
-  CHECK_STRING (resource);
-  CHECK_STRING (class);
-  f = decode_live_frame (frame);
-  block_input ();
-  value = gui_display_get_resource (FRAME_DISPLAY_INFO (f),
-                                    resource, class, Qnil, Qnil);
-  unblock_input ();
-  return value;
-}
-
-
-/* Return resource string VALUE as a boolean value, i.e. nil, or t.
-   If VALUE is "on" or "true", return t.  If VALUE is "off" or
-   "false", return nil.  Otherwise, if SIGNAL_P, signal an
-   error; if !SIGNAL_P, return 0.  */
-
-static Lisp_Object
-face_boolean_x_resource_value (Lisp_Object value, bool signal_p)
-{
-  Lisp_Object result = make_fixnum (0);
-
-  eassert (STRINGP (value));
-
-  if (xstrcasecmp (SSDATA (value), "on") == 0
-      || xstrcasecmp (SSDATA (value), "true") == 0)
-    result = Qt;
-  else if (xstrcasecmp (SSDATA (value), "off") == 0
-	   || xstrcasecmp (SSDATA (value), "false") == 0)
-    result = Qnil;
-  else if (xstrcasecmp (SSDATA (value), "unspecified") == 0)
-    result = Qunspecified;
-  else if (signal_p)
-    signal_error ("Invalid face attribute value from X resource", value);
-
-  return result;
-}
-
-
-DEFUN ("internal-set-lisp-face-attribute-from-resource",
-       Finternal_set_lisp_face_attribute_from_resource,
-       Sinternal_set_lisp_face_attribute_from_resource,
-       3, 4, 0, doc: /* */)
-  (Lisp_Object face, Lisp_Object attr, Lisp_Object value, Lisp_Object frame)
-{
-  CHECK_SYMBOL (face);
-  CHECK_SYMBOL (attr);
-  CHECK_STRING (value);
-
-  if (xstrcasecmp (SSDATA (value), "unspecified") == 0)
-    value = Qunspecified;
-  else if (EQ (attr, QCheight))
-    {
-      value = Fstring_to_number (value, Qnil);
-      if (!FIXNUMP (value) || XFIXNUM (value) <= 0)
-	signal_error ("Invalid face height from X resource", value);
-    }
-  else if (EQ (attr, QCbold) || EQ (attr, QCitalic))
-    value = face_boolean_x_resource_value (value, true);
-  else if (EQ (attr, QCweight) || EQ (attr, QCslant) || EQ (attr, QCwidth))
-    value = intern (SSDATA (value));
-  else if (EQ (attr, QCinverse_video)
-           || EQ (attr, QCextend))
-    value = face_boolean_x_resource_value (value, true);
-  else if (EQ (attr, QCunderline)
-	   || EQ (attr, QCoverline)
-	   || EQ (attr, QCstrike_through))
-    {
-      Lisp_Object boolean_value;
-
-      /* If the result of face_boolean_x_resource_value is t or nil,
-	 VALUE does NOT specify a color. */
-      boolean_value = face_boolean_x_resource_value (value, false);
-      if (SYMBOLP (boolean_value))
-	value = boolean_value;
-    }
-  else if (EQ (attr, QCbox) || EQ (attr, QCinherit))
-    value = Fcar (Fread_from_string (value, Qnil, Qnil));
-
-  return Finternal_set_lisp_face_attribute (face, attr, value, frame);
-}
-
-#endif /* HAVE_WINDOW_SYSTEM */
-
-
 /***********************************************************************
 			      Menu face
  ***********************************************************************/
-
-#if defined HAVE_X_WINDOWS && defined USE_X_TOOLKIT
-
-/* Make menus on frame F appear as specified by the `menu' face.  */
-
-static void
-x_update_menu_appearance (struct frame *f)
-{
-  struct x_display_info *dpyinfo = FRAME_DISPLAY_INFO (f);
-  XrmDatabase rdb;
-
-  if (dpyinfo
-      && (rdb = XrmGetDatabase (FRAME_X_DISPLAY (f)),
-	  rdb != NULL))
-    {
-      char line[512];
-      char *buf = line;
-      ptrdiff_t bufsize = sizeof line;
-      Lisp_Object lface = lface_from_face_name (f, Qmenu, true);
-      struct face *face = FACE_FROM_ID (f, MENU_FACE_ID);
-      const char *myname = SSDATA (Vx_resource_name);
-      bool changed_p = false;
-#ifdef USE_MOTIF
-      const char *popup_path = "popup_menu";
-#else
-      const char *popup_path = "menu.popup";
-#endif
-
-      if (STRINGP (LFACE_FOREGROUND (lface)))
-	{
-	  exprintf (&buf, &bufsize, line, -1, "%s.%s*foreground: %s",
-		    myname, popup_path,
-		    SDATA (LFACE_FOREGROUND (lface)));
-	  XrmPutLineResource (&rdb, line);
-	  exprintf (&buf, &bufsize, line, -1, "%s.pane.menubar*foreground: %s",
-		    myname, SDATA (LFACE_FOREGROUND (lface)));
-	  XrmPutLineResource (&rdb, line);
-	  changed_p = true;
-	}
-
-      if (STRINGP (LFACE_BACKGROUND (lface)))
-	{
-	  exprintf (&buf, &bufsize, line, -1, "%s.%s*background: %s",
-		    myname, popup_path,
-		    SDATA (LFACE_BACKGROUND (lface)));
-	  XrmPutLineResource (&rdb, line);
-
-	  exprintf (&buf, &bufsize, line, -1, "%s.pane.menubar*background: %s",
-		    myname, SDATA (LFACE_BACKGROUND (lface)));
-	  XrmPutLineResource (&rdb, line);
-	  changed_p = true;
-	}
-
-      if (face->font
-	  /* On Solaris 5.8, it's been reported that the `menu' face
-	     can be unspecified here, during startup.  Why this
-	     happens remains unknown.  -- cyd  */
-	  && FONTP (LFACE_FONT (lface))
-	  && (!UNSPECIFIEDP (LFACE_FAMILY (lface))
-	      || !UNSPECIFIEDP (LFACE_FOUNDRY (lface))
-	      || !UNSPECIFIEDP (LFACE_SWIDTH (lface))
-	      || !UNSPECIFIEDP (LFACE_WEIGHT (lface))
-	      || !UNSPECIFIEDP (LFACE_SLANT (lface))
-	      || !UNSPECIFIEDP (LFACE_HEIGHT (lface))))
-	{
-	  Lisp_Object xlfd = Ffont_xlfd_name (LFACE_FONT (lface), Qnil,
-					      Qnil);
-#ifdef USE_MOTIF
-	  const char *suffix = "List";
-	  bool motif = true;
-#else
-#if defined HAVE_X_I18N
-
-	  const char *suffix = "Set";
-#else
-	  const char *suffix = "";
-#endif
-	  bool motif = false;
-#endif
-
-	  if (! NILP (xlfd))
-	    {
-#if defined HAVE_X_I18N
-	      char *fontsetname = xic_create_fontsetname (SSDATA (xlfd), motif);
-#else
-	      char *fontsetname = SSDATA (xlfd);
-#endif
-	      exprintf (&buf, &bufsize, line, -1, "%s.pane.menubar*font%s: %s",
-			myname, suffix, fontsetname);
-	      XrmPutLineResource (&rdb, line);
-
-	      exprintf (&buf, &bufsize, line, -1, "%s.%s*font%s: %s",
-			myname, popup_path, suffix, fontsetname);
-	      XrmPutLineResource (&rdb, line);
-	      changed_p = true;
-	      if (fontsetname != SSDATA (xlfd))
-		xfree (fontsetname);
-	    }
-	}
-
-      if (changed_p && f->output_data.x->menubar_widget)
-	free_frame_menubar (f);
-
-      if (buf != line)
-	xfree (buf);
-    }
-}
-
-#endif /* HAVE_X_WINDOWS && USE_X_TOOLKIT */
-
 
 DEFUN ("face-attribute-relative-p", Fface_attribute_relative_p,
        Sface_attribute_relative_p,
@@ -4381,15 +3018,6 @@ Default face attributes override any local face attributes.  */)
 	      Lisp_Object name = newface->font->props[FONT_NAME_INDEX];
 	      AUTO_FRAME_ARG (arg, Qfont, name);
 
-#ifdef HAVE_WINDOW_SYSTEM
-	      if (FRAME_WINDOW_P (f))
-		/* This is a window-system frame.  Prevent changes of
-		   the `font' parameter here from messing with the
-		   `font-parameter' frame property, as the frame
-		   parameter is not being changed by the user.  */
-	        gui_set_frame_parameters_1 (f, arg, true);
-	      else
-#endif
 		Fmodify_frame_parameters (frame, arg);
 	    }
 
@@ -4455,22 +3083,10 @@ is given, return the font name used by FACE for CHARACTER on FRAME.  */)
 
       if (! fface)
 	return Qnil;
-#ifdef HAVE_WINDOW_SYSTEM
-      if (FRAME_WINDOW_P (f) && !NILP (character))
-	{
-	  CHECK_CHARACTER (character);
-	  face_id = FACE_FOR_CHAR (f, fface, XFIXNUM (character), -1, Qnil);
-	  fface = FACE_FROM_ID_OR_NULL (f, face_id);
-	}
-      return ((fface && fface->font)
-	      ? fface->font->props[FONT_NAME_INDEX]
-	      : Qnil);
-#else  /* !HAVE_WINDOW_SYSTEM */
       return build_string (FRAME_MSDOS_P (f)
 			   ? "ms-dos"
 			   : FRAME_W32_P (f) ? "w32term"
 			   :"tty");
-#endif
     }
 }
 
@@ -4656,36 +3272,6 @@ lface_hash (Lisp_Object *v)
 	  ^ XHASH (v[LFACE_HEIGHT_INDEX]));
 }
 
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* Return true if LFACE1 and LFACE2 specify the same font (without
-   considering charsets/registries).  They do if they specify the same
-   family, point size, weight, width, slant, and font.  Both
-   LFACE1 and LFACE2 must be fully-specified.  */
-
-static bool
-lface_same_font_attributes_p (Lisp_Object *lface1, Lisp_Object *lface2)
-{
-  eassert (lface_fully_specified_p (lface1)
-	   && lface_fully_specified_p (lface2));
-  return (xstrcasecmp (SSDATA (lface1[LFACE_FAMILY_INDEX]),
-		       SSDATA (lface2[LFACE_FAMILY_INDEX])) == 0
-	  && xstrcasecmp (SSDATA (lface1[LFACE_FOUNDRY_INDEX]),
-			  SSDATA (lface2[LFACE_FOUNDRY_INDEX])) == 0
-	  && EQ (lface1[LFACE_HEIGHT_INDEX], lface2[LFACE_HEIGHT_INDEX])
-	  && EQ (lface1[LFACE_SWIDTH_INDEX], lface2[LFACE_SWIDTH_INDEX])
-	  && EQ (lface1[LFACE_WEIGHT_INDEX], lface2[LFACE_WEIGHT_INDEX])
-	  && EQ (lface1[LFACE_SLANT_INDEX], lface2[LFACE_SLANT_INDEX])
-	  && EQ (lface1[LFACE_FONT_INDEX], lface2[LFACE_FONT_INDEX])
-	  && (EQ (lface1[LFACE_FONTSET_INDEX], lface2[LFACE_FONTSET_INDEX])
-	      || (STRINGP (lface1[LFACE_FONTSET_INDEX])
-		  && STRINGP (lface2[LFACE_FONTSET_INDEX])
-		  && ! xstrcasecmp (SSDATA (lface1[LFACE_FONTSET_INDEX]),
-				    SSDATA (lface2[LFACE_FONTSET_INDEX]))))
-	  );
-}
-
-#endif /* HAVE_WINDOW_SYSTEM */
 
 /***********************************************************************
 			    Realized Faces
@@ -4716,96 +3302,10 @@ free_realized_face (struct frame *f, struct face *face)
 {
   if (face)
     {
-#ifdef HAVE_WINDOW_SYSTEM
-      if (FRAME_WINDOW_P (f))
-	{
-	  /* Free fontset of FACE if it is ASCII face.  */
-	  if (face->fontset >= 0 && face == face->ascii_face)
-	    free_face_fontset (f, face);
 
-#ifdef HAVE_X_WINDOWS
-	  /* This function might be called with the frame's display
-	     connection deleted, in which event the callbacks below
-	     should not be executed, as they generate X requests.  */
-	  if (!FRAME_X_DISPLAY (f))
-	    goto free_face;
-#endif /* HAVE_X_WINDOWS */
-
-	  if (face->gc)
-	    {
-	      block_input ();
-	      if (face->font)
-		font_done_for_face (f, face);
-	      x_free_gc (f, face->gc);
-	      face->gc = 0;
-	      unblock_input ();
-	    }
-#ifdef HAVE_X_WINDOWS
-	  free_face_colors (f, face);
-#endif /* HAVE_X_WINDOWS */
-	  image_destroy_bitmap (f, face->stipple);
-	}
-#endif /* HAVE_WINDOW_SYSTEM */
-
-#ifdef HAVE_X_WINDOWS
-    free_face:
-#endif /* HAVE_X_WINDOWS */
       xfree (face);
     }
 }
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* Prepare face FACE for subsequent display on frame F.  This must be called
-   before using X resources of FACE to allocate GCs if they haven't been
-   allocated yet or have been freed by clearing the face cache.  */
-
-void
-prepare_face_for_display (struct frame *f, struct face *face)
-{
-  Emacs_GC egc;
-  unsigned long mask;
-
-  eassert (FRAME_WINDOW_P (f));
-
-  if (face->gc == 0)
-    {
-      mask = GCForeground | GCBackground | GCGraphicsExposures;
-
-      egc.foreground = face->foreground;
-      egc.background = face->background;
-#ifdef HAVE_X_WINDOWS
-      egc.graphics_exposures = False;
-
-      /* While this was historically slower than a line_width of 0,
-	 the difference no longer matters on modern X servers, so set
-	 it to 1 in order for PolyLine requests to behave consistently
-	 everywhere.  */
-      mask |= GCLineWidth;
-      egc.line_width = 1;
-#endif
-
-      block_input ();
-#if defined HAVE_X_WINDOWS || defined HAVE_ANDROID
-      if (face->stipple)
-	{
-	  egc.fill_style = FillOpaqueStippled;
-#ifndef ANDROID_STUBIFY
-	  egc.stipple = image_bitmap_pixmap (f, face->stipple);
-#else /* !ANDROID_STUBIFY */
-	  emacs_abort ();
-#endif /* !ANDROID_STUBIFY */
-	  mask |= GCFillStyle | GCStipple;
-	}
-#endif /* HAVE_X_WINDOWS || HAVE_ANDROID */
-      face->gc = x_create_gc (f, mask, &egc);
-      if (face->font)
-	font_prepare_for_face (f, face);
-      unblock_input ();
-    }
-}
-
-#endif /* HAVE_WINDOW_SYSTEM */
 
 /* Returns the `distance' between the colors X and Y.  */
 
@@ -4894,36 +3394,6 @@ make_face_cache (struct frame *f)
   c->menu_face_changed_p = menu_face_changed_default;
   return c;
 }
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* Clear out all graphics contexts for all realized faces, except for
-   the basic faces.  This should be done from time to time just to avoid
-   keeping too many graphics contexts that are no longer needed.  */
-
-static void
-clear_face_gcs (struct face_cache *c)
-{
-  if (c && FRAME_WINDOW_P (c->f))
-    {
-      int i;
-      for (i = BASIC_FACE_ID_SENTINEL; i < c->used; ++i)
-	{
-	  struct face *face = c->faces_by_id[i];
-	  if (face && face->gc)
-	    {
-	      block_input ();
-	      if (face->font)
-		font_done_for_face (c->f, face);
-	      x_free_gc (c->f, face->gc);
-	      face->gc = 0;
-	      unblock_input ();
-	    }
-	}
-    }
-}
-
-#endif /* HAVE_WINDOW_SYSTEM */
 
 /* Free all realized faces in face cache C, including basic faces.
    C may be null.  If faces are freed, make sure the frame's current
@@ -5142,43 +3612,6 @@ lookup_face (struct frame *f, Lisp_Object *attr)
   return face->id;
 }
 
-#ifdef HAVE_WINDOW_SYSTEM
-/* Look up a realized face that has the same attributes as BASE_FACE
-   except for the font in the face cache of frame F.  If FONT-OBJECT
-   is not nil, it is an already opened font.  If FONT-OBJECT is nil,
-   the face has no font.  Value is the ID of the face found.  If no
-   suitable face is found, realize a new one.  */
-
-int
-face_for_font (struct frame *f, Lisp_Object font_object,
-               struct face *base_face)
-{
-  struct face_cache *cache = FRAME_FACE_CACHE (f);
-  uintptr_t hash;
-  int i;
-  struct face *face;
-
-  eassert (cache != NULL);
-  base_face = base_face->ascii_face;
-  hash = lface_hash (base_face->lface);
-  i = hash % FACE_CACHE_BUCKETS_SIZE;
-
-  for (face = cache->buckets[i]; face; face = face->next)
-    {
-      if (face->ascii_face == face)
-	continue;
-      if (face->ascii_face == base_face
-	  && face->font == (NILP (font_object) ? NULL
-			    : XFONT_OBJECT (font_object))
-	  && lface_equal_p (face->lface, base_face->lface))
-	return face->id;
-    }
-
-  /* If not found, realize a new face.  */
-  face = realize_non_ascii_face (f, font_object, base_face);
-  return face->id;
-}
-#endif	/* HAVE_WINDOW_SYSTEM */
 
 /* Return the face id of the realized face for named face SYMBOL on
    frame F suitable for displaying ASCII characters.  Value is -1 if
@@ -5295,56 +3728,9 @@ lookup_basic_face (struct window *w, struct frame *f, int face_id)
 int
 smaller_face (struct frame *f, int face_id, int steps)
 {
-#ifdef HAVE_WINDOW_SYSTEM
-  struct face *face;
-  Lisp_Object attrs[LFACE_VECTOR_SIZE];
-  int pt, last_pt, last_height;
-  int delta;
-  int new_face_id;
-  struct face *new_face;
-
-  /* If not called for an X frame, just return the original face.  */
-  if (FRAME_TERMCAP_P (f))
-    return face_id;
-
-  /* Try in increments of 1/2 pt.  */
-  delta = steps < 0 ? 5 : -5;
-  steps = eabs (steps);
-
-  face = FACE_FROM_ID (f, face_id);
-  memcpy (attrs, face->lface, sizeof attrs);
-  pt = last_pt = XFIXNAT (attrs[LFACE_HEIGHT_INDEX]);
-  new_face_id = face_id;
-  last_height = FONT_HEIGHT (face->font);
-
-  while (steps
-	 && pt + delta > 0
-	 /* Give up if we cannot find a font within 10pt.  */
-	 && eabs (last_pt - pt) < 100)
-    {
-      /* Look up a face for a slightly smaller/larger font.  */
-      pt += delta;
-      attrs[LFACE_HEIGHT_INDEX] = make_fixnum (pt);
-      new_face_id = lookup_face (f, attrs);
-      new_face = FACE_FROM_ID (f, new_face_id);
-
-      /* If height changes, count that as one step.  */
-      if ((delta < 0 && FONT_HEIGHT (new_face->font) < last_height)
-	  || (delta > 0 && FONT_HEIGHT (new_face->font) > last_height))
-	{
-	  --steps;
-	  last_height = FONT_HEIGHT (new_face->font);
-	  last_pt = pt;
-	}
-    }
-
-  return new_face_id;
-
-#else /* not HAVE_WINDOW_SYSTEM */
 
   return face_id;
 
-#endif /* not HAVE_WINDOW_SYSTEM */
 }
 
 
@@ -5354,20 +3740,6 @@ smaller_face (struct frame *f, int face_id, int steps)
 int
 face_with_height (struct frame *f, int face_id, int height)
 {
-#ifdef HAVE_WINDOW_SYSTEM
-  struct face *face;
-  Lisp_Object attrs[LFACE_VECTOR_SIZE];
-
-  if (FRAME_TERMCAP_P (f)
-      || height <= 0)
-    return face_id;
-
-  face = FACE_FROM_ID (f, face_id);
-  memcpy (attrs, face->lface, sizeof attrs);
-  attrs[LFACE_HEIGHT_INDEX] = make_fixnum (height);
-  font_clear_prop (attrs, FONT_SIZE_INDEX);
-  face_id = lookup_face (f, attrs);
-#endif /* HAVE_WINDOW_SYSTEM */
 
   return face_id;
 }
@@ -5429,132 +3801,6 @@ DEFUN ("face-attributes-as-vector", Fface_attributes_as_vector,
    whether a color is supported or not.  */
 
 #define TTY_SAME_COLOR_THRESHOLD  10000
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* Return true if all the face attributes in ATTRS are supported
-   on the window-system frame F.
-
-   The definition of `supported' is somewhat heuristic, but basically means
-   that a face containing all the attributes in ATTRS, when merged with the
-   default face for display, can be represented in a way that's
-
-    (1) different in appearance from the default face, and
-    (2) `close in spirit' to what the attributes specify, if not exact.  */
-
-static bool
-gui_supports_face_attributes_p (struct frame *f,
-                                Lisp_Object attrs[LFACE_VECTOR_SIZE],
-                                struct face *def_face)
-{
-  Lisp_Object val;
-  Lisp_Object *def_attrs = def_face->lface;
-  Lisp_Object lattrs[LFACE_VECTOR_SIZE];
-
-  /* Make explicit any attributes whose value is 'reset'.  */
-  int i;
-  for (i = 1; i < LFACE_VECTOR_SIZE; i++)
-    {
-      if (EQ (attrs[i], Qreset))
-	lattrs[i] = def_attrs[i];
-      else
-	lattrs[i] = attrs[i];
-    }
-
-  /* Check that other specified attributes are different from the
-     default face.  */
-  if ((!UNSPECIFIEDP (lattrs[LFACE_UNDERLINE_INDEX])
-       && face_attr_equal_p (lattrs[LFACE_UNDERLINE_INDEX],
-			     def_attrs[LFACE_UNDERLINE_INDEX]))
-      || (!UNSPECIFIEDP (lattrs[LFACE_INVERSE_INDEX])
-	  && face_attr_equal_p (lattrs[LFACE_INVERSE_INDEX],
-				def_attrs[LFACE_INVERSE_INDEX]))
-      || (!UNSPECIFIEDP (lattrs[LFACE_EXTEND_INDEX])
-	  && face_attr_equal_p (lattrs[LFACE_EXTEND_INDEX],
-				def_attrs[LFACE_EXTEND_INDEX]))
-      || (!UNSPECIFIEDP (lattrs[LFACE_FOREGROUND_INDEX])
-	  && face_attr_equal_p (lattrs[LFACE_FOREGROUND_INDEX],
-				def_attrs[LFACE_FOREGROUND_INDEX]))
-      || (!UNSPECIFIEDP (lattrs[LFACE_DISTANT_FOREGROUND_INDEX])
-	  && face_attr_equal_p (lattrs[LFACE_DISTANT_FOREGROUND_INDEX],
-				def_attrs[LFACE_DISTANT_FOREGROUND_INDEX]))
-      || (!UNSPECIFIEDP (lattrs[LFACE_BACKGROUND_INDEX])
-	  && face_attr_equal_p (lattrs[LFACE_BACKGROUND_INDEX],
-				def_attrs[LFACE_BACKGROUND_INDEX]))
-      || (!UNSPECIFIEDP (lattrs[LFACE_STIPPLE_INDEX])
-	  && face_attr_equal_p (lattrs[LFACE_STIPPLE_INDEX],
-				def_attrs[LFACE_STIPPLE_INDEX]))
-      || (!UNSPECIFIEDP (lattrs[LFACE_OVERLINE_INDEX])
-	  && face_attr_equal_p (lattrs[LFACE_OVERLINE_INDEX],
-				def_attrs[LFACE_OVERLINE_INDEX]))
-      || (!UNSPECIFIEDP (lattrs[LFACE_STRIKE_THROUGH_INDEX])
-	  && face_attr_equal_p (lattrs[LFACE_STRIKE_THROUGH_INDEX],
-				def_attrs[LFACE_STRIKE_THROUGH_INDEX]))
-      || (!UNSPECIFIEDP (lattrs[LFACE_BOX_INDEX])
-	  && face_attr_equal_p (lattrs[LFACE_BOX_INDEX],
-				def_attrs[LFACE_BOX_INDEX])))
-    return false;
-
-  /* Check font-related attributes, as those are the most commonly
-     "unsupported" on a window-system (because of missing fonts).  */
-  if (!UNSPECIFIEDP (lattrs[LFACE_FAMILY_INDEX])
-      || !UNSPECIFIEDP (lattrs[LFACE_FOUNDRY_INDEX])
-      || !UNSPECIFIEDP (lattrs[LFACE_HEIGHT_INDEX])
-      || !UNSPECIFIEDP (lattrs[LFACE_WEIGHT_INDEX])
-      || !UNSPECIFIEDP (lattrs[LFACE_SLANT_INDEX])
-      || !UNSPECIFIEDP (lattrs[LFACE_SWIDTH_INDEX]))
-    {
-      int face_id;
-      struct face *face;
-      Lisp_Object merged_attrs[LFACE_VECTOR_SIZE];
-      int i;
-
-      memcpy (merged_attrs, def_attrs, sizeof merged_attrs);
-
-      merge_face_vectors (NULL, f, attrs, merged_attrs, 0);
-
-      face_id = lookup_face (f, merged_attrs);
-      face = FACE_FROM_ID_OR_NULL (f, face_id);
-
-      if (! face)
-	error ("Cannot make face");
-
-      /* If the font is the same, or no font is found, then not
-	 supported.  */
-      if (face->font == def_face->font
-	  || ! face->font)
-	return false;
-      for (i = FONT_TYPE_INDEX; i <= FONT_SIZE_INDEX; i++)
-	if (! EQ (face->font->props[i], def_face->font->props[i]))
-	  {
-	    Lisp_Object s1, s2;
-
-	    if (i < FONT_FOUNDRY_INDEX || i > FONT_REGISTRY_INDEX
-		|| face->font->driver->case_sensitive)
-	      return true;
-	    s1 = SYMBOL_NAME (face->font->props[i]);
-	    s2 = SYMBOL_NAME (def_face->font->props[i]);
-	    if (! BASE_EQ (Fcompare_strings (s1, make_fixnum (0), Qnil,
-					     s2, make_fixnum (0), Qnil, Qt),
-			   Qt))
-	      return true;
-	  }
-      return false;
-    }
-
-  /* Check supported underline styles. */
-  val = attrs[LFACE_UNDERLINE_INDEX];
-  if (!UNSPECIFIEDP (val)
-      && EQ (CAR_SAFE (val), QCstyle)
-      && !(EQ (CAR_SAFE (CDR_SAFE (val)), Qline)
-	   || EQ (CAR_SAFE (CDR_SAFE (val)), Qwave)))
-    return false; /* Unsupported underline style.  */
-
-  /* Everything checks out, this face is supported.  */
-  return true;
-}
-
-#endif	/* HAVE_WINDOW_SYSTEM */
 
 /* Return true if all the face attributes in ATTRS are supported
    on the tty frame F.
@@ -5834,10 +4080,6 @@ face for italic.  */)
   /* Dispatch to the appropriate handler.  */
   if (is_tty_frame (f))
     supports = tty_supports_face_attributes_p (f, attrs, def_face);
-#ifdef HAVE_WINDOW_SYSTEM
-  else
-    supports = gui_supports_face_attributes_p (f, attrs, def_face);
-#endif
 
   return supports ? Qt : Qnil;
 }
@@ -5964,28 +4206,6 @@ be found.  Value is ALIST.  */)
   return alist;
 }
 
-
-#ifdef HAVE_WINDOW_SYSTEM
-
-/* Return the fontset id of the base fontset name or alias name given
-   by the fontset attribute of ATTRS.  Value is -1 if the fontset
-   attribute of ATTRS doesn't name a fontset.  */
-
-static int
-face_fontset (Lisp_Object attrs[LFACE_VECTOR_SIZE])
-{
-  Lisp_Object name;
-
-  name = attrs[LFACE_FONTSET_INDEX];
-  if (!STRINGP (name))
-    return -1;
-  return fs_query_fontset (name, 0);
-}
-
-#endif /* HAVE_WINDOW_SYSTEM */
-
-
-
 /***********************************************************************
 			   Face Realization
  ***********************************************************************/
@@ -6040,10 +4260,6 @@ realize_basic_faces (struct frame *f)
       if (FRAME_FACE_CACHE (f)->menu_face_changed_p)
 	{
 	  FRAME_FACE_CACHE (f)->menu_face_changed_p = false;
-#ifdef USE_X_TOOLKIT
-	  if (FRAME_WINDOW_P (f))
-	    x_update_menu_appearance (f);
-#endif
 	}
 
       success_p = true;
@@ -6073,18 +4289,6 @@ realize_default_face (struct frame *f)
        XSETFRAME (frame, f);
        lface = Finternal_make_lisp_face (Qdefault, frame);
     }
-
-#ifdef HAVE_WINDOW_SYSTEM
-  if (FRAME_WINDOW_P (f))
-    {
-      Lisp_Object font_object;
-
-      XSETFONT (font_object, FRAME_FONT (f));
-      set_lface_from_font (f, lface, font_object, f->default_face_done_p);
-      ASET (lface, LFACE_FONTSET_INDEX, fontset_name (FRAME_FONTSET (f)));
-      f->default_face_done_p = true;
-    }
-#endif /* HAVE_WINDOW_SYSTEM */
 
   if (!FRAME_WINDOW_P (f))
     {
@@ -6164,23 +4368,7 @@ realize_default_face (struct frame *f)
   struct face *face = realize_face (c, attrs, DEFAULT_FACE_ID);
   unbind_to (count, Qnil);
 
-#ifndef HAVE_WINDOW_SYSTEM
   (void) face;
-#else
-  if (FRAME_X_P (f) && face->font != FRAME_FONT (f))
-    {
-      /* This can happen when making a frame on a display that does
-	 not support the default font.  */
-      if (!face->font)
-	return false;
-
-      /* Otherwise, the font specified for the frame was not
-	 acceptable as a font for the default face (perhaps because
-	 auto-scaled fonts are rejected), so we must adjust the frame
-	 font.  */
-      gui_set_font (f, LFACE_FONT (lface), Qnil);
-    }
-#endif
   return true;
 }
 
@@ -6269,57 +4457,6 @@ realize_face (struct face_cache *cache, Lisp_Object attrs[LFACE_VECTOR_SIZE],
   return face;
 }
 
-
-#ifdef HAVE_WINDOW_SYSTEM
-/* Realize the fully-specified face that uses FONT-OBJECT and has the
-   same attributes as BASE_FACE except for the font on frame F.
-   FONT-OBJECT may be nil, in which case, realized a face of
-   no-font.  */
-
-static struct face *
-realize_non_ascii_face (struct frame *f, Lisp_Object font_object,
-			struct face *base_face)
-{
-  struct face_cache *cache = FRAME_FACE_CACHE (f);
-  struct face *face;
-
-  face = xmalloc (sizeof *face);
-  *face = *base_face;
-  face->gc = 0;
-  face->overstrike
-    = (! NILP (font_object)
-       && FONT_WEIGHT_NAME_NUMERIC (face->lface[LFACE_WEIGHT_INDEX]) > 100
-       && FONT_WEIGHT_NUMERIC (font_object) <= 100);
-
-  /* Don't try to free the colors copied bitwise from BASE_FACE.  */
-  face->colors_copied_bitwise_p = true;
-  face->font = NILP (font_object) ? NULL : XFONT_OBJECT (font_object);
-  face->gc = 0;
-
-  cache_face (cache, face, face->hash);
-
-  return face;
-}
-
-/* Remove the attribute at INDEX from the font object if SYMBOL
-   appears in `font-fallback-ignored-attributes'.  */
-
-static void
-font_maybe_unset_attribute (Lisp_Object font_object,
-			    enum font_property_index index, Lisp_Object symbol)
-{
-  Lisp_Object tail = Vface_font_lax_matched_attributes;
-
-  eassert (CONSP (tail));
-
-  FOR_EACH_TAIL_SAFE (tail)
-    {
-      if (EQ (XCAR (tail), symbol))
-	ASET (font_object, index, Qnil);
-    }
-}
-#endif /* HAVE_WINDOW_SYSTEM */
-
 /* Realize the fully-specified face with attributes ATTRS in face
    cache CACHE for ASCII characters.  Do it for GUI frame CACHE->f.
    If the new face doesn't share font with the default face, a
@@ -6331,334 +4468,6 @@ static struct face *
 realize_gui_face (struct face_cache *cache, Lisp_Object attrs[LFACE_VECTOR_SIZE])
 {
   struct face *face = NULL;
-#ifdef HAVE_WINDOW_SYSTEM
-  struct face *default_face;
-  struct frame *f;
-  Lisp_Object stipple, underline, overline, strike_through, box;
-
-  eassert (FRAME_WINDOW_P (cache->f));
-
-  /* Allocate a new realized face.  */
-  face = make_realized_face (attrs);
-  face->ascii_face = face;
-
-  f = cache->f;
-
-  /* Determine the font to use.  Most of the time, the font will be
-     the same as the font of the default face, so try that first.  */
-  default_face = FACE_FROM_ID_OR_NULL (f, DEFAULT_FACE_ID);
-  if (default_face
-      && lface_same_font_attributes_p (default_face->lface, attrs))
-    {
-      face->font = default_face->font;
-      face->fontset
-	= make_fontset_for_ascii_face (f, default_face->fontset, face);
-    }
-  else
-    {
-      /* If the face attribute ATTRS specifies a fontset, use it as
-	 the base of a new realized fontset.  Otherwise, use the same
-	 base fontset as of the default face.  The base determines
-	 registry and encoding of a font.  It may also determine
-	 foundry and family.  The other fields of font name pattern
-	 are constructed from ATTRS.  */
-      int fontset = face_fontset (attrs);
-
-      /* If we are realizing the default face, ATTRS should specify a
-	 fontset.  In other words, if FONTSET is -1, we are not
-	 realizing the default face, thus the default face should have
-	 already been realized.  */
-      if (fontset == -1)
-	{
-	  if (default_face)
-	    fontset = default_face->fontset;
-	  if (fontset == -1)
-	    emacs_abort ();
-	}
-      if (! FONT_OBJECT_P (attrs[LFACE_FONT_INDEX]))
-	{
-	  Lisp_Object spec = copy_font_spec (attrs[LFACE_FONT_INDEX]);
-
-	  /* Maybe unset several values in SPEC, usually the width,
-	     slant, and weight.  The best possible values for these
-	     attributes are determined in font_find_for_lface, called
-	     by font_load_for_lface, when the list of candidate fonts
-	     returned by font_list_entities is sorted by font_select_entity
-	     (which calls font_sort_entities, which calls font_score).
-	     If these attributes are not unset here, the candidate
-	     font list returned by font_list_entities only contains
-	     fonts that are exact matches for these weight, slant, and
-	     width attributes, which could lead to suboptimal or wrong
-	     font selection.  (bug#5934) */
-	  if (EQ (Vface_font_lax_matched_attributes, Qt))
-	    {
-	      /* The default case: clear the font attributes that
-		 affect its appearance the least, to try to find some
-		 font that is close, if not exact, match.  */
-	      ASET (spec, FONT_WEIGHT_INDEX, Qnil);
-	      ASET (spec, FONT_SLANT_INDEX, Qnil);
-	      ASET (spec, FONT_WIDTH_INDEX, Qnil);
-	    }
-	  else if (!NILP (Vface_font_lax_matched_attributes))
-	    {
-	      /* Also allow unsetting specific attributes for
-		 debugging purposes.  */
-	      font_maybe_unset_attribute (spec, FONT_WEIGHT_INDEX, QCweight);
-	      font_maybe_unset_attribute (spec, FONT_SLANT_INDEX, QCslant);
-	      font_maybe_unset_attribute (spec, FONT_WIDTH_INDEX, QCwidth);
-	      font_maybe_unset_attribute (spec, FONT_FAMILY_INDEX, QCfamily);
-	      font_maybe_unset_attribute (spec, FONT_FOUNDRY_INDEX, QCfoundry);
-	      font_maybe_unset_attribute (spec, FONT_REGISTRY_INDEX, QCregistry);
-	      font_maybe_unset_attribute (spec, FONT_ADSTYLE_INDEX, QCadstyle);
-	      font_maybe_unset_attribute (spec, FONT_SIZE_INDEX, QCsize);
-	      font_maybe_unset_attribute (spec, FONT_DPI_INDEX, QCdpi);
-	      font_maybe_unset_attribute (spec, FONT_SPACING_INDEX, QCspacing);
-	      font_maybe_unset_attribute (spec, FONT_AVGWIDTH_INDEX, QCavgwidth);
-	    }
-
-	  attrs[LFACE_FONT_INDEX] = font_load_for_lface (f, attrs, spec);
-	}
-      if (FONT_OBJECT_P (attrs[LFACE_FONT_INDEX]))
-	{
-	  face->font = XFONT_OBJECT (attrs[LFACE_FONT_INDEX]);
-	  face->fontset = make_fontset_for_ascii_face (f, fontset, face);
-	}
-      else
-	{
-	  face->font = NULL;
-	  face->fontset = -1;
-	}
-    }
-
-  if (face->font
-      && FONT_WEIGHT_NAME_NUMERIC (attrs[LFACE_WEIGHT_INDEX]) > 100
-      && FONT_WEIGHT_NUMERIC (attrs[LFACE_FONT_INDEX]) <= 100)
-    face->overstrike = true;
-
-  /* Load colors, and set remaining attributes.  */
-
-  load_face_colors (f, face, attrs);
-
-  /* Set up box.  */
-  box = attrs[LFACE_BOX_INDEX];
-  if (STRINGP (box))
-    {
-      /* A simple box of line width 1 drawn in color given by
-	 the string.  */
-      face->box_color = load_color (f, face, attrs[LFACE_BOX_INDEX],
-				    LFACE_BOX_INDEX);
-      face->box = FACE_SIMPLE_BOX;
-      face->box_vertical_line_width = face->box_horizontal_line_width = 1;
-    }
-  else if (FIXNUMP (box))
-    {
-      /* Simple box of specified line width in foreground color of the
-	 face.  */
-      eassert (XFIXNUM (box) != 0);
-      face->box = FACE_SIMPLE_BOX;
-      face->box_vertical_line_width = eabs(XFIXNUM (box));
-      face->box_horizontal_line_width = XFIXNUM (box);
-      face->box_color = face->foreground;
-      face->box_color_defaulted_p = true;
-    }
-  else if (CONSP (box) && FIXNUMP (XCAR (box)) && FIXNUMP (XCDR (box)))
-    {
-	/* `(VWIDTH . HWIDTH)'.  */
-      face->box = FACE_SIMPLE_BOX;
-      face->box_color = face->foreground;
-      face->box_color_defaulted_p = true;
-      face->box_vertical_line_width = XFIXNUM (XCAR (box));
-      face->box_horizontal_line_width = XFIXNUM (XCDR (box));
-    }
-  else if (CONSP (box))
-    {
-      bool set_color = false;
-
-      /* `(:width WIDTH :color COLOR :shadow SHADOW)'.  SHADOW
-	 being one of `raised' or `sunken'.  */
-      face->box = FACE_SIMPLE_BOX;
-      face->box_color = face->foreground;
-      face->box_color_defaulted_p = true;
-      face->box_vertical_line_width = face->box_horizontal_line_width = 1;
-
-      while (CONSP (box))
-	{
-	  Lisp_Object keyword, value;
-
-	  keyword = XCAR (box);
-	  box = XCDR (box);
-
-	  if (!CONSP (box))
-	    break;
-	  value = XCAR (box);
-	  box = XCDR (box);
-
-	  if (EQ (keyword, QCline_width))
-	    {
-	      if (CONSP (value) && FIXNUMP (XCAR (value)) && FIXNUMP (XCDR (value))) {
-		  face->box_vertical_line_width = XFIXNUM (XCAR (value));
-		  face->box_horizontal_line_width = XFIXNUM (XCDR (value));
-	      }
-	      else if (FIXNUMP (value) && XFIXNUM (value) != 0) {
-		face->box_vertical_line_width = eabs (XFIXNUM (value));
-		face->box_horizontal_line_width = XFIXNUM (value);
-	      }
-	    }
-	  else if (EQ (keyword, QCcolor))
-	    {
-	      if (STRINGP (value))
-		{
-		  face->box_color = load_color (f, face, value,
-						LFACE_BOX_INDEX);
-		  face->use_box_color_for_shadows_p = true;
-		  set_color = true;
-		}
-	    }
-	  else if (EQ (keyword, QCstyle))
-	    {
-	      if (EQ (value, Qreleased_button))
-		face->box = FACE_RAISED_BOX;
-	      else if (EQ (value, Qpressed_button))
-		face->box = FACE_SUNKEN_BOX;
-	      else if (EQ (value, Qflat_button))
-		{
-		  face->box = FACE_SIMPLE_BOX;
-		  /* Don't override colors set in this box. */
-		  if (!set_color)
-		    face->box_color = face->background;
-		}
-	    }
-	}
-    }
-
-  /* Text underline, overline, strike-through.  */
-
-  underline = attrs[LFACE_UNDERLINE_INDEX];
-  if (EQ (underline, Qt))
-    {
-      /* Use default color (same as foreground color).  */
-      face->underline = FACE_UNDERLINE_SINGLE;
-      face->underline_defaulted_p = true;
-      face->underline_color = 0;
-      face->underline_at_descent_line_p = false;
-      face->underline_pixels_above_descent_line = 0;
-    }
-  else if (STRINGP (underline))
-    {
-      /* Use specified color.  */
-      face->underline = FACE_UNDERLINE_SINGLE;
-      face->underline_defaulted_p = false;
-      face->underline_color
-	= load_color (f, face, underline,
-		      LFACE_UNDERLINE_INDEX);
-      face->underline_at_descent_line_p = false;
-      face->underline_pixels_above_descent_line = 0;
-    }
-  else if (NILP (underline))
-    {
-      face->underline = FACE_NO_UNDERLINE;
-      face->underline_defaulted_p = false;
-      face->underline_color = 0;
-      face->underline_at_descent_line_p = false;
-      face->underline_pixels_above_descent_line = 0;
-    }
-  else if (CONSP (underline))
-    {
-      /* `(:color COLOR :style STYLE)'.
-         STYLE being one of `line' or `wave'. */
-      face->underline = FACE_UNDERLINE_SINGLE;
-      face->underline_color = 0;
-      face->underline_defaulted_p = true;
-      face->underline_at_descent_line_p = false;
-      face->underline_pixels_above_descent_line = 0;
-
-      /* FIXME?  This is also not robust about checking the precise form.
-         See comments in Finternal_set_lisp_face_attribute.  */
-      while (CONSP (underline))
-        {
-          Lisp_Object keyword, value;
-
-          keyword = XCAR (underline);
-          underline = XCDR (underline);
-
-          if (!CONSP (underline))
-            break;
-          value = XCAR (underline);
-          underline = XCDR (underline);
-
-          if (EQ (keyword, QCcolor))
-            {
-              if (EQ (value, Qforeground_color))
-                {
-                  face->underline_defaulted_p = true;
-                  face->underline_color = 0;
-                }
-              else if (STRINGP (value))
-                {
-                  face->underline_defaulted_p = false;
-                  face->underline_color = load_color (f, face, value,
-                                                      LFACE_UNDERLINE_INDEX);
-                }
-            }
-          else if (EQ (keyword, QCstyle))
-            {
-	      if (EQ (value, Qline))
-		face->underline = FACE_UNDERLINE_SINGLE;
-	      else if (EQ (value, Qdouble_line))
-		face->underline = FACE_UNDERLINE_DOUBLE_LINE;
-	      else if (EQ (value, Qwave))
-		face->underline = FACE_UNDERLINE_WAVE;
-	      else if (EQ (value, Qdots))
-		face->underline = FACE_UNDERLINE_DOTS;
-	      else if (EQ (value, Qdashes))
-		face->underline = FACE_UNDERLINE_DASHES;
-	      else
-		face->underline = FACE_UNDERLINE_SINGLE;
-	    }
-	  else if (EQ (keyword, QCposition))
-	    {
-	      face->underline_at_descent_line_p = !NILP (value);
-
-	      if (FIXNATP (value))
-		face->underline_pixels_above_descent_line = XFIXNAT (value);
-	    }
-        }
-    }
-
-  overline = attrs[LFACE_OVERLINE_INDEX];
-  if (STRINGP (overline))
-    {
-      face->overline_color
-	= load_color (f, face, attrs[LFACE_OVERLINE_INDEX],
-		      LFACE_OVERLINE_INDEX);
-      face->overline_p = true;
-    }
-  else if (EQ (overline, Qt))
-    {
-      face->overline_color = face->foreground;
-      face->overline_color_defaulted_p = true;
-      face->overline_p = true;
-    }
-
-  strike_through = attrs[LFACE_STRIKE_THROUGH_INDEX];
-  if (STRINGP (strike_through))
-    {
-      face->strike_through_color
-	= load_color (f, face, attrs[LFACE_STRIKE_THROUGH_INDEX],
-		      LFACE_STRIKE_THROUGH_INDEX);
-      face->strike_through_p = true;
-    }
-  else if (EQ (strike_through, Qt))
-    {
-      face->strike_through_color = face->foreground;
-      face->strike_through_color_defaulted_p = true;
-      face->strike_through_p = true;
-    }
-
-  stipple = attrs[LFACE_STIPPLE_INDEX];
-  if (!NILP (stipple))
-    face->stipple = load_pixmap (f, stipple);
-#endif /* HAVE_WINDOW_SYSTEM */
 
   return face;
 }
@@ -7301,9 +5110,6 @@ merge_faces (struct window *w, Lisp_Object face_name, int face_id,
   return lookup_face (f, attrs);
 }
 
-
-
-#ifndef HAVE_X_WINDOWS
 DEFUN ("x-load-color-file", Fx_load_color_file,
        Sx_load_color_file, 1, 1, 0,
        doc: /* Create an alist of color entries from an external file.
@@ -7332,11 +5138,7 @@ where R,G,B are numbers between 0 and 255 and name is an arbitrary string.  */)
 	{
 	  if (sscanf (buf, "%d %d %d %n", &red, &green, &blue, &num) == 3)
 	    {
-#ifdef HAVE_NTGUI
-	      int color = RGB (red, green, blue);
-#else
 	      int color = (red << 16) | (green << 8) | blue;
-#endif
 	      char *name = buf + num;
 	      ptrdiff_t len = strlen (name);
 	      len -= 0 < len && name[len - 1] == '\n';
@@ -7349,7 +5151,6 @@ where R,G,B are numbers between 0 and 255 and name is an arbitrary string.  */)
   unblock_input ();
   return cmap;
 }
-#endif
 
 
 /***********************************************************************
@@ -7364,9 +5165,6 @@ static void
 dump_realized_face (struct face *face)
 {
   fprintf (stderr, "ID: %d\n", face->id);
-#ifdef HAVE_X_WINDOWS
-  fprintf (stderr, "gc: %p\n", face->gc);
-#endif
   fprintf (stderr, "foreground: 0x%lx (%s)\n",
 	   face->foreground,
 	   SDATA (face->lface[LFACE_FOREGROUND_INDEX]));
@@ -7377,9 +5175,6 @@ dump_realized_face (struct face *face)
     fprintf (stderr, "font_name: %s (%s)\n",
 	     SDATA (face->font->props[FONT_NAME_INDEX]),
 	     SDATA (face->lface[LFACE_FAMILY_INDEX]));
-#ifdef HAVE_X_WINDOWS
-  fprintf (stderr, "font = %p\n", face->font);
-#endif
   fprintf (stderr, "fontset: %d\n", face->fontset);
   fprintf (stderr, "underline: %d (%s)\n",
 	   face->underline,
@@ -7630,14 +5425,9 @@ syms_of_xfaces (void)
   defsubr (&Sinternal_make_lisp_face);
   defsubr (&Sinternal_lisp_face_p);
   defsubr (&Sinternal_set_lisp_face_attribute);
-#ifdef HAVE_WINDOW_SYSTEM
-  defsubr (&Sinternal_set_lisp_face_attribute_from_resource);
-#endif
   defsubr (&Scolor_gray_p);
   defsubr (&Scolor_supported_p);
-#ifndef HAVE_X_WINDOWS
   defsubr (&Sx_load_color_file);
-#endif
   defsubr (&Sface_attribute_relative_p);
   defsubr (&Smerge_face_attribute);
   defsubr (&Sinternal_get_lisp_face_attribute);
@@ -7660,10 +5450,6 @@ syms_of_xfaces (void)
 #endif /* GLYPH_DEBUG */
   defsubr (&Sclear_face_cache);
   defsubr (&Stty_suppress_bold_inverse_default_colors);
-
-#if defined DEBUG_X_COLORS && defined HAVE_X_WINDOWS
-  defsubr (&Sdump_colors);
-#endif
 
   DEFVAR_BOOL ("face-filters-always-match", face_filters_always_match,
     doc: /* Non-nil means that face filters are always deemed to match.
@@ -7703,17 +5489,7 @@ other font of the appropriate family and registry is available.  */);
 	       doc: /* List of ignored fonts.
 Each element is a regular expression that matches names of fonts to
 ignore.  */);
-#ifdef HAVE_XFT
-  /* This font causes libXft crashes, so ignore it by default.  Bug#37786.  */
-  Vface_ignored_fonts = list1 (build_string ("Noto Color Emoji"));
-#else
   Vface_ignored_fonts = Qnil;
-#endif
-#ifdef HAVE_OTF_KANNADA_BUG
-  /* This font causes libotf crashes, so ignore it when we know we're
-     using a vulnerable version.  https://debbugs.gnu.org/30193  */
-  Vface_ignored_fonts = Fcons (build_string ("Noto Serif Kannada"), Vface_ignored_fonts);
-#endif
 
   DEFVAR_LISP ("face-remapping-alist", Vface_remapping_alist,
 	       doc: /* Alist of face remappings.
@@ -7833,11 +5609,5 @@ This variable exists for debugging of the font-selection process,
 and we advise not to change it otherwise.  */);
   Vface_font_lax_matched_attributes = Qt;
 
-#ifdef HAVE_WINDOW_SYSTEM
-  defsubr (&Sbitmap_spec_p);
-  defsubr (&Sx_list_fonts);
-  defsubr (&Sinternal_face_x_get_resource);
-  defsubr (&Sx_family_fonts);
-#endif
   defsubr (&Scolor_values_from_color_spec);
 }

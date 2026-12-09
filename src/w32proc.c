@@ -2152,18 +2152,6 @@ create_child (char *exe, char *cmdline, char *env, int is_gui_app,
   memset (&start, 0, sizeof (start));
   start.cb = sizeof (start);
 
-#ifdef HAVE_NTGUI
-  if (NILP (Vw32_start_process_show_window) && !is_gui_app)
-    start.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
-  else
-    start.dwFlags = STARTF_USESTDHANDLES;
-  start.wShowWindow = SW_HIDE;
-
-  start.hStdInput = GetStdHandle (STD_INPUT_HANDLE);
-  start.hStdOutput = GetStdHandle (STD_OUTPUT_HANDLE);
-  start.hStdError = GetStdHandle (STD_ERROR_HANDLE);
-#endif /* HAVE_NTGUI */
-
 #if 0
   /* Explicitly specify no security */
   if (!InitializeSecurityDescriptor (&sec_desc, SECURITY_DESCRIPTOR_REVISION))
