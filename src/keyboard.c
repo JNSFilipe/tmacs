@@ -3496,11 +3496,6 @@ int stop_character EXTERNALLY_VISIBLE;
 static KBOARD *
 event_to_kboard (struct input_event *event)
 {
-  /* Not applicable for these special events.  */
-  if (event->kind == SELECTION_REQUEST_EVENT
-      || event->kind == SELECTION_CLEAR_EVENT)
-    return NULL;
-  else
     {
       Lisp_Object obj = event->frame_or_window;
       /* There are some events that set this field to nil or string.  */
@@ -3709,14 +3704,8 @@ discard_mouse_events (void)
   for (union buffered_input_event *sp = kbd_fetch_ptr;
        sp != kbd_store_ptr; sp = next_kbd_event (sp))
     {
-      if (sp->kind == MOUSE_CLICK_EVENT
-	  || sp->kind == WHEEL_EVENT
-          || sp->kind == HORIZ_WHEEL_EVENT
-	  || sp->kind == SCROLL_BAR_CLICK_EVENT
-	  || sp->kind == HORIZONTAL_SCROLL_BAR_CLICK_EVENT)
-	{
-	  sp->kind = NO_EVENT;
-	}
+      if (sp->kind == MOUSE_CLICK_EVENT)
+	sp->kind = NO_EVENT;
     }
 }
 
@@ -3907,51 +3896,13 @@ kbd_buffer_get_event (KBOARD **kbp,
       if (*kbp == 0)
 	*kbp = current_kboard;  /* Better than returning null ptr?  */
 
-      /* Selection-request events never have frames, they are actually
-         instances of 'struct selection_input_event'.  */
-      if (!(event->kind == SELECTION_REQUEST_EVENT
-	    || event->kind == SELECTION_CLEAR_EVENT)
-	  && FRAMEP (event->ie.frame_or_window))
+      if (FRAMEP (event->ie.frame_or_window))
 	*event_frame = XFRAME (event->ie.frame_or_window);
 
       obj = Qnil;
 
-      /* These two kinds of events get special handling
-	 and don't actually appear to the command loop.
-	 We return nil for them.  */
       switch (event->kind)
       {
-      case SELECTION_REQUEST_EVENT:
-      case SELECTION_CLEAR_EVENT:
-	{
-	  /* We're getting selection request events, but we don't have
-             a window system.  */
-	  emacs_abort ();
-	}
-        break;
-
-      case MONITORS_CHANGED_EVENT:
-	{
-	  kbd_fetch_ptr = next_kbd_event (event);
-	  input_pending = readable_events (0);
-
-	  CALLN (Frun_hook_with_args,
-		 Qdisplay_monitors_changed_functions,
-		 event->ie.arg);
-
-	  break;
-	}
-
-      case TOOLKIT_THEME_CHANGED_EVENT:
-	kbd_fetch_ptr = next_kbd_event (event);
-	input_pending = readable_events (0);
-
-	Vtoolkit_theme = event->ie.arg;
-	CALLN (Frun_hook_with_args, Qtoolkit_theme_set_functions,
-	       event->ie.arg);
-	break;
-
-      case PREEDIT_TEXT_EVENT:
 #ifdef USE_FILE_NOTIFY
       case FILE_NOTIFY_EVENT:
 #endif
@@ -3967,7 +3918,6 @@ kbd_buffer_get_event (KBOARD **kbp,
       case FOCUS_IN_EVENT:
       case CONFIG_CHANGED_EVENT:
       case FOCUS_OUT_EVENT:
-      case SELECT_WINDOW_EVENT:
       case SLEEP_EVENT:
         {
           obj = make_lispy_event (&event->ie);
@@ -4017,65 +3967,6 @@ kbd_buffer_get_event (KBOARD **kbp,
 	     and build a real event from the queue entry.  */
 	  if (NILP (obj))
 	    {
-	      double pinch_dx, pinch_dy, pinch_angle;
-
-	      /* Pinch events are often sent in rapid succession, so
-		 large amounts of such events have the potential to
-		 queue up inside the keyboard buffer.  In that case,
-		 find the last pinch event in succession on the same
-		 frame with the same modifiers, and send that instead.  */
-
-	      if (event->ie.kind == PINCH_EVENT
-		  /* Ignore if this is the start of a pinch sequence.
-		     These events should always be sent so that we
-		     never miss a sequence starting, and they don't
-		     have the potential to queue up.  */
-		  && ((pinch_dx
-		       = XFLOAT_DATA (XCAR (event->ie.arg))) != 0.0
-		      || XFLOAT_DATA (XCAR (XCDR (event->ie.arg))) != 0.0
-		      || XFLOAT_DATA (Fnth (make_fixnum (3), event->ie.arg)) != 0.0))
-		{
-		  union buffered_input_event *maybe_event = next_kbd_event (event);
-
-		  pinch_dy = XFLOAT_DATA (XCAR (XCDR (event->ie.arg)));
-		  pinch_angle = XFLOAT_DATA (Fnth (make_fixnum (3), event->ie.arg));
-
-		  while (maybe_event != kbd_store_ptr
-			 && maybe_event->ie.kind == PINCH_EVENT
-			 /* Make sure we never miss an event that has
-			    different modifiers.  */
-			 && maybe_event->ie.modifiers == event->ie.modifiers
-			 /* Make sure that the event is for the same
-			    frame.  */
-			 && EQ (maybe_event->ie.frame_or_window,
-				event->ie.frame_or_window)
-			 /* Make sure that the event isn't the start
-			    of a new pinch gesture sequence.  */
-			 && (XFLOAT_DATA (XCAR (maybe_event->ie.arg)) != 0.0
-			     || XFLOAT_DATA (XCAR (XCDR (maybe_event->ie.arg))) != 0.0
-			     || XFLOAT_DATA (Fnth (make_fixnum (3),
-						   maybe_event->ie.arg)) != 0.0))
-		    {
-		      event = maybe_event;
-		      /* Add up relative deltas inside events we skip.  */
-		      pinch_dx += XFLOAT_DATA (XCAR (maybe_event->ie.arg));
-		      pinch_dy += XFLOAT_DATA (XCAR (XCDR (maybe_event->ie.arg)));
-		      pinch_angle += XFLOAT_DATA (Fnth (make_fixnum (3),
-							maybe_event->ie.arg));
-
-		      XSETCAR (maybe_event->ie.arg, make_float (pinch_dx));
-		      XSETCAR (XCDR (maybe_event->ie.arg), make_float (pinch_dy));
-		      XSETCAR (Fnthcdr (make_fixnum (3),
-					maybe_event->ie.arg),
-			       make_float (fmod (pinch_angle, 360.0)));
-
-		      if (!EQ (maybe_event->ie.device, Qt))
-			Vlast_event_device = maybe_event->ie.device;
-
-		      maybe_event = next_kbd_event (event);
-		    }
-		}
-
 	      if (event->kind == MULTIBYTE_CHAR_KEYSTROKE_EVENT
 		  /* This string has to be decoded.  */
 		  && STRINGP (event->ie.arg))
@@ -4195,28 +4086,6 @@ kbd_buffer_get_event (KBOARD **kbp,
   return (obj);
 }
 
-/* Process any non-user-visible events (currently X selection events),
-   without reading any user-visible events.  */
-
-static void
-process_special_events (void)
-{
-  union buffered_input_event *event;
-
-  for (event = kbd_fetch_ptr;  event != kbd_store_ptr;
-       event = next_kbd_event (event))
-    {
-      /* If we find a stored X selection request, handle it now.  */
-      if (event->kind == SELECTION_REQUEST_EVENT
-	  || event->kind == SELECTION_CLEAR_EVENT)
-	{
-	  /* We're getting selection request events, but we don't have
-             a window system.  */
-	  emacs_abort ();
-	}
-    }
-}
-
 /* Process any events that are not user-visible, run timer events that
    are ripe, and return, without reading any user-visible events.  */
 
@@ -4224,8 +4093,6 @@ void
 swallow_events (bool do_display)
 {
   unsigned old_timers_run;
-
-  process_special_events ();
 
   old_timers_run = timers_run;
   get_input_pending (READABLE_EVENTS_DO_TIMERS_NOW);
@@ -4514,9 +4381,6 @@ is a multiple of the system clock resolution.  */)
 static Lisp_Object accent_key_syms;
 static Lisp_Object func_key_syms;
 static Lisp_Object mouse_syms;
-static Lisp_Object wheel_syms;
-static Lisp_Object drag_n_drop_syms;
-static Lisp_Object pinch_syms;
 
 /* This is a list of keysym codes for special "accent" characters.
    It parallels lispy_accent_keys.  */
@@ -4804,18 +4668,6 @@ static const char *const iso_lispy_function_keys[] =
   };
 
 static Lisp_Object Vlispy_mouse_stem;
-
-static const char *const lispy_wheel_names[] =
-{
-  "wheel-up", "wheel-down", "wheel-left", "wheel-right"
-};
-
-/* drag-n-drop events are generated when a set of selected files are
-   dragged from another application and dropped onto an Emacs window.  */
-static const char *const lispy_drag_n_drop_names[] =
-{
-  "drag-n-drop"
-};
 
 /* An array of symbol indexes of scroll bar parts, indexed by an enum
    scroll_bar_part value.  Note that Qnil corresponds to
@@ -5214,17 +5066,6 @@ toolkit_menubar_in_use (struct frame *f)
   return false;
 }
 
-/* Build the part of Lisp event which represents scroll bar state from
-   EV.  TYPE is one of Qvertical_scroll_bar or Qhorizontal_scroll_bar.  */
-
-static Lisp_Object
-make_scroll_bar_position (struct input_event *ev, Lisp_Object type)
-{
-  return list5 (ev->frame_or_window, type, Fcons (ev->x, ev->y),
-		INT_TO_INTEGER (ev->timestamp),
-		builtin_lisp_symbol (scroll_bar_parts[ev->part]));
-}
-
 static void
 save_line_number_display_width (struct input_event *event)
 {
@@ -5447,8 +5288,6 @@ make_lispy_event (struct input_event *event)
       /* A mouse click.  Figure out where it is, decide whether it's
          a press, click or drag, and build the appropriate structure.  */
     case MOUSE_CLICK_EVENT:
-    case SCROLL_BAR_CLICK_EVENT:
-    case HORIZONTAL_SCROLL_BAR_CLICK_EVENT:
       {
 	int button = event->code;
 	bool is_double;
@@ -5534,9 +5373,6 @@ make_lispy_event (struct input_event *event)
 	    if (CONSP (event->arg) && EQ (XCAR (event->arg), Qtab_bar))
 	      position = nconc2 (position, Fcons (XCDR (event->arg), Qnil));
 	  }
-	else
-	  /* It's a scrollbar click.  */
-	  position = make_scroll_bar_position (event, Qvertical_scroll_bar);
 
 	if (button >= ASIZE (button_down_location))
 	  {
@@ -5717,253 +5553,6 @@ make_lispy_event (struct input_event *event)
 	}
       }
 
-    case WHEEL_EVENT:
-    case HORIZ_WHEEL_EVENT:
-      {
-	Lisp_Object position;
-	Lisp_Object head;
-
-	/* Build the position as appropriate for this mouse click.  */
-	struct frame *f = XFRAME (event->frame_or_window);
-
-	/* Ignore wheel events that were made on frame that have been
-	   deleted.  */
-	if (! FRAME_LIVE_P (f))
-	  return Qnil;
-
-	position = make_lispy_position (f, event->x, event->y,
-					event->timestamp);
-
-	/* Set double or triple modifiers to indicate the wheel speed.  */
-	{
-	  /* Interpret double-click-fuzz as a multiple of 1/8
-	     characters.  */
-	  intmax_t fuzz = double_click_fuzz / 8;
-	  int symbol_num;
-	  bool is_double;
-
-	  if (event->modifiers & up_modifier)
-	    {
-	      /* Emit a wheel-up event.  */
-	      event->modifiers &= ~up_modifier;
-	      symbol_num = 0;
-	    }
-	  else if (event->modifiers & down_modifier)
-	    {
-	      /* Emit a wheel-down event.  */
-	      event->modifiers &= ~down_modifier;
-	      symbol_num = 1;
-	    }
-	  else
-	    /* Every wheel event should either have the down_modifier or
-	       the up_modifier set.  */
-	    emacs_abort ();
-
-          if (event->kind == HORIZ_WHEEL_EVENT)
-            symbol_num += 2;
-
-	  is_double = (last_mouse_button == - (1 + symbol_num)
-		       && (eabs (XFIXNUM (event->x) - last_mouse_x) <= fuzz)
-		       && (eabs (XFIXNUM (event->y) - last_mouse_y) <= fuzz)
-		       && button_down_time != 0
-		       && (EQ (Vdouble_click_time, Qt)
-			   || (FIXNATP (Vdouble_click_time)
-			       && (event->timestamp - button_down_time
-				   < XFIXNAT (Vdouble_click_time)))));
-	  if (is_double)
-	    {
-	      double_click_count++;
-	      event->modifiers |= ((double_click_count > 2)
-				   ? triple_modifier
-				   : double_modifier);
-	    }
-	  else
-	    {
-	      double_click_count = 1;
-	      event->modifiers |= click_modifier;
-	    }
-
-	  button_down_time = event->timestamp;
-	  /* Use a negative value to distinguish wheel from mouse button.  */
-	  last_mouse_button = - (1 + symbol_num);
-	  last_mouse_x = XFIXNUM (event->x);
-	  last_mouse_y = XFIXNUM (event->y);
-
-	  /* Get the symbol we should use for the wheel event.  */
-	  head = modify_event_symbol (symbol_num,
-				      event->modifiers,
-				      Qmouse_click,
-				      Qnil,
-				      lispy_wheel_names,
-				      &wheel_syms,
-				      ASIZE (wheel_syms));
-	}
-
-	if (CONSP (event->arg))
-	  return list5 (head, position, make_fixnum (double_click_count),
-			XCAR (event->arg),
-			/* FIXME: When a mouse-click on a tab-bar is
-                           converted into a wheel-event we get here something
-                           of an unexpected shape...  */
-			(CONSP (XCDR (event->arg))
-			 && CONSP (XCDR (XCDR (event->arg))))
-			? Fcons (XCAR (XCDR (event->arg)),
-			         XCAR (XCDR (XCDR (event->arg))))
-			/* ... not knowing what this "unexpected shape" means,
-			   we just use nil.  */
-			: Qnil);
-        else if (NUMBERP (event->arg))
-          return list4 (head, position, make_fixnum (double_click_count),
-                        event->arg);
-	else if (event->modifiers & (double_modifier | triple_modifier))
-	  return list3 (head, position, make_fixnum (double_click_count));
-	else
-	  return list2 (head, position);
-      }
-
-    case TOUCH_END_EVENT:
-      {
-	Lisp_Object position;
-
-	/* Build the position as appropriate for this mouse click.  */
-	struct frame *f = XFRAME (event->frame_or_window);
-
-	if (! FRAME_LIVE_P (f))
-	  return Qnil;
-
-	position = make_lispy_position (f, event->x, event->y,
-					event->timestamp);
-
-	return list2 (Qtouch_end, position);
-      }
-
-    case TOUCHSCREEN_BEGIN_EVENT:
-      {
-	Lisp_Object x, y, id, position;
-	struct frame *f;
-
-	f = XFRAME (event->frame_or_window);
-
-	if (!FRAME_LIVE_P (f))
-	  return Qnil;
-
-	id = event->arg;
-	x = event->x;
-	y = event->y;
-
-	position = make_lispy_position (f, x, y, event->timestamp);
-
-	return list2 (Qtouchscreen_begin,
-		      Fcons (id, position));
-      }
-
-    case TOUCHSCREEN_END_EVENT:
-      {
-	Lisp_Object x, y, id, position;
-	struct frame *f = XFRAME (event->frame_or_window);
-
-	if (!FRAME_LIVE_P (f))
-	  return Qnil;
-
-	id = event->arg;
-	x = event->x;
-	y = event->y;
-
-	position = make_lispy_position (f, x, y, event->timestamp);
-
-	position = make_lispy_position (f, x, y, event->timestamp);
-
-	return list3 (Qtouchscreen_end, Fcons (id, position),
-		      event->modifiers ? Qt : Qnil);
-      }
-
-    case PINCH_EVENT:
-      {
-	Lisp_Object x, y, position;
-	struct frame *f = XFRAME (event->frame_or_window);
-
-	x = event->x;
-	y = event->y;
-
-	position = make_lispy_position (f, x, y, event->timestamp);
-
-	return Fcons (modify_event_symbol (0, event->modifiers, Qpinch,
-					   Qnil, (const char *[]) {"pinch"},
-					   &pinch_syms, 1),
-		      Fcons (position, event->arg));
-      }
-
-    case TOUCHSCREEN_UPDATE_EVENT:
-      {
-	Lisp_Object x, y, id, position, tem, it, evt;
-	struct frame *f = XFRAME (event->frame_or_window);
-	evt = Qnil;
-
-	if (!FRAME_LIVE_P (f))
-	  return Qnil;
-
-	for (tem = event->arg; CONSP (tem); tem = XCDR (tem))
-	  {
-	    it = XCAR (tem);
-
-	    x = XCAR (it);
-	    y = XCAR (XCDR (it));
-	    id = XCAR (XCDR (XCDR (it)));
-
-	    /* Don't report touches to the menu bar.  */
-	    if (EQ (id, menu_bar_touch_id))
-	      continue;
-
-	    position = make_lispy_position (f, x, y, event->timestamp);
-	    evt = Fcons (Fcons (id, position), evt);
-	  }
-
-	if (NILP (evt))
-	  /* Don't return an event if the touchpoint list is
-	     empty.  */
-	  return Qnil;
-
-	return list2 (Qtouchscreen_update, evt);
-      }
-
-    case DRAG_N_DROP_EVENT:
-      {
-	struct frame *f;
-	Lisp_Object head, position;
-	Lisp_Object files;
-
-	f = XFRAME (event->frame_or_window);
-	files = event->arg;
-
-	/* Ignore mouse events that were made on frames that
-	   have been deleted.  */
-	if (! FRAME_LIVE_P (f))
-	  return Qnil;
-
-	position = make_lispy_position (f, event->x, event->y,
-					event->timestamp);
-
-	head = modify_event_symbol (0, event->modifiers,
-				    Qdrag_n_drop, Qnil,
-				    lispy_drag_n_drop_names,
-				    &drag_n_drop_syms, 1);
-	return list3 (head, position, files);
-      }
-
-    case SELECT_WINDOW_EVENT:
-      /* Make an event (select-window (WINDOW)).  */
-      return list2 (Qselect_window, list1 (event->frame_or_window));
-
-    case TAB_BAR_EVENT:
-    case TOOL_BAR_EVENT:
-      {
-	Lisp_Object res = event->arg;
-	Lisp_Object location
-	  = event->kind == TAB_BAR_EVENT ? Qtab_bar : Qtool_bar;
-	if (SYMBOLP (res)) res = apply_modifiers (event->modifiers, res);
-	return list2 (res, list2 (event->frame_or_window, location));
-      }
-
     case USER_SIGNAL_EVENT:
       /* A user signal.  */
       {
@@ -6001,9 +5590,6 @@ make_lispy_event (struct input_event *event)
     case CONFIG_CHANGED_EVENT:
 	return list3 (Qconfig_changed_event,
 		      event->arg, event->frame_or_window);
-
-    case PREEDIT_TEXT_EVENT:
-      return list2 (Qpreedit_text, event->arg);
 
       /* The 'kind' field of the event is something we don't recognize.  */
     default:
@@ -11149,8 +10735,6 @@ If CHECK-TIMERS is non-nil, timers that are ready to run will do so.  */)
   if (requeued_events_pending_p ())
     return (Qt);
 
-  /* Process non-user-visible events (Bug#10195).  */
-  process_special_events ();
 
   return (get_input_pending ((NILP (check_timers)
                               ? 0 : READABLE_EVENTS_DO_TIMERS_NOW)
@@ -11173,7 +10757,7 @@ Only 'input_event' slots KIND and ARG are set.  */)
     (EQ (XCAR (event), Qdelete_frame) ? DELETE_WINDOW_EVENT
      : EQ (XCAR (event), Qiconify_frame) ? ICONIFY_EVENT
      : EQ (XCAR (event), Qmake_frame_visible) ? DEICONIFY_EVENT
-  /* : EQ (XCAR (event), Qselect_window) ? SELECT_WINDOW_EVENT */
+
      : EQ (XCAR (event), Qsave_session) ? SAVE_SESSION_EVENT
 #ifdef HAVE_DBUS
      : EQ (XCAR (event), Qdbus_event) ? DBUS_EVENT
@@ -12371,9 +11955,7 @@ is_ignored_event (union buffered_input_event *event)
     case DEICONIFY_EVENT:
       ignore_event = Qmake_frame_visible;
       break;
-    case SELECTION_REQUEST_EVENT:
-      ignore_event = Qselection_request;
-      break;
+
 #ifdef USE_FILE_NOTIFY
     case FILE_NOTIFY_EVENT:
       ignore_event = Qfile_notify;
@@ -12387,12 +11969,7 @@ is_ignored_event (union buffered_input_event *event)
     case SLEEP_EVENT:
       ignore_event = Qsleep_event;
       break;
-    case MONITORS_CHANGED_EVENT:
-      ignore_event = Qmonitors_changed;
-      break;
-    case TOOLKIT_THEME_CHANGED_EVENT:
-      ignore_event = Qtoolkit_theme_changed;
-      break;
+
     default:
       break;
     }
@@ -12630,8 +12207,6 @@ This is effective only in `noninteractive' sessions.  */);
   staticpro (&frame_relative_event_pos);
   mouse_syms = make_nil_vector (5);
   staticpro (&mouse_syms);
-  wheel_syms = make_nil_vector (countof (lispy_wheel_names));
-  staticpro (&wheel_syms);
 
   {
     int i;
@@ -12662,11 +12237,6 @@ This is effective only in `noninteractive' sessions.  */);
   func_key_syms = Qnil;
   staticpro (&func_key_syms);
 
-  drag_n_drop_syms = Qnil;
-  staticpro (&drag_n_drop_syms);
-
-  pinch_syms = Qnil;
-  staticpro (&pinch_syms);
 
   unread_switch_frame = Qnil;
   staticpro (&unread_switch_frame);
@@ -13607,20 +13177,15 @@ mark_kboards (void)
   for (union buffered_input_event *event = kbd_fetch_ptr;
        event != kbd_store_ptr; event = next_kbd_event (event))
     {
-      /* These two special event types have no Lisp_Objects to mark.  */
-      if (event->kind != SELECTION_REQUEST_EVENT
-	  && event->kind != SELECTION_CLEAR_EVENT)
-	{
-	  mark_object (event->ie.x);
-	  mark_object (event->ie.y);
-	  mark_object (event->ie.frame_or_window);
-	  mark_object (event->ie.arg);
+      mark_object (event->ie.x);
+      mark_object (event->ie.y);
+      mark_object (event->ie.frame_or_window);
+      mark_object (event->ie.arg);
 
-	  /* This should never be allocated for a single event, but
-	     mark it anyway in the situation where the list of devices
-	     changed but an event with an old device is still present
-	     in the queue.  */
-	  mark_object (event->ie.device);
-	}
+      /* This should never be allocated for a single event, but mark
+	 it anyway in the situation where the list of devices changed
+	 but an event with an old device is still present in the
+	 queue.  */
+      mark_object (event->ie.device);
     }
 }
