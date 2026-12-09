@@ -668,22 +668,6 @@ frame_size_history_adjust (struct frame *f, int inhibit, Lisp_Object parameter,
 
 
 void
-frame_size_history_plain (struct frame *f, Lisp_Object parameter)
-{
-  Lisp_Object frame;
-
-  XSETFRAME (frame, f);
-  if (CONSP (frame_size_history)
-      && FIXNUMP (XCAR (frame_size_history))
-      && 0 < XFIXNUM (XCAR (frame_size_history)))
-    frame_size_history =
-      Fcons (make_fixnum (XFIXNUM (XCAR (frame_size_history)) - 1),
-	     Fcons (Fcons (list3 (frame, make_fixnum (1), parameter), Qt),
-		    XCDR (frame_size_history)));
-}
-
-
-void
 frame_size_history_extra (struct frame *f, Lisp_Object parameter,
 			  int pixel_width, int pixel_height,
 			  int extra_width, int extra_height,
@@ -1092,59 +1076,6 @@ make_frame (bool mini_p)
   return f;
 }
 
-/* Make a frame using a separate minibuffer window on another frame.
-   MINI_WINDOW is the minibuffer window to use.  nil means use the
-   default (the global minibuffer).  */
-
-struct frame *
-make_frame_without_minibuffer (Lisp_Object mini_window, KBOARD *kb,
-			       Lisp_Object display)
-{
-  struct frame *f;
-
-  if (!NILP (mini_window))
-    CHECK_LIVE_WINDOW (mini_window);
-
-  if (!NILP (mini_window)
-      && FRAME_KBOARD (XFRAME (XWINDOW (mini_window)->frame)) != kb)
-    error ("Frame and minibuffer must be on the same terminal");
-
-  /* Make a frame containing just a root window.  */
-  f = make_frame (0);
-
-  if (NILP (mini_window))
-    {
-      /* Use default-minibuffer-frame if possible.  */
-      if (!FRAMEP (KVAR (kb, Vdefault_minibuffer_frame))
-	  || ! FRAME_LIVE_P (XFRAME (KVAR (kb, Vdefault_minibuffer_frame))))
-	{
-	  Lisp_Object initial_frame;
-
-	  /* If there's no minibuffer frame to use, create one.  */
-	  initial_frame = calln (Qmake_initial_minibuffer_frame,
-				 display);
-	  kset_default_minibuffer_frame (kb, initial_frame);
-	}
-
-      mini_window
-	= XFRAME (KVAR (kb, Vdefault_minibuffer_frame))->minibuffer_window;
-    }
-
-  fset_minibuffer_window (f, mini_window);
-  store_frame_param (f, Qminibuffer, mini_window);
-
-  /* Make the chosen minibuffer window display the proper minibuffer,
-     unless it is already showing a minibuffer.  */
-  if (NILP (Fmemq (XWINDOW (mini_window)->contents, Vminibuffer_list)))
-    /* Use set_window_buffer instead of Fset_window_buffer (see
-       discussion of bug#11984, bug#12025, bug#12026).  */
-    set_window_buffer (mini_window,
-		       (NILP (Vminibuffer_list)
-			? get_minibuffer (0)
-			: Fcar (Vminibuffer_list)), 0, 0);
-  return f;
-}
-
 /* Make a frame containing only a minibuffer window.  */
 
 struct frame *
@@ -2458,7 +2389,7 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
   fset_buffer_list (f, Qnil);
   fset_buried_buffer_list (f, Qnil);
 
-  free_font_driver_list (f);
+
   xfree (f->decode_mode_spec_buffer);
   xfree (FRAME_INSERT_COST (f));
   xfree (FRAME_DELETEN_COST (f));

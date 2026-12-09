@@ -677,18 +677,6 @@ composition_gstring_from_id (ptrdiff_t id)
   return HASH_VALUE (h, id);
 }
 
-/* Remove from the composition hash table every lgstring that
-   references the given FONT_OBJECT.  */
-void
-composition_gstring_cache_clear_font (Lisp_Object font_object)
-{
-  struct Lisp_Hash_Table *h = XHASH_TABLE (gstring_hash_table);
-
-  DOHASH (h, k, gstring)
-    if (EQ (LGSTRING_FONT (gstring), font_object))
-      hash_remove_from_table (h, k);
-}
-
 DEFUN ("clear-composition-cache", Fclear_composition_cache,
        Sclear_composition_cache, 0, 0, 0,
        doc: /* Internal use only.
@@ -715,8 +703,7 @@ composition_gstring_p (Lisp_Object gstring)
   if (! VECTORP (header) || ASIZE (header) < 2)
     return 0;
   if (! NILP (LGSTRING_FONT (gstring))
-      && (! FONT_OBJECT_P (LGSTRING_FONT (gstring))
-	  && ! CODING_SYSTEM_P (LGSTRING_FONT (gstring))))
+      && ! CODING_SYSTEM_P (LGSTRING_FONT (gstring)))
     return 0;
   for (i = 1; i < ASIZE (LGSTRING_HEADER (gstring)); i++)
     if (! FIXNATP (AREF (LGSTRING_HEADER (gstring), i)))
@@ -743,22 +730,8 @@ composition_gstring_width (Lisp_Object gstring, ptrdiff_t from, ptrdiff_t to,
 
   if (metrics)
     {
-      Lisp_Object font_object = LGSTRING_FONT (gstring);
-
-      if (FONT_OBJECT_P (font_object))
-	{
-	  struct font *font = XFONT_OBJECT (font_object);
-	  int font_ascent, font_descent;
-
-	  get_font_ascent_descent (font, &font_ascent, &font_descent);
-	  metrics->ascent = font_ascent;
-	  metrics->descent = font_descent;
-	}
-      else
-	{
-	  metrics->ascent = 1;
-	  metrics->descent = 0;
-	}
+      metrics->ascent = 1;
+      metrics->descent = 0;
       metrics->width = metrics->lbearing = metrics->rbearing = 0;
     }
   for (glyph = lgstring_glyph_addr (gstring, from); from < to; from++, glyph++)
@@ -788,54 +761,6 @@ composition_gstring_width (Lisp_Object gstring, ptrdiff_t from, ptrdiff_t to,
     }
   return width;
 }
-
-/* Adjust the width of each grapheme cluster of GSTRING because
-   zero-width grapheme clusters are not displayed.  If the width is
-   zero, then the width of the last glyph in the cluster is
-   incremented.  */
-
-void
-composition_gstring_adjust_zero_width (Lisp_Object gstring)
-{
-  ptrdiff_t from = 0;
-  int width = 0;
-
-  for (ptrdiff_t i = 0; ; i++)
-    {
-      Lisp_Object glyph;
-
-      if (i < LGSTRING_GLYPH_LEN (gstring))
-	glyph = LGSTRING_GLYPH (gstring, i);
-      else
-	glyph = Qnil;
-
-      if (NILP (glyph) || from != LGLYPH_FROM (glyph))
-	{
-	  eassert (i > 0);
-	  Lisp_Object last = LGSTRING_GLYPH (gstring, i - 1);
-
-	  if (width == 0)
-	    {
-	      if (NILP (LGLYPH_ADJUSTMENT (last)))
-		LGLYPH_SET_ADJUSTMENT (last,
-				       CALLN (Fvector,
-					      make_fixnum (0), make_fixnum (0),
-					      make_fixnum (LGLYPH_WIDTH (last)
-							   + 1)));
-	      else
-		ASET (LGLYPH_ADJUSTMENT (last), 2,
-		      make_fixnum (LGLYPH_WADJUST (last) + 1));
-	    }
-	  if (NILP (glyph))
-	    break;
-	  from = LGLYPH_FROM (glyph);
-	  width = 0;
-	}
-      width += (NILP (LGLYPH_ADJUSTMENT (glyph))
-		? LGLYPH_WIDTH (glyph) : LGLYPH_WADJUST (glyph));
-    }
-}
-
 
 static Lisp_Object gstring_work;
 static Lisp_Object gstring_work_headers;
@@ -867,15 +792,9 @@ fill_gstring_header (ptrdiff_t from, ptrdiff_t from_byte,
 static void
 fill_gstring_body (Lisp_Object gstring)
 {
-  Lisp_Object font_object = LGSTRING_FONT (gstring);
   Lisp_Object header = AREF (gstring, 0);
   ptrdiff_t len = LGSTRING_CHAR_LEN (gstring);
   ptrdiff_t i;
-  struct font *font = NULL;
-  unsigned int code;
-
-  if (FONT_OBJECT_P (font_object))
-    font = XFONT_OBJECT (font_object);
 
   for (i = 0; i < len; i++)
     {
@@ -891,25 +810,13 @@ fill_gstring_body (Lisp_Object gstring)
       LGLYPH_SET_TO (g, i);
       LGLYPH_SET_CHAR (g, c);
 
-      if (font != NULL)
-        code = font->driver->encode_char (font, LGLYPH_CHAR (g));
-      else
-        code = FONT_INVALID_CODE;
-      if (code != FONT_INVALID_CODE)
-        {
-	  font_fill_lglyph_metrics (g, font, code);
-        }
-      else
-	{
-	  int width = XFIXNAT (CHAR_TABLE_REF (Vchar_width_table, c));
-
-	  LGLYPH_SET_CODE (g, c);
-	  LGLYPH_SET_LBEARING (g, 0);
-	  LGLYPH_SET_RBEARING (g, width);
-	  LGLYPH_SET_WIDTH (g, width);
-	  LGLYPH_SET_ASCENT (g, 1);
-	  LGLYPH_SET_DESCENT (g, 0);
-	}
+      int width = XFIXNAT (CHAR_TABLE_REF (Vchar_width_table, c));
+      LGLYPH_SET_CODE (g, c);
+      LGLYPH_SET_LBEARING (g, 0);
+      LGLYPH_SET_RBEARING (g, width);
+      LGLYPH_SET_WIDTH (g, width);
+      LGLYPH_SET_ASCENT (g, 1);
+      LGLYPH_SET_DESCENT (g, 0);
       LGLYPH_SET_ADJUSTMENT (g, Qnil);
     }
   len = LGSTRING_GLYPH_LEN (gstring);
@@ -1523,35 +1430,9 @@ composition_update_it (struct composition_it *cmp_it, ptrdiff_t charpos, ptrdiff
       glyph = LGSTRING_GLYPH (gstring, cmp_it->from);
       cmp_it->nchars = LGLYPH_TO (glyph) + 1 - from;
       cmp_it->nbytes = 0;
-      int column_width = 1;  /* for TTY frames */
-      /* Compute column width for GUI frames.  */
-      if (FONT_OBJECT_P (LGSTRING_FONT (gstring))
-	  && cmp_it->parent_it
-	  && cmp_it->parent_it->f)
-	{
-	  struct font *gstring_font = XFONT_OBJECT (LGSTRING_FONT (gstring));
-	  column_width = 0;
-	  /* Use the width of GSTRING's font, if possible. */
-	  if (gstring_font)
-	    {
-	      column_width = gstring_font->average_width;
-	      if (column_width <= 0)
-		column_width = gstring_font->space_width;
-	    }
-	  /* Fall back to the frame's default font width.  */
-	  if (column_width <= 0)
-	    column_width = FRAME_COLUMN_WIDTH (cmp_it->parent_it->f);
-	}
+      /* On text terminals, glyph widths are in columns already.  */
       cmp_it->width = composition_gstring_width (gstring, cmp_it->from,
 						 cmp_it->to, NULL);
-      /* We need width in column units!  */
-      if (column_width > 1 && cmp_it->width > 0)
-	{
-	  /* Round to the nearest integer.  */
-	  cmp_it->width = (double)cmp_it->width / column_width + 0.5;
-	  /* Non-zero glyph width should yield at least 1 column.  */
-	  cmp_it->width = max (1, cmp_it->width);
-	}
 
       for (i = cmp_it->nchars - 1; i >= 0; i--)
 	{
@@ -1954,16 +1835,14 @@ should be ignored.  */)
   Lisp_Object gstring, header;
   ptrdiff_t frompos, frombyte, topos;
 
-  if (! FONT_OBJECT_P (font_object))
-    {
-      struct coding_system *coding;
-      struct terminal *terminal = decode_live_terminal (font_object);
-
-      coding = ((TERMINAL_TERMINAL_CODING (terminal)->common_flags
-		 & CODING_REQUIRE_ENCODING_MASK)
-		? TERMINAL_TERMINAL_CODING (terminal) : &safe_terminal_coding);
-      font_object = CODING_ID_NAME (coding->id);
-    }
+  /* Text terminals have no fonts, so FONT_OBJECT is a frame or
+     terminal; use the name of its terminal coding system instead.  */
+  struct terminal *terminal = decode_live_terminal (font_object);
+  struct coding_system *coding
+    = ((TERMINAL_TERMINAL_CODING (terminal)->common_flags
+	& CODING_REQUIRE_ENCODING_MASK)
+       ? TERMINAL_TERMINAL_CODING (terminal) : &safe_terminal_coding);
+  font_object = CODING_ID_NAME (coding->id);
 
   if (NILP (string))
     {

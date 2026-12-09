@@ -108,39 +108,6 @@ discard_menu_items (void)
   eassert (!menu_items_inuse);
 }
 
-/* This undoes save_menu_items, and it is called by the specpdl unwind
-   mechanism.  */
-
-static void
-restore_menu_items (Lisp_Object saved)
-{
-  menu_items = XCAR (saved);
-  menu_items_inuse = ! NILP (menu_items);
-  menu_items_allocated = (VECTORP (menu_items) ? ASIZE (menu_items) : 0);
-  saved = XCDR (saved);
-  menu_items_used = XFIXNUM (XCAR (saved));
-  saved = XCDR (saved);
-  menu_items_n_panes = XFIXNUM (XCAR (saved));
-  saved = XCDR (saved);
-  menu_items_submenu_depth = XFIXNUM (XCAR (saved));
-}
-
-/* Push the whole state of menu_items processing onto the specpdl.
-   It will be restored when the specpdl is unwound.  */
-
-void
-save_menu_items (void)
-{
-  Lisp_Object saved = list4 (menu_items_inuse ? menu_items : Qnil,
-			     make_fixnum (menu_items_used),
-			     make_fixnum (menu_items_n_panes),
-			     make_fixnum (menu_items_submenu_depth));
-  record_unwind_protect (restore_menu_items, saved);
-  menu_items_inuse = false;
-  menu_items = Qnil;
-}
-
-
 /* Ensure that there is room for ITEMS items in the menu_items vector.  */
 
 static void
@@ -461,54 +428,6 @@ list_of_panes (Lisp_Object menu)
     }
 
   finish_menu_items ();
-}
-
-/* Set up data in menu_items for a menu bar item
-   whose event type is ITEM_KEY (with string ITEM_NAME)
-   and whose contents come from the list of keymaps MAPS.  */
-bool
-parse_single_submenu (Lisp_Object item_key, Lisp_Object item_name,
-		      Lisp_Object maps)
-{
-  Lisp_Object *mapvec;
-  bool top_level_items = 0;
-  USE_SAFE_ALLOCA;
-
-  ptrdiff_t len = list_length (maps);
-
-  /* Convert the list MAPS into a vector MAPVEC.  */
-  SAFE_ALLOCA_LISP (mapvec, len);
-  for (ptrdiff_t i = 0; i < len; i++)
-    {
-      mapvec[i] = Fcar (maps);
-      maps = Fcdr (maps);
-    }
-
-  /* Loop over the given keymaps, making a pane for each map.
-     But don't make a pane that is empty--ignore that map instead.  */
-  for (ptrdiff_t i = 0; i < len; i++)
-    {
-      if (!KEYMAPP (mapvec[i]))
-	{
-	  /* Here we have a command at top level in the menu bar
-	     as opposed to a submenu.  */
-	  top_level_items = 1;
-	  push_menu_pane (Qnil, Qnil);
-	  push_menu_item (item_name, Qt, item_key, mapvec[i],
-			  Qnil, Qnil, Qnil, Qnil);
-	}
-      else
-	{
-	  Lisp_Object prompt;
-	  prompt = Fkeymap_prompt (mapvec[i]);
-	  single_keymap_panes (mapvec[i],
-			       !NILP (prompt) ? prompt : item_name,
-			       item_key, 10);
-	}
-    }
-
-  SAFE_FREE ();
-  return top_level_items;
 }
 
 ptrdiff_t

@@ -459,8 +459,6 @@ struct frame
   }
   output_data;
 
-  /* List of font-drivers available on the frame.  */
-  struct font_driver_list *font_driver_list;
 
   /* What kind of text cursor should we draw in the future?
      This should always be filled_box_cursor or bar_cursor.  */
@@ -1054,15 +1052,7 @@ extern int tty_child_size_param (struct frame *, Lisp_Object,
 				 Lisp_Object, int);
 
 struct frame *make_minibuffer_frame (void);
-struct frame *
-make_frame_without_minibuffer (Lisp_Object mini_window,
-			       KBOARD *kb, Lisp_Object display);
 
-INLINE bool
-window_system_available (struct frame *f)
-{
-  return false;
-}
 
 extern WINDOW_SYSTEM_RETURN void check_window_system (struct frame *);
 struct frame *decode_tty_frame (Lisp_Object frame);
@@ -1073,7 +1063,6 @@ extern bool frame_inhibit_resize (struct frame *, bool, Lisp_Object);
 extern void adjust_frame_size (struct frame *, int, int, int, bool,
 			       Lisp_Object);
 extern Lisp_Object mouse_position (bool);
-extern void frame_size_history_plain (struct frame *, Lisp_Object);
 extern void frame_size_history_extra (struct frame *, Lisp_Object,
 				      int, int, int, int, int, int);
 extern Lisp_Object Vframe_list;

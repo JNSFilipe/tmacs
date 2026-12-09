@@ -3019,7 +3019,6 @@ Default face attributes override any local face attributes.  */)
   if (EQ (face, Qdefault))
     {
       struct face_cache *c = FRAME_FACE_CACHE (f);
-      struct face *newface;
       struct face *oldface =
 	c ? FACE_FROM_ID_OR_NULL (f, DEFAULT_FACE_ID) : NULL;
       Lisp_Object attrs[LFACE_VECTOR_SIZE];
@@ -3039,22 +3038,7 @@ Default face attributes override any local face attributes.  */)
 
 	  merge_face_vectors (NULL, f, lvec, attrs, 0);
 	  vcopy (local_lface, 0, attrs, LFACE_VECTOR_SIZE);
-	  newface = realize_face (c, lvec, DEFAULT_FACE_ID);
-
-	  if ((! UNSPECIFIEDP (gvec[LFACE_FAMILY_INDEX])
-	       || ! UNSPECIFIEDP (gvec[LFACE_FOUNDRY_INDEX])
-	       || ! UNSPECIFIEDP (gvec[LFACE_HEIGHT_INDEX])
-	       || ! UNSPECIFIEDP (gvec[LFACE_WEIGHT_INDEX])
-	       || ! UNSPECIFIEDP (gvec[LFACE_SLANT_INDEX])
-	       || ! UNSPECIFIEDP (gvec[LFACE_SWIDTH_INDEX])
-	       || ! UNSPECIFIEDP (gvec[LFACE_FONT_INDEX]))
-	      && newface->font)
-	    {
-	      Lisp_Object name = newface->font->props[FONT_NAME_INDEX];
-	      AUTO_FRAME_ARG (arg, Qfont, name);
-
-		Fmodify_frame_parameters (frame, arg);
-	    }
+	  realize_face (c, lvec, DEFAULT_FACE_ID);
 
 	  if (STRINGP (gvec[LFACE_FOREGROUND_INDEX]))
 	    {
@@ -3750,30 +3734,6 @@ lookup_basic_face (struct window *w, struct frame *f, int face_id)
     return face_id;		/* Give up. */
 
   return remapped_face_id;
-}
-
-
-/* Return a face for charset ASCII that is like the face with id
-   FACE_ID on frame F, but has a font that is STEPS steps smaller.
-   STEPS < 0 means larger.  Value is the id of the face.  */
-
-int
-smaller_face (struct frame *f, int face_id, int steps)
-{
-
-  return face_id;
-
-}
-
-
-/* Return a face for charset ASCII that is like the face with id
-   FACE_ID on frame F, but has height HEIGHT.  */
-
-int
-face_with_height (struct frame *f, int face_id, int height)
-{
-
-  return face_id;
 }
 
 
@@ -4683,22 +4643,16 @@ is non-nil.  */)
 			   Computing Faces
  ***********************************************************************/
 
-/* Return the ID of the face to use to display character CH with face
-   property PROP on frame F in current_buffer.  */
+/* Return the ID of the face to use to display characters with face
+   property PROP on frame F.  */
 
 int
-compute_char_face (struct frame *f, int ch, Lisp_Object prop)
+compute_char_face (struct frame *f, Lisp_Object prop)
 {
   int face_id;
 
-  if (NILP (BVAR (current_buffer, enable_multibyte_characters)))
-    ch = 0;
-
   if (NILP (prop))
-    {
-      struct face *face = FACE_FROM_ID (f, DEFAULT_FACE_ID);
-      face_id = FACE_FOR_CHAR (f, face, ch, -1, Qnil);
-    }
+    face_id = DEFAULT_FACE_ID;
   else
     {
       Lisp_Object attrs[LFACE_VECTOR_SIZE];
@@ -5138,11 +5092,7 @@ dump_realized_face (struct face *face)
   fprintf (stderr, "background: 0x%lx (%s)\n",
 	   face->background,
 	   SDATA (face->lface[LFACE_BACKGROUND_INDEX]));
-  if (face->font)
-    fprintf (stderr, "font_name: %s (%s)\n",
-	     SDATA (face->font->props[FONT_NAME_INDEX]),
-	     SDATA (face->lface[LFACE_FAMILY_INDEX]));
-  fprintf (stderr, "fontset: %d\n", face->fontset);
+
   fprintf (stderr, "underline: %d (%s)\n",
 	   face->underline,
 	   SDATA (Fsymbol_name (face->lface[LFACE_UNDERLINE_INDEX])));

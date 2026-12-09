@@ -1028,81 +1028,38 @@ window_body_unit_from_symbol (Lisp_Object unit)
 }
 
 /* Return the number of lines/pixels of W's body.  Don't count any mode
-   or header line or horizontal divider of W.  Rounds down to nearest
-   integer when not working pixelwise. */
+   or header line or horizontal divider of W.  */
 int
 window_body_height (struct window *w, enum window_body_unit pixelwise)
 {
+  /* On text terminals, pixels, canonical characters and remapped
+     characters are all one line high.  */
   int height = (w->pixel_height
 		- WINDOW_TAB_LINE_HEIGHT (w)
 		- WINDOW_HEADER_LINE_HEIGHT (w)
 		- WINDOW_MODE_LINE_HEIGHT (w)
 		- WINDOW_BOTTOM_DIVIDER_WIDTH (w));
 
-  int denom = 1;
-  if (pixelwise == WINDOW_BODY_IN_REMAPPED_CHARS)
-    {
-      if (!NILP (Vface_remapping_alist))
-	{
-	  struct frame *f = XFRAME (WINDOW_FRAME (w));
-	  int face_id = lookup_named_face (NULL, f, Qdefault, true);
-	  struct face *face = FACE_FROM_ID_OR_NULL (f, face_id);
-	  if (face && face->font && face->font->height)
-	    denom = face->font->height;
-	}
-      /* For performance, use canonical chars if no face remapping.  */
-      else
-	pixelwise = WINDOW_BODY_IN_CANONICAL_CHARS;
-    }
-
-  if (pixelwise == WINDOW_BODY_IN_CANONICAL_CHARS)
-    denom = FRAME_LINE_HEIGHT (WINDOW_XFRAME (w));
-
   /* Don't return a negative value.  */
-  return max (height / denom, 0);
+  return max (height, 0);
 }
 
 /* Return the number of columns/pixels of W's body.  Don't count columns
-   occupied by the scroll bar or the divider/vertical bar separating W
-   from its right sibling or margins.  On window-systems don't count
-   fringes either.  Round down to nearest integer when not working
-   pixelwise.  */
+   occupied by the divider/vertical bar separating W from its right
+   sibling or margins.  */
 int
 window_body_width (struct window *w, enum window_body_unit pixelwise)
 {
-  struct frame *f = XFRAME (WINDOW_FRAME (w));
-
+  /* On text terminals, pixels, canonical characters and remapped
+     characters are all one column wide.  */
   int width = (w->pixel_width
 	       - WINDOW_RIGHT_DIVIDER_WIDTH (w)
 	       /* A vertical bar is either 1 or 0.  */
 	       - (!WINDOW_RIGHTMOST_P (w) && !WINDOW_RIGHT_DIVIDER_WIDTH (w))
 	       - WINDOW_MARGINS_WIDTH (w));
 
-  int denom = 1;
-  if (pixelwise == WINDOW_BODY_IN_REMAPPED_CHARS)
-    {
-      if (!NILP (Vface_remapping_alist))
-	{
-	  int face_id = lookup_named_face (NULL, f, Qdefault, true);
-	  struct face *face = FACE_FROM_ID_OR_NULL (f, face_id);
-	  if (face && face->font)
-	    {
-	      if (face->font->average_width)
-		denom = face->font->average_width;
-	      else if (face->font->space_width)
-		denom = face->font->space_width;
-	    }
-	}
-      /* For performance, use canonical chars if no face remapping.  */
-      else
-	pixelwise = WINDOW_BODY_IN_CANONICAL_CHARS;
-    }
-
-  if (pixelwise == WINDOW_BODY_IN_CANONICAL_CHARS)
-    denom = FRAME_COLUMN_WIDTH (WINDOW_XFRAME (w));
-
   /* Don't return a negative value.  */
-  return max (width / denom, 0);
+  return max (width, 0);
 }
 
 DEFUN ("window-body-width", Fwindow_body_width, Swindow_body_width, 0, 2, 0,
@@ -1426,46 +1383,6 @@ coordinates_in_window (register struct window *w, int x, int y)
   /* Everything special ruled out - must be on text area */
   return ON_TEXT;
 }
-
-/* Take X is the frame-relative pixel x-coordinate, and return the
-   x-coordinate relative to part PART of window W. */
-int
-window_relative_x_coord (struct window *w, enum window_part part, int x)
-{
-  int left_x = (w->pseudo_window_p) ? 0 : WINDOW_LEFT_PIXEL_EDGE (w);
-
-  switch (part)
-    {
-    case ON_TEXT:
-      return x - window_box_left (w, TEXT_AREA);
-
-    case ON_TAB_LINE:
-    case ON_HEADER_LINE:
-    case ON_MODE_LINE:
-    case ON_LEFT_FRINGE:
-    case ON_RIGHT_FRINGE:
-    case ON_LEFT_MARGIN:
-      return x - left_x;
-
-    case ON_RIGHT_MARGIN:
-      return (x + 1
-	      - ((w->pseudo_window_p)
-		 ? WINDOW_PIXEL_WIDTH (w)
-		 : WINDOW_BOX_RIGHT_PIXEL_EDGE (w))
-	      + window_box_width (w, RIGHT_MARGIN_AREA));
-
-    case ON_NOTHING:
-    case ON_VERTICAL_BORDER:
-    case ON_VERTICAL_SCROLL_BAR:
-    case ON_RIGHT_DIVIDER:
-    case ON_BOTTOM_DIVIDER:
-      return 0;
-
-    default:
-      emacs_abort ();
-    }
-}
-
 
 DEFUN ("coordinates-in-window-p", Fcoordinates_in_window_p,
        Scoordinates_in_window_p, 2, 2, 0,
@@ -2634,8 +2551,7 @@ candidate_window_p (Lisp_Object window, Lisp_Object owindow,
     }
   else if (FIXNUMP (all_frames) && XFIXNUM (all_frames) == 0)
     {
-      candidate_p = (FRAME_VISIBLE_P (f) || FRAME_ICONIFIED_P (f)
-		     )
+      candidate_p = (FRAME_VISIBLE_P (f) || FRAME_ICONIFIED_P (f))
 	&& (FRAME_TERMINAL (XFRAME (w->frame))
 	    == FRAME_TERMINAL (XFRAME (selected_frame)));
     }
@@ -7536,44 +7452,6 @@ get_leaf_windows (struct window *w, struct window **flat, ptrdiff_t i)
     }
 
   return i;
-}
-
-
-/* Return a pointer to the glyph W's physical cursor is on.  Value is
-   null if W's current matrix is invalid, so that no meaningful glyph
-   can be returned.  */
-struct glyph *
-get_phys_cursor_glyph (struct window *w)
-{
-  struct glyph_row *row;
-  struct glyph *glyph;
-  int hpos = w->phys_cursor.hpos;
-
-  if (!(w->phys_cursor.vpos >= 0
-	&& w->phys_cursor.vpos < w->current_matrix->nrows))
-    return NULL;
-
-  row = MATRIX_ROW (w->current_matrix, w->phys_cursor.vpos);
-  if (!row->enabled_p)
-    return NULL;
-
-  if (w->hscroll)
-    {
-      /* When the window is hscrolled, cursor hpos can legitimately be
-	 out of bounds, but we draw the cursor at the corresponding
-	 window margin in that case.  */
-      if (!row->reversed_p && hpos < 0)
-	hpos = 0;
-      if (row->reversed_p && hpos >= row->used[TEXT_AREA])
-	hpos = row->used[TEXT_AREA] - 1;
-    }
-
-  if (0 <= hpos && hpos < row->used[TEXT_AREA])
-    glyph = row->glyphs[TEXT_AREA] + hpos;
-  else
-    glyph = NULL;
-
-  return glyph;
 }
 
 

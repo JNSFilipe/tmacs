@@ -92,7 +92,6 @@ struct canvas
   int width, height;
 };
 
-static void canvas_prepare_for_display (struct frame *f, struct image *img);
 static void canvas_free_unused (void);
 
 #define XBM_BIT_SHUFFLE(b) (b)
@@ -809,77 +808,6 @@ check_image_size (struct frame *f, int width, int height)
     return 1;
 }
 
-/* Prepare image IMG for display on frame F.  Must be called before
-   drawing an image.  */
-
-void
-prepare_image_for_display (struct frame *f, struct image *img)
-{
-  /* We're about to display IMG, so set its timestamp to `now'.  */
-  img->timestamp = current_timespec ();
-
-  /* If IMG doesn't have a pixmap yet, load it now, using the image
-     type dependent loader function.  */
-  if (img->pixmap == NO_PIXMAP && !img->load_failed_p)
-    img->load_failed_p = ! img->type->load_img (f, img);
-
-  if (!img->load_failed_p)
-    {
-      block_input ();
-      /* Fill in the background/background_transparent field while
-	 we have img->pixmap->data/img->mask->data.  */
-      IMAGE_BACKGROUND (img, f, img->pixmap);
-      IMAGE_BACKGROUND_TRANSPARENT (img, f, img->mask);
-      unblock_input ();
-    }
-
-  /* Update image pixmap from canvas pixel buffer if refresh counter has
-     been updated.  For canvases the refresh counter is always >= 1.  */
-  if (img->refresh
-      && EQ (image_spec_value (img->spec, QCtype, NULL), Qcanvas)
-      && img->refresh != ((struct canvas *) XFIXNUMPTR (img->lisp_data))->refresh)
-    canvas_prepare_for_display (f, img);
-}
-
-
-/* Value is the number of pixels for the ascent of image IMG when
-   drawn in face FACE.  */
-
-int
-image_ascent (struct image *img, struct face *face, struct glyph_slice *slice)
-{
-  int height;
-  int ascent;
-
-  if (slice->height == img->height)
-    height = img->height + img->vmargin;
-  else if (slice->y == 0)
-    height = slice->height + img->vmargin;
-  else
-    height = slice->height;
-
-  if (img->ascent == CENTERED_IMAGE_ASCENT)
-    {
-      if (face->font)
-	{
-	  /* This expression is arranged so that if the image can't be
-	     exactly centered, it will be moved slightly up.  This is
-	     because a typical font is `top-heavy' (due to the presence
-	     uppercase letters), so the image placement should err towards
-	     being top-heavy too.  It also just generally looks better.  */
-	  ascent = (height + FONT_BASE (face->font)
-                    - FONT_DESCENT (face->font) + 1) / 2;
-	}
-      else
-	ascent = height / 2;
-    }
-  else
-    ascent = height * (img->ascent / 100.0);
-
-  return ascent;
-}
-
-
 /* Image background colors.  */
 
 /* Find the "best" corner color of a bitmap.
@@ -1872,7 +1800,7 @@ lookup_image (struct frame *f, Lisp_Object spec, int face_id)
      character cell.  */
   int cell_width, cell_height;
   frame_cell_pixel_size (f, &cell_width, &cell_height);
-  int font_size = face->font ? face->font->pixel_size : cell_height;
+  int font_size = cell_height;
   char *font_family = SSDATA (face->lface[LFACE_FAMILY_INDEX]);
 
   /* F must be a terminal frame, and SPEC must be a valid image
@@ -1899,9 +1827,8 @@ lookup_image (struct frame *f, Lisp_Object spec, int face_id)
       img->face_foreground = foreground;
       img->face_background = background;
       img->face_font_size = font_size;
-      img->face_font_height = face->font ? face->font->height : cell_height;
-      img->face_font_width = (face->font ? face->font->average_width
-			      : cell_width);
+      img->face_font_height = cell_height;
+      img->face_font_width = cell_width;
       ptrdiff_t len = strlen (font_family) + 1;
       img->face_font_family = xmalloc (len);
       memcpy (img->face_font_family, font_family, len);
@@ -3428,58 +3355,6 @@ canvas_load (struct frame *f, struct image *img)
   return true;
 }
 
-/* Prepare image IMG from canvas for display.  */
-
-static void
-canvas_prepare_for_display (struct frame *f, struct image *img)
-{
-  struct canvas *c = XFIXNUMPTR (img->lisp_data);
-  img->refresh = c->refresh;
-  uint32_t *src = c->data;
-  int width = c->width, height = c->height;
-
-  /* If canvas has been resized in the meantime and the image is stale,
-     mark frame as garbaged and wait for redisplay.  See also
-     uncache_image which handles stale images.  */
-  if (width != img->original_width || height != img->original_height)
-    {
-      SET_FRAME_GARBAGED (f);
-      return;
-    }
-
-  block_input ();
-
-  /* Copy the premultiplied ARGB32 canvas pixels into the image's
-     pixmap and alpha mask.  */
-  Emacs_Pix_Container pimg = img->pixmap;
-  if (pimg && pimg->data)
-    {
-      if (!img->mask)
-	img->mask = image_create_pix_container (width, height, 1);
-      for (int y = 0; y < height; y++)
-	for (int x = 0; x < width; x++)
-	  {
-	    uint32_t argb = src[y * width + x];
-	    unsigned int a = argb >> 24;
-	    unsigned int r = RED_FROM_ULONG (argb);
-	    unsigned int g = GREEN_FROM_ULONG (argb);
-	    unsigned int b = BLUE_FROM_ULONG (argb);
-	    if (0 < a && a < 0xff)
-	      {
-		r = min (0xff, (r * 0xff + a / 2) / a);
-		g = min (0xff, (g * 0xff + a / 2) / a);
-		b = min (0xff, (b * 0xff + a / 2) / a);
-	      }
-	    PUT_PIXEL (pimg, x, y, RGB_TO_ULONG (r, g, b));
-	    PUT_PIXEL (img->mask, x, y, a);
-	  }
-      xfree (img->rgba);
-      img->rgba = NULL;
-    }
-
-  unblock_input ();
-}
-
 /* Access canvas buffer.  Note that the pixel buffer
  is valid only as long as its dimensions have not been changed.*/
 
@@ -3890,8 +3765,7 @@ xpm_load_image (struct frame *f,
 
   if (!image_create_x_image_and_pixmap (f, img, width, height, 0, &ximg, 0)
       || !image_create_x_image_and_pixmap (f, img, width, height, 1,
-					   &mask_img, 1)
-      )
+					   &mask_img, 1))
     {
       image_error ("Image too large");
       goto failure;

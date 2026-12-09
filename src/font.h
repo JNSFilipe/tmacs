@@ -691,30 +691,11 @@ struct font_driver
 };
 
 
-/* Chain of font drivers.  There's one global font driver list
-   (font_driver_list in font.c).  In addition, each frame has
-   its own font driver list at F->font_driver_list.  */
-
-struct font_driver_list
-{
-  /* True iff this driver is currently used.  It is ignored in the global
-     font driver list.*/
-  bool on;
-  /* Pointer to the font driver.  */
-  struct font_driver const *driver;
-  /* Pointer to the next element of the chain.  */
-  struct font_driver_list *next;
-};
 
 extern Lisp_Object copy_font_spec (Lisp_Object);
 extern Lisp_Object merge_font_spec (Lisp_Object, Lisp_Object);
 
-extern Lisp_Object font_make_entity (void);
-extern Lisp_Object font_make_object (int, Lisp_Object, int);
 
-extern Lisp_Object find_font_encoding (Lisp_Object);
-extern int font_registry_charsets (Lisp_Object, struct charset **,
-                                   struct charset **);
 extern int font_style_to_value (enum font_property_index prop,
                                 Lisp_Object name, bool noerror);
 extern Lisp_Object font_style_symbolic (Lisp_Object font,
@@ -722,71 +703,31 @@ extern Lisp_Object font_style_symbolic (Lisp_Object font,
                                         bool for_face);
 
 extern bool font_match_p (Lisp_Object spec, Lisp_Object font);
-extern bool font_is_ignored (const char *name, ptrdiff_t namelen);
-extern Lisp_Object font_list_entities (struct frame *, Lisp_Object);
 
-extern Lisp_Object font_get_name (Lisp_Object font_object);
-extern Lisp_Object font_spec_from_name (Lisp_Object font_name);
 extern Lisp_Object font_get_frame (Lisp_Object font_object);
-extern int font_has_char (struct frame *, Lisp_Object, int);
 
 extern void font_clear_prop (Lisp_Object *attrs,
                              enum font_property_index prop);
-extern Lisp_Object font_find_for_lface (struct frame *f, Lisp_Object *lface,
-                                        Lisp_Object spec, int c);
-extern Lisp_Object font_open_for_lface (struct frame *f, Lisp_Object entity,
-                                        Lisp_Object *lface,
-                                        Lisp_Object spec);
-extern Lisp_Object font_load_for_lface (struct frame *f, Lisp_Object *lface,
-                                        Lisp_Object spec);
-extern void font_prepare_for_face (struct frame *f, struct face *face);
-extern void font_done_for_face (struct frame *f, struct face *face);
-extern void clear_font_cache (struct frame *);
 
-extern Lisp_Object font_open_by_spec (struct frame *f, Lisp_Object spec);
-extern Lisp_Object font_open_by_name (struct frame *f, Lisp_Object name);
 
 extern Lisp_Object font_intern_prop (const char *str, ptrdiff_t len,
 				     bool force_symbol);
 extern void font_update_sort_order (int *order);
 
-extern void font_parse_family_registry (Lisp_Object family,
-                                        Lisp_Object registry,
-                                        Lisp_Object spec);
 
 extern int font_parse_xlfd (char *name, ptrdiff_t len, Lisp_Object font);
 extern char *font_dynamic_unparse_xlfd (Lisp_Object, int);
 extern ptrdiff_t font_unparse_xlfd (Lisp_Object, int, char *, int);
-extern void register_font_driver (struct font_driver const *, struct frame *);
-extern void free_font_driver_list (struct frame *f);
-#ifdef ENABLE_CHECKING
-extern bool valid_font_driver (struct font_driver const *);
-#else
-INLINE bool
-valid_font_driver (struct font_driver const *d)
-{
-  return true;
-}
-#endif
-extern Lisp_Object font_update_drivers (struct frame *f, Lisp_Object list);
+
 extern Lisp_Object font_range (ptrdiff_t, ptrdiff_t, ptrdiff_t *,
 			       struct window *, struct face *,
 			       Lisp_Object, int);
-extern void font_fill_lglyph_metrics (Lisp_Object, struct font *, unsigned int);
 
 extern Lisp_Object font_put_extra (Lisp_Object font, Lisp_Object prop,
                                    Lisp_Object val);
 
-extern void font_filter_properties (Lisp_Object font,
-				    Lisp_Object alist,
-				    const char *const boolean_properties[],
-                                    const char *const non_boolean_properties[]);
 
-extern void font_drop_xrender_surfaces (struct frame *f);
 
-#ifndef FONT_DEBUG
-#define FONT_DEBUG
-#endif
 
 extern void font_add_log (const char *, Lisp_Object, Lisp_Object);
 extern void font_deferred_log (const char *, Lisp_Object, Lisp_Object);

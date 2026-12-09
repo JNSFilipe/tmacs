@@ -151,8 +151,7 @@ check_vfs_filename (Lisp_Object encoded, const char *reason)
 static bool
 selinux_enabled_p (const char *file)
 {
-  return (is_selinux_enabled ()
-	  );
+  return is_selinux_enabled ();
 }
 
 #endif /* HAVE_LIBSELINUX */
@@ -415,8 +414,7 @@ or the entire name if it contains no slash.  */)
   beg = SSDATA (filename);
   end = p = beg + SBYTES (filename);
 
-  while (p != beg && !IS_DIRECTORY_SEP (p[-1])
-	 )
+  while (p != beg && !IS_DIRECTORY_SEP (p[-1]))
     p--;
 
   return make_specified_string (p, -1, end - p, STRING_MULTIBYTE (filename));
@@ -954,8 +952,7 @@ the root directory.  */)
 	   is needed at all) without requiring it to be expanded now.  */
       /* Detect Unix absolute file names (/... alone is not absolute on
 	 DOS or Windows).  */
-	&& ! (IS_DIRECTORY_SEP (o[0]))
-	)
+	&& ! (IS_DIRECTORY_SEP (o[0])))
       {
 	default_directory = Fexpand_file_name (default_directory, Qnil);
 
@@ -1059,9 +1056,7 @@ the root directory.  */)
   /* If nm is absolute, look for `/./' or `/../' or `//''sequences; if
      none are found, we can probably return right away.  We will avoid
      allocating a new string if name is already fully expanded.  */
-  if (
-      IS_DIRECTORY_SEP (nm[0])
-      )
+  if (IS_DIRECTORY_SEP (nm[0]))
     {
       /* If it turns out that the filename we want to return is just a
 	 suffix of FILENAME, we don't need to go through and edit
@@ -1412,8 +1407,7 @@ See also the function `substitute-in-file-name'.")
 	{
 	  *o++ = *p++;
 	}
-      else if (!strncmp (p, "//", 2)
-	       )
+      else if (!strncmp (p, "//", 2))
 	{
 	  o = target;
 	  p++;
@@ -5027,8 +5021,7 @@ write_region (Lisp_Object start, Lisp_Object end, Lisp_Object filename,
       while (fsync (desc) != 0)
 	if (errno != EINTR)
 	  {
-	    if (errno != EINVAL
-		)
+	    if (errno != EINVAL)
 	      ok = 0, save_errno = errno;
 	    break;
 	  }
@@ -5081,8 +5074,7 @@ write_region (Lisp_Object start, Lisp_Object end, Lisp_Object filename,
 
       if (emacs_fstatat (AT_FDCWD, fn, &st1, 0) == 0
 	  && st.st_dev == st1.st_dev
-	  && (st.st_ino == st1.st_ino
-	      ))
+	  && (st.st_ino == st1.st_ino))
 	{
 	  /* Use the heuristic if it appears to be valid.  With neither
 	     O_EXCL nor O_TRUNC, if Emacs happened to write nothing to the

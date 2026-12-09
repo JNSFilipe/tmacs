@@ -30,8 +30,6 @@ enum {
 extern void init_menu_items (void);
 extern void finish_menu_items (void);
 extern void discard_menu_items (void);
-extern void save_menu_items (void);
-extern bool parse_single_submenu (Lisp_Object, Lisp_Object, Lisp_Object);
 extern void list_of_panes (Lisp_Object);
 
 extern Lisp_Object tty_menu_show (struct frame *, int, int, int,

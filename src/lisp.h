@@ -4397,7 +4397,6 @@ extern ptrdiff_t display_count_lines (ptrdiff_t start_byte,
 				      ptrdiff_t count,
 				      ptrdiff_t *byte_pos_ptr);
 
-void set_frame_cursor_types (struct frame *, Lisp_Object);
 extern void syms_of_xdisp (void);
 extern void init_xdisp (void);
 extern Lisp_Object safe_eval (Lisp_Object);

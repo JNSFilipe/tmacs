@@ -4806,8 +4806,7 @@ dump_mmap_contiguous_vm (struct dump_memory_map *maps, int nr_maps,
 					  spec.size, spec.protection);
           mem += spec.size;
 	  if (need_retry && map->mapping == NULL
-	      && (errno == EBUSY
-		  ))
+	      && (errno == EBUSY))
             {
               retry = true;
               continue;

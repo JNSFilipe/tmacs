@@ -1970,14 +1970,6 @@ set_poll_suppress_count (int count)
 {
 }
 
-/* Bind polling_period to a value at least N.
-   But don't decrease it.  */
-
-void
-bind_polling_period (int n)
-{
-}
-
 /* Apply the control modifier to CHARACTER.  */
 
 int
@@ -3459,8 +3451,7 @@ readable_events (int flags)
     {
       /* See https://lists.gnu.org/r/emacs-devel/2005-05/msg00297.html
 	 for why we treat toolkit scroll-bar events specially here.  */
-      if (flags & (READABLE_EVENTS_FILTER_EVENTS
-		   ))
+      if (flags & (READABLE_EVENTS_FILTER_EVENTS))
         {
           union buffered_input_event *event = kbd_fetch_ptr;
 
@@ -3471,8 +3462,7 @@ readable_events (int flags)
 		      && (event->kind == FOCUS_IN_EVENT
 			  || event->kind == FOCUS_OUT_EVENT))
 		     || (input_pending_p_filter_events
-			 && is_ignored_event (event))))
-		 )
+			 && is_ignored_event (event)))))
 		return 1;
 	      event = next_kbd_event (event);
 	    }
@@ -3711,24 +3701,6 @@ gen_help_event (Lisp_Object help, Lisp_Object frame, Lisp_Object window,
 }
 
 
-/* Store HELP_EVENTs for HELP on FRAME in the input queue.  */
-
-void
-kbd_buffer_store_help_event (Lisp_Object frame, Lisp_Object help)
-{
-  struct input_event event;
-  EVENT_INIT (event);
-
-  event.kind = HELP_EVENT;
-  event.frame_or_window = frame;
-  event.arg = Qnil;
-  event.x = Qnil;
-  event.y = help;
-  event.timestamp = 0;
-  kbd_buffer_store_event (&event);
-}
-
-
 /* Discard any mouse events in the event buffer by setting them to
    NO_EVENT.  */
 void
@@ -5502,8 +5474,7 @@ make_lispy_event (struct input_event *event)
 	       and ROW are set to frame relative glyph coordinates
 	       which are then used to determine whether this click is
 	       in a menu (non-toolkit version).  */
-	    if (!toolkit_menubar_in_use (f)
-		)
+	    if (!toolkit_menubar_in_use (f))
 	      {
 		  pixel_to_glyph_coords (f, XFIXNUM (event->x), XFIXNUM (event->y),
 					 &column, &row, NULL, 1);
@@ -13638,8 +13609,7 @@ mark_kboards (void)
     {
       /* These two special event types have no Lisp_Objects to mark.  */
       if (event->kind != SELECTION_REQUEST_EVENT
-	  && event->kind != SELECTION_CLEAR_EVENT
-	  )
+	  && event->kind != SELECTION_CLEAR_EVENT)
 	{
 	  mark_object (event->ie.x);
 	  mark_object (event->ie.y);

@@ -1451,8 +1451,7 @@ getenv_internal_1 (const char *var, ptrdiff_t varlen, char **value,
       Lisp_Object entry = XCAR (env);
       if (STRINGP (entry)
 	  && SBYTES (entry) >= varlen
-	  && ! memcmp (SDATA (entry), var, varlen)
-	  )
+	  && ! memcmp (SDATA (entry), var, varlen))
 	{
 	  if (SBYTES (entry) > varlen && SREF (entry, varlen) == '=')
 	    {
@@ -1760,8 +1759,7 @@ init_callproc (void)
       Lisp_Object path_game = build_unibyte_string (cpath_game);
       if (file_accessible_directory_p (path_game))
 	gamedir = path_game;
-      else if (errno != ENOENT && errno != ENOTDIR
-	       )
+      else if (errno != ENOENT && errno != ENOTDIR)
 	dir_warning ("game dir", path_game);
     }
   Vshared_game_score_directory = gamedir;

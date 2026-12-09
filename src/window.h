@@ -786,7 +786,6 @@ extern void restore_focus_frame (Lisp_Object);
 extern void delete_all_child_windows (Lisp_Object);
 extern void grow_mini_window (struct window *, int, int);
 extern void shrink_mini_window (struct window *, int);
-extern int window_relative_x_coord (struct window *, enum window_part, int);
 
 void run_window_change_functions (void);
 
@@ -840,7 +839,6 @@ extern void redisplay_other_windows (void);
    null if W's current matrix is invalid, so that no meaningful glyph
    can be returned.  */
 
-struct glyph *get_phys_cursor_glyph (struct window *w);
 
 /* True if WINDOW is a valid window.  */
 #define WINDOW_VALID_P(WINDOW)					\

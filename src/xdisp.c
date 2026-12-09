@@ -1353,16 +1353,6 @@ window_box_left (struct window *w, enum glyph_row_area area)
 }
 
 
-/* Return the frame-relative coordinate of the right edge of display
-   area AREA of window W.  ANY_AREA means return the right edge of the
-   whole window, to the left of the right fringe of W.  */
-
-int
-window_box_right (struct window *w, enum glyph_row_area area)
-{
-  return window_box_left (w, area) + window_box_width (w, area);
-}
-
 /* Get the bounding box of the display area AREA of window W, without
    mode lines, in frame-relative coordinates.  ANY_AREA means the
    whole window, not including the left and right fringes of
@@ -4248,18 +4238,6 @@ face_before_or_after_it_pos (struct it *it, bool before_p)
       face_id = face_at_string_position (it->w, it->string, charpos,
                                          bufpos, &next_check_charpos,
                                          base_face_id, false, 0);
-
-      /* Correct the face for charsets different from ASCII.  Do it
-	 for the multibyte case only.  The face returned above is
-	 suitable for unibyte text if IT->string is unibyte.  */
-      if (STRING_MULTIBYTE (it->string))
-	{
-	  struct text_pos pos1 = string_pos (charpos, it->string);
-	  const unsigned char *p = SDATA (it->string) + BYTEPOS (pos1);
-	  struct face *face = FACE_FROM_ID (it->f, face_id);
-	  int len, c = check_char_and_length (p, &len);
-	  face_id = FACE_FOR_CHAR (it->f, face, c, charpos, it->string);
-	}
     }
   else
     {
@@ -4345,16 +4323,6 @@ face_before_or_after_it_pos (struct it *it, bool before_p)
 					 CHARPOS (pos),
 					 &next_check_charpos,
                                          limit, false, -1, 0);
-
-      /* Correct the face for charsets different from ASCII.  Do it
-	 for the multibyte case only.  The face returned above is
-	 suitable for unibyte text if current_buffer is unibyte.  */
-      if (it->multibyte_p)
-	{
-	  int c = FETCH_MULTIBYTE_CHAR (BYTEPOS (pos));
-	  struct face *face = FACE_FROM_ID (it->f, face_id);
-	  face_id = FACE_FOR_CHAR (it->f, face, c, CHARPOS (pos), Qnil);
-	}
     }
 
   return face_id;
@@ -10617,16 +10585,6 @@ fast_move_it_horizontally (struct it *it, ptrdiff_t nchars)
     }
   reseat (it, new_pos, false);
   return move_result;
-}
-
-/* Return true if IT points into the middle of a display vector.  */
-
-bool
-in_display_vector_p (struct it *it)
-{
-  return (it->method == GET_FROM_DISPLAY_VECTOR
-	  && it->current.dpvec_index > 0
-	  && it->dpvec + it->current.dpvec_index != it->dpend);
 }
 
 /* This is like Fwindow_text_pixel_size but assumes that WINDOW's buffer
@@ -19891,7 +19849,7 @@ get_overlay_arrow_glyph_row (struct window *w, Lisp_Object overlay_arrow_string,
       if (NILP (face))
 	it.face_id = lookup_basic_face (it.w, f, face_id);
       else
-	it.face_id = compute_char_face (f, it.char_to_display, face);
+	it.face_id = compute_char_face (f, face);
 
       /* Compute its width, get its glyphs.  */
       n_glyphs_before = it.glyph_row->used[TEXT_AREA];
@@ -20076,7 +20034,6 @@ append_space_for_newline (struct it *it, bool default_face_p)
       bool saved_box_end = it->end_of_box_run_p;
       struct text_pos saved_pos = it->position;
       Lisp_Object saved_object = it->object;
-      struct face *face;
 
       it->what = IT_CHARACTER;
       clear_position (it);
@@ -20085,15 +20042,8 @@ append_space_for_newline (struct it *it, bool default_face_p)
 
       int char_width = 1;
 
-      if (default_face_p
-	  )
-	{
-	  const int local_default_face_id =
-	    lookup_basic_face (it->w, it->f, DEFAULT_FACE_ID);
-
-	  if (default_face_p)
-	    it->face_id = local_default_face_id;
-	}
+      if (default_face_p)
+	it->face_id = lookup_basic_face (it->w, it->f, DEFAULT_FACE_ID);
       /* Corner case for when display-fill-column-indicator-mode
 	 is active and the extra character should be added in the
 	 same place than the line.  */
@@ -20110,16 +20060,10 @@ append_space_for_newline (struct it *it, bool default_face_p)
 	  it->face_id
 	    = merge_faces (it->w, Qfill_column_indicator,
 	                   0, saved_face_id);
-	  face = FACE_FROM_ID (it->f, it->face_id);
 	}
       else
 	{
 	  it->c = it->char_to_display = ' ';
-	  /* If the default face was remapped, be sure to use the
-	     remapped face for the appended newline.  */
-
-	  face = FACE_FROM_ID (it->f, it->face_id);
-	  it->face_id = FACE_FOR_CHAR (it->f, face, 0, -1, Qnil);
 	  /* In R2L rows, we will prepend a stretch glyph that will
 	     have the end_of_box_run_p flag set for it, so there's no
 	     need for the appended newline glyph to have that flag
@@ -20220,13 +20164,6 @@ extend_face_to_end_of_line (struct it *it)
   it->glyph_row->fill_line_p = true;
 
   const int orig_face_id = it->face_id;
-  /* If current character of IT is not ASCII, make sure we have the
-     ASCII face.  This will be automatically undone the next time
-     get_next_display_element returns a multibyte character.  Note
-     that the character will always be single byte in unibyte
-     text.  */
-  if (!ASCII_CHAR_P (it->c))
-    it->face_id = FACE_FOR_CHAR (f, face, 0, -1, Qnil);
 
   {
     /* Save some values that must not be changed.  */
@@ -25846,14 +25783,6 @@ calc_pixel_width_or_height (double *res, struct it *it,
   return false;
 }
 
-void
-get_font_ascent_descent (struct font *font, int *ascent, int *descent)
-{
-  *ascent = 1;
-  *descent = 0;
-}
-
-
 /***********************************************************************
 			     Glyph Display
  ***********************************************************************/
@@ -26089,11 +26018,8 @@ produce_special_glyphs (struct it *it, enum display_element_type what,
 		}
 	      else
 		{
-		  struct face *face = FACE_FROM_ID (it->f, face_id);
-		  int id = FACE_FOR_CHAR (it->f, face, c, -1, Qnil);
-
 		  /* Bidi mirroring.  */
-		  SET_GLYPH (glyph, c, id);
+		  SET_GLYPH (glyph, c, face_id);
 		}
 	    }
 	  else
@@ -26145,11 +26071,8 @@ produce_special_glyphs (struct it *it, enum display_element_type what,
 		}
 	      else
 		{
-		  struct face *face = FACE_FROM_ID (it->f, face_id);
-		  int id = FACE_FOR_CHAR (it->f, face, c, -1, Qnil);
-
 		  /* Bidi mirroring.  */
-		  SET_GLYPH (glyph, c, id);
+		  SET_GLYPH (glyph, c, face_id);
 		}
 	    }
 	  else
@@ -26212,83 +26135,6 @@ pad_mode_line (struct it *it, bool mode_line_p)
 /***********************************************************************
 			     Cursor types
  ***********************************************************************/
-
-/* Value is the internal representation of the specified cursor type
-   ARG.  If type is BAR_CURSOR, return in *WIDTH the specified width
-   of the bar cursor.  */
-
-static enum text_cursor_kinds
-get_specified_cursor_type (Lisp_Object arg, int *width)
-{
-  enum text_cursor_kinds type;
-
-  if (NILP (arg))
-    return NO_CURSOR;
-
-  if (EQ (arg, Qbox))
-    return FILLED_BOX_CURSOR;
-
-  if (EQ (arg, Qhollow))
-    return HOLLOW_BOX_CURSOR;
-
-  if (EQ (arg, Qbar))
-    {
-      *width = 2;
-      return BAR_CURSOR;
-    }
-
-  if (EQ (arg, Qhbar))
-    {
-      *width = 2;
-      return HBAR_CURSOR;
-    }
-
-  if (CONSP (arg)
-      && RANGED_FIXNUMP (0, XCDR (arg), INT_MAX))
-    {
-      *width = XFIXNUM (XCDR (arg));
-
-      if (EQ (XCAR (arg), Qbox))
-          return FILLED_BOX_CURSOR;
-      else if (EQ (XCAR (arg), Qbar))
-          return BAR_CURSOR;
-      else if (EQ (XCAR (arg), Qhbar))
-          return HBAR_CURSOR;
-    }
-
-  /* Treat anything unknown as "hollow box cursor".
-     It was bad to signal an error; people have trouble fixing
-     .Xdefaults with Emacs, when it has something bad in it.  */
-  type = HOLLOW_BOX_CURSOR;
-
-  return type;
-}
-
-/* Set the default cursor types for specified frame.  */
-void
-set_frame_cursor_types (struct frame *f, Lisp_Object arg)
-{
-  int width = 1;
-  Lisp_Object tem;
-
-  FRAME_DESIRED_CURSOR (f) = get_specified_cursor_type (arg, &width);
-  FRAME_CURSOR_WIDTH (f) = width;
-
-  /* By default, set up the blink-off state depending on the on-state.  */
-
-  tem = Fassoc (arg, Vblink_cursor_alist, Qnil);
-  if (!NILP (tem))
-    {
-      FRAME_BLINK_OFF_CURSOR (f)
-	= get_specified_cursor_type (XCDR (tem), &width);
-      FRAME_BLINK_OFF_CURSOR_WIDTH (f) = width;
-    }
-  else
-    FRAME_BLINK_OFF_CURSOR (f) = DEFAULT_CURSOR;
-
-  /* Make sure the cursor gets redrawn.  */
-  f->cursor_type_changed = true;
-}
 
 /************************************************************************
 			      Mouse Face
@@ -26477,35 +26323,6 @@ coords_in_mouse_face_p (struct window *w, int hpos, int vpos)
 }
 
 
-/* EXPORT:
-   True if physical cursor of window W is within mouse face.  */
-
-bool
-cursor_in_mouse_face_p (struct window *w)
-{
-  int vpos = w->phys_cursor.vpos;
-
-  /* If the cursor is outside the matrix glyph rows, it cannot be
-     within the mouse face.  */
-  if (!(0 <= vpos && vpos < w->current_matrix->nrows))
-    return false;
-
-  int hpos = w->phys_cursor.hpos;
-  struct glyph_row *row = MATRIX_ROW (w->current_matrix, vpos);
-
-  /* When the window is hscrolled, cursor hpos can legitimately be out
-     of bounds, but we draw the cursor at the corresponding window
-     margin in that case.  */
-  if (!row->reversed_p && hpos < 0)
-    hpos = 0;
-  if (row->reversed_p && hpos >= row->used[TEXT_AREA])
-    hpos = row->used[TEXT_AREA] - 1;
-
-  return coords_in_mouse_face_p (w, hpos, vpos);
-}
-
-
-
 /* Find the glyph rows START_ROW and END_ROW of window W that display
    characters between buffer positions START_CHARPOS and END_CHARPOS
    (excluding END_CHARPOS).  DISP_STRING is a display string that
@@ -27876,23 +27693,6 @@ gui_clear_window_mouse_face (struct window *w)
 }
 
 
-/* EXPORT:
-   Just discard the mouse face information for frame F, if any.
-   This is used when the size of F is changed.  */
-
-void
-cancel_mouse_face (struct frame *f)
-{
-  Lisp_Object window;
-  Mouse_HLInfo *hlinfo = MOUSE_HL_INFO (f);
-
-  window = hlinfo->mouse_face_window;
-  if (! NILP (window) && XFRAME (XWINDOW (window)->frame) == f)
-    reset_mouse_highlight (hlinfo);
-}
-
-
-
 /***********************************************************************
 			   Exposure Events
  ***********************************************************************/

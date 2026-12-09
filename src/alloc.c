@@ -3000,25 +3000,7 @@ cleanup_vector (struct Lisp_Vector *vector)
     case PVEC_FINALIZER:
       unchain_finalizer (PSEUDOVEC_STRUCT (vector, Lisp_Finalizer));
       break;
-    case PVEC_FONT:
-      {
-	if ((vector->header.size & PSEUDOVECTOR_SIZE_MASK) == FONT_OBJECT_MAX)
-	  {
-	    struct font *font = PSEUDOVEC_STRUCT (vector, font);
-	    struct font_driver const *drv = font->driver;
 
-	    /* The font driver might sometimes be NULL, e.g. if Emacs was
-	       interrupted before it had time to set it up.  */
-	    if (drv)
-	      {
-		/* Attempt to catch subtle bugs like Bug#16140.  */
-		eassert (valid_font_driver (drv));
-		drv->close_font (font);
-	      }
-	  }
-
-      }
-      break;
     case PVEC_THREAD:
       finalize_one_thread (PSEUDOVEC_STRUCT (vector, thread_state));
       break;
@@ -3127,6 +3109,8 @@ cleanup_vector (struct Lisp_Vector *vector)
     case PVEC_CHAR_TABLE:
     case PVEC_SUB_CHAR_TABLE:
     case PVEC_RECORD:
+    /* Text terminals have no fonts to close.  */
+    case PVEC_FONT:
       break;
     }
 }
@@ -5983,12 +5967,7 @@ mark_face_cache (struct face_cache *c)
 	  struct face *face = FACE_FROM_ID_OR_NULL (c->f, i);
 
 	  if (face)
-	    {
-	      if (face->font && !vectorlike_marked_p (&face->font->header))
-		mark_vectorlike (&face->font->header);
-
-	      mark_objects (face->lface, LFACE_VECTOR_SIZE);
-	    }
+	    mark_objects (face->lface, LFACE_VECTOR_SIZE);
 	}
     }
 }

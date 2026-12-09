@@ -1517,11 +1517,6 @@ struct face
   unsigned long strike_through_color;
   unsigned long box_color;
 
-  struct font *font;
-
-  /* Fontset ID if for this face's fontset.  Non-ASCII faces derived
-     from the same ASCII face have the same fontset.  */
-  int fontset;
 
   /* Non-zero means characters in this face have a box of that
      thickness around them. Vertical (left and right) and horizontal
@@ -1631,9 +1626,6 @@ face_tty_specified_color (unsigned long color)
   return color < FACE_TTY_DEFAULT_BG_COLOR;
 }
 
-/* Non-zero if FACE was realized for unibyte use.  */
-
-#define FACE_UNIBYTE_P(FACE) ((FACE)->charset < 0)
 
 
 /* IDs of important faces known by the C face code.  These are the IDs
@@ -1701,17 +1693,6 @@ FACE_SUITABLE_FOR_ASCII_CHAR_P (struct face *face)
   return true;
 }
 
-/* Return the id of the realized face on frame F that is like the face
-   FACE, but is suitable for displaying character CHARACTER at buffer or
-   string position POS.  OBJECT is the string object, or nil for
-   buffer.  This macro is only meaningful for multibyte character
-   CHAR.  */
-INLINE int
-FACE_FOR_CHAR (struct frame *f, struct face *face, int character,
-	       ptrdiff_t pos, Lisp_Object object)
-{
-  return face->id;
-}
 
 /* Return true if G contains a valid character code.  */
 INLINE bool
@@ -3090,7 +3071,6 @@ int window_text_bottom_y (struct window *);
 int window_box_width (struct window *, enum glyph_row_area);
 int window_box_left (struct window *, enum glyph_row_area);
 int window_box_left_offset (struct window *, enum glyph_row_area);
-int window_box_right (struct window *, enum glyph_row_area);
 int estimate_mode_line_height (struct frame *, enum face_id);
 int move_it_to (struct it *, ptrdiff_t, int, int, int, int);
 void pixel_to_glyph_coords (struct frame *, int, int, int *, int *,
@@ -3115,7 +3095,6 @@ void move_it_in_display_line (struct it *it,
 			      ptrdiff_t to_charpos, int to_x,
 			      enum move_operation_enum op);
 int partial_line_height (struct it *it_origin);
-bool in_display_vector_p (struct it *);
 int frame_mode_line_height (struct frame *);
 extern bool redisplaying_p;
 extern unsigned int redisplay_counter;
@@ -3140,13 +3119,10 @@ extern void produce_stretch_glyph (struct it *);
 extern int merge_glyphless_glyph_face (struct it *);
 extern void forget_escape_and_glyphless_faces (void);
 
-extern void get_font_ascent_descent (struct font *, int *, int *);
 
 extern void note_mouse_highlight (struct frame *, int, int);
 extern void gui_clear_window_mouse_face (struct window *);
-extern void cancel_mouse_face (struct frame *);
 extern bool clear_mouse_face (Mouse_HLInfo *);
-extern bool cursor_in_mouse_face_p (struct window *w);
 extern void tty_draw_row_with_mouse_face (struct window *, struct glyph_row *,
 					  int, int, enum draw_glyphs_face);
 extern void display_tty_menu_item (const char *, int, int, int, int, bool);
@@ -3182,7 +3158,6 @@ void clear_image_caches (Lisp_Object);
 void mark_image_cache (struct image_cache *);
 void image_prune_animation_caches (bool);
 bool valid_image_p (Lisp_Object);
-void prepare_image_for_display (struct frame *, struct image *);
 ptrdiff_t lookup_image (struct frame *, Lisp_Object, int);
 Lisp_Object image_spec_value (Lisp_Object, Lisp_Object, bool *);
 unsigned char *image_rgba_data (struct image *, int *, int *);
@@ -3196,7 +3171,6 @@ RGB_PIXEL_COLOR image_background (struct image *, struct frame *,
 int image_background_transparent (struct image *, struct frame *,
                                   Emacs_Pix_Context mask);
 
-int image_ascent (struct image *, struct face *, struct glyph_slice *);
 
 /* Returns the background color of IMG, calculating one heuristically if
    necessary.  If non-zero, XIMG is an existing XImage object to use for
@@ -3241,8 +3215,6 @@ char *choose_face_font (struct frame *, Lisp_Object *, Lisp_Object,
                         int *);
 int lookup_named_face (struct window *, struct frame *, Lisp_Object, bool);
 int lookup_basic_face (struct window *, struct frame *, int);
-int smaller_face (struct frame *, int, int);
-int face_with_height (struct frame *, int, int);
 int lookup_derived_face (struct window *, struct frame *,
                          Lisp_Object, int, bool);
 extern struct image_cache *share_image_cache (struct frame *f);
@@ -3257,7 +3229,7 @@ int face_at_string_position (struct window *, Lisp_Object, ptrdiff_t, ptrdiff_t,
                              ptrdiff_t *, enum face_id, bool,
                              enum lface_attribute_index);
 int merge_faces (struct window *, Lisp_Object, int, int);
-int compute_char_face (struct frame *, int, Lisp_Object);
+int compute_char_face (struct frame *, Lisp_Object);
 void free_all_realized_faces (Lisp_Object);
 extern char unspecified_fg[], unspecified_bg[];
 
