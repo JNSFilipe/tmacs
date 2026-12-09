@@ -14584,9 +14584,7 @@ redisplay_internal (void)
 	     area, displaying a different frame means redisplay the
 	     whole thing.  */
 	  SET_FRAME_GARBAGED (sf);
-#ifndef MSDOS
 	  set_tty_color_mode (FRAME_TTY (sf), sf);
-#endif
 	}
       FRAME_TTY (sf)->previous_frame = sf;
     }
@@ -26293,9 +26291,7 @@ decode_mode_spec (struct window *w, register int c, int field_width,
       obj = Fget_buffer_process (Fcurrent_buffer ());
       if (NILP (obj))
 	return "no process";
-#ifndef MSDOS
       obj = Fsymbol_name (Fprocess_status (obj));
-#endif
       break;
 
     case '@':
@@ -26338,7 +26334,6 @@ decode_mode_spec (struct window *w, register int c, int field_width,
 				     p, eol_flag);
 
 #if false /* This proves to be annoying; I think we can do without. -- rms.  */
-#ifdef subprocesses
 	obj = Fget_buffer_process (Fcurrent_buffer ());
 	if (PROCESSP (obj))
 	  {
@@ -26347,7 +26342,6 @@ decode_mode_spec (struct window *w, register int c, int field_width,
 	    p = decode_mode_spec_coding
 	      (XPROCESS (obj)->encode_coding_system, p, eol_flag);
 	  }
-#endif /* subprocesses */
 #endif /* false */
 	*p = 0;
 	return decode_mode_spec_buf;
@@ -28776,10 +28770,6 @@ note_mouse_highlight (struct frame *f, int x, int y)
   struct buffer *b;
 
   /* When a menu is active, don't highlight because this looks odd.  */
-#ifdef MSDOS
-  if (popup_activated ())
-    return;
-#endif
 
   if (!f->glyphs_initialized_p
       || f->pointer_invisible)

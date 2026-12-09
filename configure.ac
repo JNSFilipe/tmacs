@@ -129,54 +129,6 @@ dnl Canonicalize the configuration name.
 AC_CANONICAL_HOST
 AC_CANONICAL_BUILD
 
-case $host in
- *-mingw*)
-
-  if test -z "$host_alias"; then
-
-      # No --host argument was given to 'configure'; therefore $host
-      # was set to a default value based on the build platform.  But
-      # this default value may be wrong if we are building from a
-      # 64-bit MSYS[2] pre-configured to build 32-bit MinGW programs.
-      # Therefore, we'll try to get the right host platform from the
-      # compiler's target.
-
-      AC_MSG_CHECKING([the compiler's target])
-      if test -z "$CC"; then
-	  cc=gcc
-      else
-	  cc=$CC
-      fi
-      cc_target=`$cc -v 2>&1 | sed -n 's/Target: //p'`
-      case "$cc_target" in
-          *-*) host=$cc_target
-	      ;;
-          "") AC_MSG_ERROR([Impossible to obtain $cc compiler target.
-Please explicitly provide --host.])
-              ;;
-	  *) AC_MSG_WARN([Compiler reported non-standard target.
-Defaulting to $host.])
-              ;;
-      esac
-      AC_MSG_RESULT([$host])
-  fi
-
-  . $srcdir/nt/mingw-cfg.site
-
-  case $srcdir in
-    /* | ?:*)
-      # srcdir is an absolute path.  In this case, force the format
-      # "/c/foo/bar", to simplify later conversions to native Windows
-      # format ("c:/foo/bar").
-      srcdir=`cd "${srcdir}" && pwd -W`
-      # 'eval' pacifies strict POSIX non-MinGW shells (Bug#18612).
-      # We downcase the drive letter to avoid warnings when
-      # generating autoloads.
-      eval 'srcdir=/`echo ${srcdir:0:1} | sed "y/ABCDEFGHIJKLMNOPQRSTUVWXYZ/abcdefghijklmnopqrstuvwxyz/"`"${srcdir:2}"'
-      ;;
-  esac;;
-esac
-
 canonical=$host
 configuration=${host_alias-${build_alias-$host}}
 emacs_uname_r=`uname -r`
@@ -254,8 +206,8 @@ AC_DEFUN([OPTION_DEFAULT_ON], [dnl
 ])dnl
 
 # For retrieving mail, unencrypted network connections are the default
-# only on native MS-Windows platforms.  (FIXME: These platforms should
-# also be secure by default.)
+# only on Android.  (FIXME: This platform should also be secure by
+# default.)
 
 AC_ARG_WITH([mailutils],
   [AS_HELP_STRING([--with-mailutils],
@@ -271,12 +223,12 @@ AC_ARG_WITH([pop],
   [AS_HELP_STRING([--with-pop],
      [Support POP mail retrieval if Emacs movemail is used (not recommended,
       as Emacs movemail POP is insecure).  This is the default only on
-      native MS-Windows and Android.])],
+      Android.])],
   [],
   dnl Enable movemail POP support on Android as GNU Mailutils is
   dnl normally unavailable on that platform.
   [AS_CASE([$host],
-     [*-mingw*|*android*], [with_pop=yes],
+     [*android*], [with_pop=yes],
      [with_pop=no-by-default])])
 if test "$with_pop" = yes; then
    AC_DEFINE([MAIL_USE_POP])
@@ -321,7 +273,7 @@ AC_ARG_WITH([mailhost],[AS_HELP_STRING([--with-mailhost=HOSTNAME],
 
 AC_ARG_WITH([sound],[AS_HELP_STRING([--with-sound=VALUE],
   [compile with sound support (VALUE one of: yes, alsa, oss, bsd-ossaudio, no;
-default yes).  Only for GNU/Linux, FreeBSD, NetBSD, MinGW, Cygwin.])],
+default yes).  Only for GNU/Linux, FreeBSD, NetBSD.])],
   [ case "${withval}" in
       yes|no|alsa|oss|bsd-ossaudio) val=$withval ;;
       *) AC_MSG_ERROR(['--with-sound=$withval' is invalid;
@@ -432,7 +384,6 @@ OPTION_DEFAULT_ON([gnutls],[don't use -lgnutls for SSL/TLS support])
 OPTION_DEFAULT_ON([zlib],[don't compile with zlib decompression support])
 OPTION_DEFAULT_ON([modules],[don't compile with dynamic modules support])
 OPTION_DEFAULT_ON([threads],[don't compile with elisp threading support])
-OPTION_DEFAULT_OFF([cygwin32-native-compilation],[use native compilation on 32-bit Cygwin])
 OPTION_DEFAULT_OFF([small-ja-dic],[generate a smaller-size Japanese dictionary])
 # Clear with_mailutils if it's set to no.
 
@@ -446,18 +397,17 @@ AS_IF([test x"$with_mailutils" = xyes],
 AC_SUBST([with_mailutils])
 
 AC_ARG_WITH([file-notification],[AS_HELP_STRING([--with-file-notification=LIB],
- [use a file notification library (LIB one of: yes, inotify, kqueue, gfile, w32, no)])],
+ [use a file notification library (LIB one of: yes, inotify, kqueue, gfile, no)])],
  [ case "${withval}" in
     y | ye | yes )	val=yes ;;
     n | no )		val=no  ;;
     i | in | ino | inot | inoti | inotif | inotify )	val=inotify ;;
     k | kq | kqu | kque | kqueu | kqueue )	val=kqueue ;;
     g | gf | gfi | gfil | gfile )	val=gfile ;;
-    w | w3 | w32 )	val=w32 ;;
     * ) AC_MSG_ERROR(['--with-file-notification=$withval' is invalid;
-this option's value should be 'yes', 'no', 'inotify', 'kqueue', 'gfile' or 'w32'.
-'yes' is a synonym for 'w32' on MS-Windows,
-otherwise for the first of 'inotify', 'kqueue' or 'gfile' that is usable.])
+this option's value should be 'yes', 'no', 'inotify', 'kqueue' or 'gfile'.
+'yes' is a synonym for the first of 'inotify', 'kqueue' or 'gfile' that
+is usable.])
     ;;
    esac
    with_file_notification=$val
@@ -683,11 +633,6 @@ case "${canonical}" in
     opsys=nacl
   ;;
 
-  ## Cygwin ports
-  *-*-cygwin )
-    opsys=cygwin
-  ;;
-
   ## HP 9000 series 700 and 800, running HP/UX
   hppa*-hp-hpux10.2* )
     opsys=hpux10-20
@@ -743,30 +688,9 @@ case "${canonical}" in
   i[3456]86-*-* )
     case "${canonical}" in
       *-darwin* )               opsys=darwin ;;
-      *-mingw* )
-		opsys=mingw32
-		# MinGW overrides and adds some system headers in nt/inc.
-		# Also, GCC 14 turns on implicit-function-declaration
-		# error by default, which fails configure tests where our
-		# emulation of Posix headers defines only the minimal
-		# stuff we actually need.
-		GCC_TEST_OPTIONS="-I $srcdir/nt/inc -Wno-error=implicit-function-declaration"
-		;;
       *-sysv4.2uw* )		opsys=unixware ;;
       *-sysv5uw* )		opsys=unixware ;;
       *-sysv5OpenUNIX* )	opsys=unixware ;;
-      ## Otherwise, we'll fall through to the generic opsys code at the bottom.
-    esac
-  ;;
-
-  # MinGW64
-  x86_64-*-* )
-    case "${canonical}" in
-      *-mingw* )
-		opsys=mingw32
-		# MinGW overrides and adds some system headers in nt/inc.
-		GCC_TEST_OPTIONS="-I $srcdir/nt/inc -Wno-error=implicit-function-declaration"
-		;;
       ## Otherwise, we'll fall through to the generic opsys code at the bottom.
     esac
   ;;
@@ -867,7 +791,7 @@ if test "$ac_test_CFLAGS" != set; then
     fi
     # Haiku also needs -gdwarf-2 because its GDB is too old
     # to understand newer formats.
-    if test $opsys = mingw32 || test $opsys = haiku; then
+    if test $opsys = haiku; then
       CFLAGS="$CFLAGS -gdwarf-2"
     fi
   fi
@@ -1048,11 +972,6 @@ AS_IF([test $gl_gcc_warnings = no],
     nm="$nm -Wunknown-pragmas"
   fi
 
-  # This causes too much noise in the MinGW build.
-  if test $opsys = mingw32; then
-    nw="$nw -Wsuggest-attribute=format"
-  fi
-
   gl_MANYWARN_ALL_GCC([ws])
   gl_MANYWARN_COMPLEMENT([ws], [$ws], [$nw])
   for w in $ws; do
@@ -1081,11 +1000,6 @@ AS_IF([test $gl_gcc_warnings = no],
     gl_WARN_ADD([-Wno-implicit-const-int-float-conversion])
     gl_WARN_ADD([-Wno-int-in-bool-context])
     gl_WARN_ADD([-Wno-shift-overflow])
-  fi
-
-  # This causes too much noise in the MinGW build
-  if test $opsys = mingw32; then
-    gl_WARN_ADD([-Wno-pointer-sign])
   fi
 
   AC_DEFINE([GCC_LINT], [1], [Define to 1 if --enable-gcc-warnings.])
@@ -1218,9 +1132,8 @@ dnl fi
 
 dnl Sadly, AC_PROG_LN_S is too restrictive.  It also tests whether links
 dnl can be made to directories.  This is not relevant for our usage, and
-dnl excludes some cases that work fine for us.  Eg MS Windows or files
-dnl hosted on AFS, both examples where simple links work, but links to
-dnl directories fail.  We use a cut-down version instead.
+dnl excludes some cases that work fine for us.  Eg files hosted on
+dnl AFS, where simple links work, but links to directories fail.  We use a cut-down version instead.
 dnl AC_PROG_LN_S
 
 AC_CACHE_CHECK([command to symlink files in the same directory], [emacs_cv_ln_s_fileonly],
@@ -1228,12 +1141,8 @@ AC_CACHE_CHECK([command to symlink files in the same directory], [emacs_cv_ln_s_
 
 emacs_cv_ln_s_fileonly='cp -p'
 
-dnl On MinGW, ensure we will call the MSYS /bin/ln.exe, not some
-dnl random program in the current directory.
 if (echo >conf$$.file) 2>/dev/null; then
-  if test "$opsys" = "mingw32"; then
-    emacs_cv_ln_s_fileonly=/bin/ln
-  elif ln -s conf$$.file conf$$ 2>/dev/null; then
+  if ln -s conf$$.file conf$$ 2>/dev/null; then
     emacs_cv_ln_s_fileonly='ln -s'
   elif ln conf$$.file conf$$ 2>/dev/null; then
     emacs_cv_ln_s_fileonly=ln
@@ -1245,16 +1154,6 @@ LN_S_FILEONLY=$emacs_cv_ln_s_fileonly
 
 AC_SUBST([LN_S_FILEONLY])
 
-
-dnl AC_PROG_LN_S sets LN_S to 'cp -pR' for MinGW, on the premise that 'ln'
-dnl doesn't support links to directories, as in "ln file dir".  But that
-dnl use is non-portable, and OTOH MinGW wants to use hard links for Emacs
-dnl executables at "make install" time.
-dnl See https://lists.gnu.org/r/emacs-devel/2013-04/msg00475.html
-dnl for more details.
-if test "$opsys" = "mingw32"; then
-  LN_S="/bin/ln"
-fi
 
 dnl On some Debian versions, "install-info" prints irritating messages
 dnl "This is not dpkg install-info anymore, but GNU install-info"
@@ -1399,12 +1298,6 @@ C_SWITCH_SYSTEM=
 ## additional optimization.  --nils@exp-math.uni-essen.de
 test "$opsys" = "aix4.2" && test "x$GCC" != "xyes" && \
   C_SWITCH_SYSTEM="-ma -qmaxmem=4000"
-if test "$opsys" = "mingw32"; then
-  case "$canonical" in
-    x86_64-*-mingw*) C_SWITCH_SYSTEM="-mtune=generic" ;;
-    *) C_SWITCH_SYSTEM="-mtune=pentium4" ;;
-  esac
-fi
 ## gnu-linux might need -D_BSD_SOURCE on old libc5 systems.
 ## It is redundant in glibc2, since we define _GNU_SOURCE.
 AC_SUBST([C_SWITCH_SYSTEM])
@@ -1505,14 +1398,11 @@ esac
 
 dnl Current possibilities handled by sed (aix4-2 -> aix,
 dnl gnu-linux -> gnu/linux, etc.):
-dnl gnu, gnu/linux, gnu/kfreebsd, aix, cygwin, darwin, hpux.
-dnl And special cases: berkeley-unix, usg-unix-v, ms-dos, windows-nt.
+dnl gnu, gnu/linux, gnu/kfreebsd, aix, darwin, hpux.
+dnl And special cases: berkeley-unix, usg-unix-v.
 SYSTEM_TYPE=`echo $opsys | sed -e 's/[[0-9]].*//' -e 's|-|/|'`
 
 case $opsys in
-  cygwin )
-    LIB_MATH=
-    ;;
   darwin )
     ## Adding -lm confuses the dynamic linker, so omit it.
     LIB_MATH=
@@ -1523,10 +1413,6 @@ case $opsys in
   gnu-linux | gnu-kfreebsd )
     ;;
   hpux10-20 | hpux11 )
-    ;;
-  mingw32 )
-    LIB_MATH=
-    SYSTEM_TYPE=windows-nt
     ;;
   netbsd | openbsd )
     SYSTEM_TYPE=berkeley-unix
@@ -1571,14 +1457,9 @@ AC_DEFUN([EMACS_CHECK_LIB],
 
 HAVE_SOUND=no
 if test "${with_sound}" != "no"; then
-  # Sound support for GNU/Linux, the free BSDs, MinGW, and Cygwin.
-  AC_CHECK_HEADERS([machine/soundcard.h sys/soundcard.h soundcard.h mmsystem.h],
-    [have_sound_header=yes], [], [
-    #ifdef __MINGW32__
-    #define WIN32_LEAN_AND_MEAN
-    #include <windows.h>
-    #endif
-    ])
+  # Sound support for GNU/Linux and the free BSDs.
+  AC_CHECK_HEADERS([machine/soundcard.h sys/soundcard.h soundcard.h],
+    [have_sound_header=yes])
   test "${with_sound}" = "oss" && test "${have_sound_header}" != "yes" && \
     AC_MSG_ERROR([OSS sound support requested but not found.])
 
@@ -1617,7 +1498,7 @@ if test "${with_sound}" != "no"; then
      case "$opsys" in
        dnl defined __FreeBSD__ || defined __NetBSD__ || defined __linux__
        dnl Adjust the --with-sound help text if you change this.
-       gnu-linux|freebsd|netbsd|mingw32|cygwin)
+       gnu-linux|freebsd|netbsd)
 	 AC_DEFINE([HAVE_SOUND], [1], [Define to 1 if you have sound support.])
          HAVE_SOUND=yes
          ;;
@@ -1739,80 +1620,7 @@ AS_IF([test x"$ac_cv_member_struct_passwd_pw_gecos" = "xyes"],
   [AC_DEFINE([USER_FULL_NAME], [pw->pw_gecos])],
   [AC_DEFINE([USER_FULL_NAME], [NULL])])
 
-HAVE_W32=no
-W32_OBJ=
-W32_LIBS=
-EMACSRES=
-CLIENTRES=
-CLIENTW=
-W32_RES_LINK=
-EMACS_MANIFEST=
-if test "${opsys}" = "mingw32"; then
-  AC_CACHE_CHECK([whether Windows API headers are recent enough], [emacs_cv_w32api],
-  [AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
-     #include <windows.h>
-     #include <usp10.h>]],
-   [[PIMAGE_NT_HEADERS pHeader;
-     PIMAGE_SECTION_HEADER pSection = IMAGE_FIRST_SECTION(pHeader)]])],
-   [emacs_cv_w32api=yes], [emacs_cv_w32api=no])])
-  if test "${emacs_cv_w32api}" = "no"; then
-    AC_MSG_ERROR([the Windows API headers are too old to support this build.])
-  fi
-  HAVE_W32=${emacs_cv_w32api}
-fi
-
-NTDIR=
-LIBS_ECLIENT=
-LIB_WSOCK32=
-NTLIB=
-XARGS_LIMIT=
-if test "${HAVE_W32}" = "yes"; then
-  AC_CHECK_TOOL([WINDRES], [windres],
-                [AC_MSG_ERROR([No resource compiler found.])])
-  W32_OBJ="w32.o w32console.o w32heap.o w32inevt.o w32proc.o w32cygwinx.o"
-  EMACSRES="emacs.res"
-  case "$canonical" in
-    x86_64-*-*) EMACS_MANIFEST="emacs-x64.manifest" ;;
-    *) EMACS_MANIFEST="emacs-x86.manifest" ;;
-  esac
-  dnl Construct something of the form "24,4,0,0" with 4 components.
-  comma_version=`echo "${PACKAGE_VERSION}.0.0" | sed -e 's/\./,/g' -e 's/^\([[^,]]*,[[^,]]*,[[^,]]*,[[^,]]*\).*/\1/'`
-
-  comma_space_version=`echo "$comma_version" | sed 's/,/, /g'`
-  AC_SUBST([comma_version])
-  AC_SUBST([comma_space_version])
-  AC_CONFIG_FILES([nt/emacs.rc nt/emacsclient.rc])
-  W32_LIBS="$W32_LIBS -lwinmm -lgdi32 -lcomdlg32"
-  W32_LIBS="$W32_LIBS -lmpr -lwinspool -lole32 -lcomctl32"
-  W32_RES_LINK="\$(EMACSRES)"
-  CLIENTRES="emacsclient.res"
-  CLIENTW="emacsclientw\$(EXEEXT)"
-  NTDIR=nt
-  CM_OBJ=
-  LIBS_ECLIENT="-lcomctl32"
-  LIB_WSOCK32="-lwsock32"
-  NTLIB="ntlib.$ac_objext"
-  XARGS_LIMIT="-s 10000"
-fi
-
-if test "${opsys}" = "cygwin"; then
-  W32_LIBS="-lkernel32"
-  W32_OBJ="w32cygwinx.o"
-fi
-
-AC_SUBST([W32_OBJ])
-AC_SUBST([W32_LIBS])
-AC_SUBST([EMACSRES])
-AC_SUBST([EMACS_MANIFEST])
-AC_SUBST([CLIENTRES])
-AC_SUBST([CLIENTW])
-AC_SUBST([W32_RES_LINK])
-AC_SUBST([NTDIR])
 AC_SUBST([CM_OBJ])
-AC_SUBST([LIBS_ECLIENT])
-AC_SUBST([LIB_WSOCK32])
-AC_SUBST([NTLIB])
-AC_SUBST([XARGS_LIMIT])
 
 HAIKU_OBJ=
 if test "$opsys" = "haiku"; then
@@ -1859,23 +1667,14 @@ m4_divert_push([KILL])
 m4_ifdef([gl_STDALIGN_H], [], [m4_include([m4/stdalign.m4])])
 m4_divert_pop([KILL])
 
-use_mmap_for_buffers=no
-case "$opsys" in
-  mingw32) use_mmap_for_buffers=yes ;;
-esac
-
 AC_FUNC_MMAP
-if test $use_mmap_for_buffers = yes; then
-  AC_DEFINE([USE_MMAP_FOR_BUFFERS], [1],
-    [Define to use mmap to allocate buffer text.])
-fi
 
 LIBS="$LIBS_SYSTEM $LIBS"
 
 dnl Check for the POSIX thread library.
 LIB_PTHREAD=
 AC_CHECK_HEADERS_ONCE([pthread.h])
-if test "$ac_cv_header_pthread_h" && test "$opsys" != "mingw32"; then
+if test "$ac_cv_header_pthread_h"; then
   AC_CACHE_CHECK([for pthread library],
     [emacs_cv_pthread_lib],
     [emacs_cv_pthread_lib=no
@@ -1936,11 +1735,6 @@ if test "$with_threads" = yes; then
       AC_DEFINE([THREADS_ENABLED], [1],
                 [Define to 1 if you want elisp thread support.])
       threads_enabled=yes
-   elif test "${opsys}" = "mingw32"; then
-      dnl MinGW can do native Windows threads even without pthreads
-      AC_DEFINE([THREADS_ENABLED], [1],
-                [Define to 1 if you want elisp thread support.])
-      threads_enabled=yes
    fi
 fi
 AC_MSG_RESULT([$threads_enabled])
@@ -1988,10 +1782,6 @@ if test "${with_sqlite3}" != "no"; then
    if test "$HAVE_SQLITE3" = "yes"; then
      SQLITE3_LIBS=-lsqlite3
      LIBS="$SQLITE3_LIBS $LIBS"
-     # Windows loads libsqlite dynamically
-     if test "${opsys}" = "mingw32"; then
-	  SQLITE3_LIBS=
-     fi
      AC_CHECK_LIB([sqlite3], [sqlite3_load_extension],
 	 [HAVE_SQLITE3_LOAD_EXTENSION=yes],
 	 [HAVE_SQLITE3_LOAD_EXTENSION=no])
@@ -2056,11 +1846,6 @@ if test "${with_gnutls}" != "no" ; then
     [HAVE_GNUTLS=yes], [HAVE_GNUTLS=no])
   if test "${HAVE_GNUTLS}" = "yes"; then
     AC_DEFINE([HAVE_GNUTLS], [1], [Define if using GnuTLS.])
-  fi
-
-  # Windows loads GnuTLS dynamically
-  if test "${opsys}" = "mingw32"; then
-    LIBGNUTLS_LIBS=
   fi
 fi
 
@@ -2131,11 +1916,6 @@ if test "${with_tree_sitter}" != "no"; then
     CFLAGS=$OLD_CFLAGS
     LIBS=$OLD_LIBS
   fi
-
-  # Windows loads tree-sitter dynamically
-  if test "${opsys}" = "mingw32"; then
-    TREE_SITTER_LIBS=
-  fi
 fi
 
 AC_SUBST(TREE_SITTER_LIBS)
@@ -2143,22 +1923,6 @@ AC_SUBST(TREE_SITTER_CFLAGS)
 
 NOTIFY_OBJ=
 NOTIFY_SUMMARY=no
-
-dnl MS Windows native file monitor is available for mingw32 only.
-case $with_file_notification,$opsys in
-  w32,cygwin)
-    AC_MSG_ERROR(['--with-file-notification=w32' was specified, but
-    this is only supported on MS-Windows native and MinGW32 builds.
-    Consider using gfile instead.])
-    ;;
-  w32,* | yes,mingw32)
-    AC_CHECK_HEADER([windows.h])
-    if test "$ac_cv_header_windows_h" = yes ; then
-       AC_DEFINE([HAVE_W32NOTIFY], [1], [Define to 1 to use w32notify.])
-       NOTIFY_OBJ=w32notify.o
-       NOTIFY_SUMMARY="yes (w32)"
-    fi ;;
-esac
 
 dnl inotify is available only on Linux-kernel based systems.
 case $with_file_notification,$NOTIFY_OBJ in
@@ -2234,10 +1998,6 @@ fi
 if test "${HAVE_LCMS2}" = "yes"; then
   AC_DEFINE([HAVE_LCMS2], [1],
     [Define to 1 if you have the lcms2 library (-llcms2).])
-  ### mingw32 doesn't use -llcms2, since it loads the library dynamically.
-  if test "${opsys}" = "mingw32"; then
-     LCMS2_LIBS=
-  fi
 fi
 AC_SUBST([LCMS2_CFLAGS])
 AC_SUBST([LCMS2_LIBS])
@@ -2260,10 +2020,7 @@ AS_IF([test "${with_zlib}" != "no"],
 
    AS_CASE([$emacs_cv_libz],
      [-* | ''],
-       [# mingw32 doesn't use -lz, since it loads the library dynamically.
-	AS_CASE([$opsys],
-	  [mingw32], [LIBZ=],
-	  [LIBZ=$emacs_cv_libz])
+       [LIBZ=$emacs_cv_libz
 	HAVE_ZLIB=yes
 	AC_DEFINE([HAVE_ZLIB], [1],
 	  [Define to 1 if you have the zlib library (-lz).])])])
@@ -2271,7 +2028,6 @@ AC_SUBST([LIBZ])
 
 ### Dynamic library support
 case $opsys in
-  cygwin|mingw32) DYNAMIC_LIB_SUFFIX=".dll" ;;
   darwin) DYNAMIC_LIB_SUFFIX=".dylib" ;;
   *) DYNAMIC_LIB_SUFFIX=".so" ;;
 esac
@@ -2299,7 +2055,7 @@ AS_IF([test "x$with_modules" != "xno"],
     [gnu|gnu-linux],
       [LIBMODULES="-ldl"
        HAVE_MODULES=yes],
-    [cygwin|mingw32|darwin],
+    [darwin],
       [HAVE_MODULES=yes],
     # BSD systems have dlopen in libc.
     [AC_CHECK_FUNC([dlopen], [HAVE_MODULES=yes])])
@@ -2452,16 +2208,6 @@ source on this site:
 HAVE_NATIVE_COMP=no
 LIBGCCJIT_LIBS=
 LIBGCCJIT_CFLAGS=
-if test "$canonical" = i686-pc-cygwin; then
-  if test "${with_cygwin32_native_compilation}" = yes; then
-    with_native_compilation=yes
-  elif test "${with_native_compilation}" != no; then
-    AC_MSG_ERROR([Native compilation is not supported on 32-bit Cygwin.
-If you really want to try it anyway, use the configure option
-'--with-cygwin32-native-compilation'.])
-  fi
-fi
-
 if test "$with_features" = "no" \
    && test "${with_native_compilation}" = "default"; then
   with_native_compilation=no
@@ -2538,8 +2284,6 @@ if test "${with_native_compilation}" != "no"; then
     SAVE_LIBS=$LIBS
     HAVE_NATIVE_COMP=yes
     case "${opsys}" in
-      # mingw32 loads the library dynamically.
-      mingw32) ;;
       # Neither NetBSD, OpenBSD nor Haiku have libdl, with all dynamic
       # linker functions placed within libc.
       netbsd|openbsd|haiku)
@@ -2621,7 +2365,6 @@ dnl Check for malloc/malloc.h on darwin
 AC_CHECK_HEADERS_ONCE([malloc/malloc.h])
 
 ### Use libxml (-lxml2) if available
-### mingw32 doesn't use -lxml2, since it loads the library dynamically.
 HAVE_LIBXML2=no
 if test "${with_xml2}" != "no"; then
   ### I'm not sure what the version number should be, so I just guessed.
@@ -2648,17 +2391,13 @@ if test "${with_xml2}" != "no"; then
     fi
   fi
   if test "${HAVE_LIBXML2}" = "yes"; then
-    if test "${opsys}" != "mingw32"; then
-      SAVE_CFLAGS=$CFLAGS
-      CFLAGS="$CFLAGS $LIBXML2_CFLAGS"
-      EMACS_CHECK_LIB([xml2], [htmlReadMemory],
-	[HAVE_LIBXML2=yes],
-	[HAVE_LIBXML2=no],
-        [$LIBXML2_LIBS], [#include <libxml/HTMLparser.h>])
-      CFLAGS="$SAVE_CFLAGS"
-    else
-      LIBXML2_LIBS=""
-    fi
+    SAVE_CFLAGS=$CFLAGS
+    CFLAGS="$CFLAGS $LIBXML2_CFLAGS"
+    EMACS_CHECK_LIB([xml2], [htmlReadMemory],
+      [HAVE_LIBXML2=yes],
+      [HAVE_LIBXML2=no],
+      [$LIBXML2_LIBS], [#include <libxml/HTMLparser.h>])
+    CFLAGS="$SAVE_CFLAGS"
     if test "${HAVE_LIBXML2}" = "yes"; then
       AC_DEFINE([HAVE_LIBXML2], [1],
 	[Define to 1 if you have the libxml library (-lxml2).])
@@ -2737,9 +2476,6 @@ There may be a 'development' package to install containing liblockfile.])
       if test $have_mail = yes || test $have_lockfile = yes; then
 	test $ac_cv_header_maillock_h = yes && mail_lock=no
       fi ;;
-
-    mingw32)
-      mail_lock="none-needed" ;;
   esac
 
   case $mail_lock in
@@ -2920,10 +2656,7 @@ AC_DEFUN([tputs_link_source], [
 # than to expect to find it in ncurses.
 # Also we need tputs and friends to be able to build at all.
 AC_CACHE_CHECK([for library containing tputs], [emacs_cv_tputs_lib],
-[if test "${opsys}" = "mingw32"; then
-  emacs_cv_tputs_lib='none required'
-else
-  # curses precedes termcap because of AIX (Bug#9736#35) and OpenIndiana.
+[# curses precedes termcap because of AIX (Bug#9736#35) and OpenIndiana.
   tputs_libraries='tinfo ncurses terminfo curses termcap tinfow ncursesw'
   for tputs_library in '' $tputs_libraries; do
     OLIBS=$LIBS
@@ -2939,8 +2672,7 @@ else
     if test "X$emacs_cv_tputs_lib" != Xno; then
       break
     fi
-  done
-fi])
+  done])
 AS_CASE(["$emacs_cv_tputs_lib"],
   [no], [AC_MSG_ERROR([The required function 'tputs' was not found in any library.
 The following libraries were tried (in order):
@@ -2952,7 +2684,7 @@ For example, a libncurses-dev(el) or similar package.])],
   [*], [LIBS_TERMCAP=])
 
 ## Use termcap instead of terminfo?
-## Only true for: freebsd < 40000, ms-w32, msdos, netbsd < 599002500.
+## Only true for: freebsd < 40000, netbsd < 599002500.
 TERMINFO=yes
 ## FIXME?  In the cases below where we unconditionally set
 ## LIBS_TERMCAP="-lncurses", this overrides LIBS_TERMCAP = -ltinfo,
@@ -2985,11 +2717,6 @@ fail;
       TERMINFO=no
       LIBS_TERMCAP="-ltermcap"
     fi
-    ;;
-
-  mingw32)
-    TERMINFO=no
-    LIBS_TERMCAP=
     ;;
 
   netbsd)
@@ -3267,79 +2994,34 @@ dnl      [Define to 1 if you have tcgetattr and tcsetattr.])
 dnl fi
 
 dnl Turned on June 1996 supposing nobody will mind it.
-dnl MinGW emulates passwd database, so this feature doesn't make sense there.
-if test "${opsys}" != "mingw32"; then
-   AC_DEFINE([AMPERSAND_FULL_NAME], [1], [Define to use the convention that &
-     in the full name stands for the login id.])
-fi
+AC_DEFINE([AMPERSAND_FULL_NAME], [1], [Define to use the convention that &
+  in the full name stands for the login id.])
 
-dnl Everybody supports this, except MS.
-dnl Seems like the kind of thing we should be testing for, though.
 ## Note: PTYs are broken on darwin <6.  Use at your own risk.
-if test "${opsys}" != "mingw32"; then
-  AC_DEFINE([HAVE_PTYS], [1], [Define if the system supports pty devices.])
-fi
+AC_DEFINE([HAVE_PTYS], [1], [Define if the system supports pty devices.])
 
-dnl Everybody supports this, except MS-DOS.
-dnl Seems like the kind of thing we should be testing for, though.
 AC_DEFINE([HAVE_SOCKETS], [1], [Define if the system supports
   4.2-compatible sockets.])
 
-AH_TEMPLATE([INTERNAL_TERMINAL],
-  [This is substituted when $TERM is "internal".])
-
-AH_TEMPLATE([NULL_DEVICE], [Name of the file to open to get
+AC_DEFINE([NULL_DEVICE], ["/dev/null"], [Name of the file to open to get
   a null file, or a data sink.])
-if test "${opsys}" = "mingw32"; then
-  AC_DEFINE([NULL_DEVICE], ["NUL:"])
-else
-  AC_DEFINE([NULL_DEVICE], ["/dev/null"])
-fi
 
-if test "${opsys}" = "mingw32"; then
-  SEPCHAR=';'
-else
-  SEPCHAR=':'
-fi
+SEPCHAR=':'
 AC_DEFINE_UNQUOTED([SEPCHAR], ['$SEPCHAR'],
   [Character that separates PATH elements.])
-dnl This is for MinGW, and is used in test/Makefile.in.
-dnl The MSYS Bash has heuristics for replacing ':' with ';' when it
-dnl decides that a command-line argument to be passed to a MinGW program
-dnl is a PATH-style list of directories.  But that heuristics plays it
-dnl safe, and only does the replacement when it is _absolutely_ sure it
-dnl sees a colon-separated list of file names; e.g. ":." is left alone,
-dnl which breaks in-tree builds.  So we do this manually instead.
-dnl Note that we cannot rely on PATH_SEPARATOR, as that one will always
-dnl be computed as ':' in MSYS Bash.
 AC_SUBST([SEPCHAR])
-
-dnl Everybody supports this, except MS-DOS.
-AC_DEFINE([subprocesses], [1], [Define to enable asynchronous subprocesses.])
 
 AC_DEFINE([DIRECTORY_SEP], ['/'],
   [Character that separates directories in a file name.])
 
-if test "${opsys}" = "mingw32"; then
-  AC_DEFINE([IS_DEVICE_SEP(_c_)], [((_c_) == ':')],
-    [Returns true if character is a device separator.])
+AC_DEFINE([IS_DEVICE_SEP(_c_)], 0,
+  [Returns true if character is a device separator.])
 
-  AC_DEFINE([IS_DIRECTORY_SEP(_c_)], [((_c_) == '/' || (_c_) == '\\')],
-    [Returns true if character is a directory separator.])
+AC_DEFINE([IS_DIRECTORY_SEP(_c_)], [((_c_) == DIRECTORY_SEP)],
+  [Returns true if character is a directory separator.])
 
-  AC_DEFINE([IS_ANY_SEP(_c_)],
-    [(IS_DIRECTORY_SEP (_c_) || IS_DEVICE_SEP (_c_))],
-    [Returns true if character is any form of separator.])
-else
-  AC_DEFINE([IS_DEVICE_SEP(_c_)], 0,
-    [Returns true if character is a device separator.])
-
-  AC_DEFINE([IS_DIRECTORY_SEP(_c_)], [((_c_) == DIRECTORY_SEP)],
-    [Returns true if character is a directory separator.])
-
-  AC_DEFINE([IS_ANY_SEP(_c_)], [(IS_DIRECTORY_SEP (_c_))],
-    [Returns true if character is any form of separator.])
-fi
+AC_DEFINE([IS_ANY_SEP(_c_)], [(IS_DIRECTORY_SEP (_c_))],
+  [Returns true if character is any form of separator.])
 
 case $opsys in
   solaris | unixware )
@@ -3379,7 +3061,7 @@ case $opsys in
 esac
 
 case $opsys in
-  gnu-* | android | solaris | cygwin )
+  gnu-* | android | solaris )
     dnl FIXME Can't we test if this exists (eg /proc/$$)?
     AC_DEFINE([HAVE_PROCFS], [1], [Define if you have the /proc filesystem.])
   ;;
@@ -3438,7 +3120,7 @@ dnl generated in the Makefile generated by 'xmkmf'.  If we don't define
 dnl NARROWPROTO, we will see the wrong function prototypes for X functions
 dnl taking float or double parameters.
 case $opsys in
-  cygwin|gnu|gnu-linux|gnu-kfreebsd|freebsd|netbsd|openbsd)
+  gnu|gnu-linux|gnu-kfreebsd|freebsd|netbsd|openbsd)
     AC_DEFINE([NARROWPROTO], [1], [Define if system's imake configuration
       file defines 'NeedWidePrototypes' as 'NO'.])
   ;;
@@ -3464,15 +3146,6 @@ case $opsys in
     dnl To get the name of the slave side, you just ttyname() the master side.
     AC_DEFINE([PTY_NAME_SPRINTF], [strcpy (pty_name, "/dev/ptc");])
     AC_DEFINE([PTY_TTY_NAME_SPRINTF], [strcpy (pty_name, ttyname (fd));])
-    ;;
-
-  cygwin )
-    AC_DEFINE([PTY_ITERATION], [int i; for (i = 0; i < 1; i++)])
-    dnl multi-line AC_DEFINEs are hard. :(
-    AC_DEFINE([PTY_OPEN],
-      [ do { int dummy; sigset_t blocked, procmask; sigemptyset (&blocked); sigaddset (&blocked, SIGCHLD); pthread_sigmask (SIG_BLOCK, &blocked, &procmask); if (-1 == openpty (&fd, &dummy, pty_name, 0, 0)) fd = -1; pthread_sigmask (SIG_SETMASK, &procmask, 0); if (fd >= 0) emacs_close (dummy); } while (false)])
-    AC_DEFINE([PTY_NAME_SPRINTF], [])
-    AC_DEFINE([PTY_TTY_NAME_SPRINTF], [])
     ;;
 
   gnu | qnxnto )
@@ -3578,7 +3251,7 @@ AH_TEMPLATE([SIGNALS_VIA_CHARACTERS], [Make process_send_signal work by
 
 case $opsys in
   dnl Perry Smith <pedz@ddivt1.austin.ibm.com> says this is correct for AIX.
-  aix4-2 | cygwin | gnu | dragonfly | freebsd | netbsd | openbsd | darwin )
+  aix4-2 | gnu | dragonfly | freebsd | netbsd | openbsd | darwin )
     AC_DEFINE([SIGNALS_VIA_CHARACTERS], [1])
     ;;
 
@@ -3670,14 +3343,10 @@ else
   esac
 fi                              dnl GCC?
 
-dnl In a weird quirk, MS runtime uses _setjmp and longjmp.
 AC_CACHE_CHECK([for _setjmp], [emacs_cv_func__setjmp],
   [AC_LINK_IFELSE(
      [AC_LANG_PROGRAM(
        [[#include <setjmp.h>
-         #ifdef __MINGW32__
-         # define _longjmp longjmp
-         #endif
        ]],
        [[jmp_buf j;
 	 if (! _setjmp (j))
@@ -3705,7 +3374,7 @@ if test $emacs_cv_func_sigsetjmp = yes; then
 fi
 
 case $emacs_cv_func_sigsetjmp,$emacs_cv_alternate_stack,$opsys in
-  yes,yes,* | *,*,mingw32)
+  yes,yes,*)
     AC_DEFINE([HAVE_STACK_OVERFLOW_HANDLING], [1],
       [Define to 1 if C stack overflow can be handled in some cases.]);;
 esac
@@ -3731,8 +3400,6 @@ esac
 
 dnl Define symbols to identify the version of Unix this is.
 dnl Define all the symbols that apply correctly.
-AH_TEMPLATE([DOS_NT], [Define if the system is MS DOS or MS Windows.])
-AH_TEMPLATE([MSDOS], [Define if the system is MS DOS.])
 AH_TEMPLATE([USG], [Define if the system is compatible with System III.])
 AH_TEMPLATE([USG5_4],
   [Define if the system is compatible with System V Release 4.])
@@ -3746,10 +3413,6 @@ case $opsys in
 # error "_AIX not defined"
 #endif
     ]], [[]])], [], [AC_DEFINE([_AIX], [], [Define if the system is AIX.])])
-    ;;
-
-  cygwin)
-    AC_DEFINE([CYGWIN], [1], [Define if the system is Cygwin.])
     ;;
 
   darwin)
@@ -3768,15 +3431,6 @@ case $opsys in
   hpux*)
     AC_DEFINE([USG], [])
     AC_DEFINE([HPUX], [], [Define if the system is HPUX.])
-    ;;
-
-  mingw32)
-    AC_DEFINE([DOS_NT], [])
-    AC_DEFINE([WINDOWSNT], [1], [Define if compiling for native MS Windows.])
-    if test "x$ac_enable_checking" != "x" ; then
-      AC_DEFINE([EMACSDEBUG], [1],
-	[Define to 1 to enable w32 debug facilities.])
-    fi
     ;;
 
   solaris)
@@ -3813,10 +3467,6 @@ AC_CACHE_CHECK([for usable FIONREAD], [emacs_cv_usable_FIONREAD],
      aix4-2 | nacl)
        dnl BUILD 9008 - FIONREAD problem still exists in X-Windows.
        emacs_cv_usable_FIONREAD=no
-       ;;
-
-     mingw32)
-       emacs_cv_usable_FIONREAD=yes
        ;;
 
      *)
@@ -3958,13 +3608,6 @@ if test "$emacs_cv_statement_expressions" = yes; then
     [Define to 1 if statement expressions work.])
 fi
 
-if test "$opsys" = "cygwin"; then
-  CYGWIN_OBJ="cygw32.o"
-else
-  CYGWIN_OBJ=
-fi
-AC_SUBST([CYGWIN_OBJ])
-
 dnl Call this 'FORTIFY_SOUR' so that it sorts before the 'FORTIFY_SOURCE'
 dnl verbatim defined above.  The tricky name is apropos, as this hack
 dnl makes Fortify go sour!
@@ -4034,16 +3677,8 @@ LIBS="$LIB_TIMER_TIME $LIBS"
 AC_CHECK_FUNCS([timer_getoverrun])
 LIBS=$OLD_LIBS
 
-if test "${opsys}" = "mingw32"; then
-  CPPFLAGS="$CPPFLAGS -DUSE_CRT_DLL=1 -I \${abs_top_srcdir}/nt/inc"
-  # Remove unneeded switches from the value of CC that goes to Makefiles
-  CC=`AS_ECHO(["$CC"]) | sed -e "s,$GCC_TEST_OPTIONS,,"`
-fi
-
 case "$opsys" in
   aix4-2) LD_SWITCH_SYSTEM_TEMACS="-Wl,-bnodelcsect" ;;
-
-  cygwin) LD_SWITCH_SYSTEM_TEMACS="-Wl,-stack,0x00800000" ;;
 
   darwin)
    LD_SWITCH_SYSTEM_TEMACS=
@@ -4061,16 +3696,6 @@ case "$opsys" in
    ## LD_SWITCH_SYSTEM_TEMACS instead,
    test "x$LD_SWITCH_SYSTEM" = "x" && test "x$GCC" != "xyes" && \
      LD_SWITCH_SYSTEM_TEMACS="-X $LD_SWITCH_SYSTEM_TEMACS"
-   ;;
-
-  mingw32)
-   ## Is it any better under MinGW64 to relocate emacs into higher addresses?
-   ## If the values of -image-base are modified, the corresponding
-   ## values of DEFAULT_IMAGE_BASE in w32fns.c should be kept in sync.
-   case "$canonical" in
-     x86_64-*-*) LD_SWITCH_SYSTEM_TEMACS="-Wl,-stack,0x00800000 -Wl,-heap,0x00100000 -Wl,-image-base,0x400000000 -Wl,-entry,__start -Wl,-Map,./temacs.map" ;;
-     *) LD_SWITCH_SYSTEM_TEMACS="-Wl,-stack,0x00800000 -Wl,-heap,0x00100000 -Wl,-image-base,0x01000000 -Wl,-entry,__start -Wl,-Map,./temacs.map" ;;
-   esac
    ;;
 
   *) LD_SWITCH_SYSTEM_TEMACS= ;;
@@ -4106,8 +3731,6 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
-/* This is for nt/inc/sys/socket.h, which behaves one way when 'configure'
-   is running tests and another way when Emacs is being built.  */
 #define EMACS_CONFIG_H
 ])dnl
 
@@ -4169,7 +3792,6 @@ for opt in ACL DBUS GLIB GMP GNUTLS GPM LCMS2 LIBSELINUX LIBSYSTEMD LIBXML2 \
           *kqueue*) opt="$opt KQUEUE" ;;
           *inotify*) opt="$opt INOTIFY" ;;
           *gfile*) opt="$opt GFILENOTIFY" ;;
-          *w32*) opt="$opt W32NOTIFY" ;;
         esac
       ;;
     esac
@@ -4210,16 +3832,6 @@ fi
 
 echo
 
-case $opsys,$emacs_uname_r in
-  cygwin,1.5.*)
-    AC_MSG_WARN([[building Emacs on Cygwin 1.5 is not supported.]])
-           echo
-	   ;;
-  cygwin,3.0.[[0-7]]'('* | cygwin,3.1.[[0-2]]'('*)
-    AC_DEFINE([HAVE_CYGWIN_O_PATH_BUG], [1],
-      [Define to 1 if opening a FIFO, socket, or symlink with O_PATH is buggy.]);;
-esac
-
 # Remove any trailing slashes in these variables.
 case $prefix in
   */) prefix=`AS_DIRNAME(["$prefix."])`;;
@@ -4233,12 +3845,12 @@ AC_CONFIG_FILES([Makefile lib/gnulib.mk])
 dnl config.status treats $srcdir specially, so I think this is ok...
 AC_CONFIG_FILES([$srcdir/doc/man/emacs.1])
 
-AC_CONFIG_FILES([lib/Makefile lib-src/Makefile src/Makefile nt/Makefile])
+AC_CONFIG_FILES([lib/Makefile lib-src/Makefile src/Makefile])
 AC_CONFIG_FILES([doc/emacs/Makefile doc/misc/Makefile
                                doc/lispintro/Makefile doc/lispref/Makefile
 			       lisp/Makefile leim/Makefile])
 
-SUBDIR_MAKEFILES="lib/Makefile lib-src/Makefile src/Makefile nt/Makefile doc/emacs/Makefile doc/misc/Makefile doc/lispintro/Makefile doc/lispref/Makefile lisp/Makefile leim/Makefile"
+SUBDIR_MAKEFILES="lib/Makefile lib-src/Makefile src/Makefile doc/emacs/Makefile doc/misc/Makefile doc/lispintro/Makefile doc/lispref/Makefile lisp/Makefile leim/Makefile"
 
 dnl The test/ directory is missing if './make-dist --no-tests' was used.
 opt_makefile=test/Makefile
@@ -4286,11 +3898,8 @@ dnl prefix=/some/where/else' and override the values set by
 dnl configure.  This also explains the 'move-if-change' test and the
 dnl use of force in the 'epaths-force' rule in Makefile.in.
 AC_CONFIG_COMMANDS([src/epaths.h], [
-if test "${opsys}" = "mingw32"; then
-  ${MAKE-make} MAKEFILE_NAME=do-not-make-Makefile epaths-force-w32
-else
-  ${MAKE-make} MAKEFILE_NAME=do-not-make-Makefile epaths-force
-fi || AC_MSG_ERROR(['src/epaths.h' could not be made.])
+${MAKE-make} MAKEFILE_NAME=do-not-make-Makefile epaths-force ||
+  AC_MSG_ERROR(['src/epaths.h' could not be made.])
 ], [GCC="$GCC" CPPFLAGS="$CPPFLAGS" opsys="$opsys"])
 
 dnl NB we have to cheat and use the ac_... version because abs_top_srcdir
@@ -4348,19 +3957,13 @@ insecure channels, a practice that is no longer recommended but that
 you can continue to support by using '$0 --with-pop'.])
   fi
 
-  case $opsys in
-    mingw32)
-      # Don't suggest GNU Mailutils, as it hasn't been ported.
-      ;;
-    *)
-      emacs_fix_movemail="use '$0 --with-mailutils'"
-      case `(movemail --version) 2>/dev/null` in
-	*Mailutils*) ;;
-	*) emacs_fix_movemail="install GNU Mailutils
+  emacs_fix_movemail="use '$0 --with-mailutils'"
+  case `(movemail --version) 2>/dev/null` in
+    *Mailutils*) ;;
+    *) emacs_fix_movemail="install GNU Mailutils
 <https://mailutils.org> and $emacs_fix_movemail";;
-      esac
-      AC_MSG_NOTICE([You might want to $emacs_fix_movemail.]);;
   esac
+  AC_MSG_NOTICE([You might want to $emacs_fix_movemail.])
 fi
 
 # Let plain 'make' work.

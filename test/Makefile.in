@@ -130,11 +130,6 @@ all: check
 
 SYSTEM_TYPE = @SYSTEM_TYPE@
 TEST_NATIVE_COMP = $(HAVE_NATIVE_COMP)
-# Avoid fork failures on Cygwin.  See bug#62450 and etc/PROBLEMS
-# ("Fork failures in a build with native compilation").
-ifeq ($(SYSTEM_TYPE),cygwin)
-TEST_NATIVE_COMP = no
-endif
 ifeq ($(TEST_NATIVE_COMP),yes)
 SELECTOR_DEFAULT = (not (or (tag :expensive-test) (tag :unstable)))
 SELECTOR_EXPENSIVE = (not (tag :unstable))
@@ -279,12 +274,7 @@ endef
 $(foreach subdir, $(SUBDIRS), $(eval $(call subdir_template,$(subdir))))
 
 ifeq (@HAVE_MODULES@, yes)
-# -fPIC is a no-op on Windows, but causes a compiler warning
-ifeq ($(SO),.dll)
-FPIC_CFLAGS =
-else
 FPIC_CFLAGS = -fPIC
-endif
 
 GMP_H = @GMP_H@
 LIBGMP = @LIBGMP@

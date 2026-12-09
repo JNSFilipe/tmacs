@@ -20,29 +20,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 #include <config.h>
 
-#ifdef WINDOWSNT
-
-/* ms-w32.h defines these, which disables sockets altogether!  */
-# undef _WINSOCKAPI_
-# undef _WINSOCK_H
-
-# include <malloc.h>
-# include <windows.h>
-# include <commctrl.h>
-# include <io.h>
-# include <winsock2.h>
-
-# define HSOCKET SOCKET
-# define CLOSE_SOCKET closesocket
-# define INITIALIZE() initialize_sockets ()
-
-char *w32_getenv (const char *);
-# define egetenv(VAR) w32_getenv (VAR)
-
-# undef signal
-
-#else /* !WINDOWSNT */
-
 # include "syswait.h"
 
 # include <arpa/inet.h>
@@ -61,8 +38,6 @@ char *w32_getenv (const char *);
 # define INITIALIZE()
 
 # define egetenv(VAR) getenv (VAR)
-
-#endif /* !WINDOWSNT */
 
 #define DEFAULT_TIMEOUT (30)
 
@@ -296,165 +271,6 @@ get_current_dir_name (void)
 }
 #endif
 
-#ifdef WINDOWSNT
-
-# define REG_ROOT "SOFTWARE\\GNU\\Emacs"
-
-char *w32_get_resource (HKEY, const char *, LPDWORD);
-
-/* Retrieve an environment variable from the Emacs subkeys of the registry.
-   Return NULL if the variable was not found, or it was empty.
-   This code is based on w32_get_resource (w32.c).  */
-char *
-w32_get_resource (HKEY predefined, const char *key, LPDWORD type)
-{
-  HKEY hrootkey = NULL;
-  char *result = NULL;
-  DWORD cbData;
-
-  if (RegOpenKeyEx (predefined, REG_ROOT, 0, KEY_READ, &hrootkey)
-      == ERROR_SUCCESS)
-    {
-      if (RegQueryValueEx (hrootkey, key, NULL, NULL, NULL, &cbData)
-	  == ERROR_SUCCESS)
-	{
-	  result = xmalloc (cbData);
-
-	  if ((RegQueryValueEx (hrootkey, key, NULL, type, (LPBYTE) result,
-				&cbData)
-	       != ERROR_SUCCESS)
-	      || *result == 0)
-	    {
-	      free (result);
-	      result = NULL;
-	    }
-	}
-
-      RegCloseKey (hrootkey);
-    }
-
-  return result;
-}
-
-/*
-  getenv wrapper for Windows
-
-  Value is allocated on the heap, and can be free'd.
-
-  This is needed to duplicate Emacs's behavior, which is to look for
-  environment variables in the registry if they don't appear in the
-  environment.  */
-char *
-w32_getenv (const char *envvar)
-{
-  char *value;
-  DWORD dwType;
-
-  if ((value = getenv (envvar)))
-    /* Found in the environment.  strdup it, because values returned
-       by getenv cannot be free'd.  */
-    return xstrdup (value);
-
-  if (! (value = w32_get_resource (HKEY_CURRENT_USER, envvar, &dwType)) &&
-      ! (value = w32_get_resource (HKEY_LOCAL_MACHINE, envvar, &dwType)))
-    {
-      /* "w32console" is what Emacs on Windows uses for tty-type under -nw.  */
-      if (strcmp (envvar, "TERM") == 0)
-	return xstrdup ("w32console");
-      /* Found neither in the environment nor in the registry.  */
-      return NULL;
-    }
-
-  if (dwType == REG_SZ)
-    /* Registry; no need to expand.  */
-    return value;
-
-  if (dwType == REG_EXPAND_SZ)
-    {
-      DWORD size;
-
-      if ((size = ExpandEnvironmentStrings (value, NULL, 0)))
-	{
-	  char *buffer = xmalloc (size);
-	  if (ExpandEnvironmentStrings (value, buffer, size))
-	    {
-	      /* Found and expanded.  */
-	      free (value);
-	      return buffer;
-	    }
-
-	  /* Error expanding.  */
-	  free (buffer);
-	}
-    }
-
-  /* Not the right type, or not correctly expanded.  */
-  free (value);
-  return NULL;
-}
-
-int w32_window_app (void);
-
-int
-w32_window_app (void)
-{
-  static int window_app = -1;
-  char szTitle[MAX_PATH];
-
-  if (window_app < 0)
-    {
-      /* Checking for STDOUT does not work; it's a valid handle also in
-         nonconsole apps.  Testing for the console title seems to work. */
-      window_app = (GetConsoleTitleA (szTitle, MAX_PATH) == 0);
-      if (window_app)
-        InitCommonControls ();
-    }
-
-  return window_app;
-}
-
-/* execvp wrapper for Windows.  Quotes arguments with embedded spaces.
-
-  This is necessary due to the broken implementation of exec* routines in
-  the Microsoft libraries: they concatenate the arguments together without
-  quoting special characters, and pass the result to CreateProcess, with
-  predictably bad results.  By contrast, POSIX execvp passes the arguments
-  directly into the argv array of the child process.  */
-
-int w32_execvp (const char *, char **);
-
-int
-w32_execvp (const char *path, char **argv)
-{
-  int i;
-
-  /* Required to allow a .BAT script as alternate editor.  */
-  argv[0] = alternate_editor;
-
-  for (i = 0; argv[i]; i++)
-    if (strchr (argv[i], ' '))
-      {
-	char *quoted = alloca (strlen (argv[i]) + 3);
-	sprintf (quoted, "\"%s\"", argv[i]);
-	argv[i] = quoted;
-      }
-
-  return execvp (path, argv);
-}
-
-# undef execvp
-# define execvp w32_execvp
-
-/* Emulation of ttyname for Windows.  */
-const char *ttyname (int);
-const char *
-ttyname (int fd)
-{
-  return "CONOUT$";
-}
-
-#endif /* WINDOWSNT */
-
 /* Display a normal or error message.
    On Windows, use a message box if compiled as a Windows app.  */
 static void message (bool, const char *, ...) ATTRIBUTE_FORMAT_PRINTF (2, 3);
@@ -465,26 +281,12 @@ message (bool is_error, const char *format, ...)
 
   va_start (args, format);
 
-#ifdef WINDOWSNT
-  if (w32_window_app ())
-    {
-      char msg[2048];
-      vsnprintf (msg, sizeof msg, format, args);
-      msg[sizeof msg - 1] = '\0';
+  {
+    FILE *f = is_error ? stderr : stdout;
 
-      if (is_error)
-	MessageBox (NULL, msg, "Emacsclient ERROR", MB_ICONERROR);
-      else
-	MessageBox (NULL, msg, "Emacsclient", MB_ICONINFORMATION);
-    }
-  else
-#endif
-    {
-      FILE *f = is_error ? stderr : stdout;
-
-      vfprintf (f, format, args);
-      fflush (f);
-    }
+    vfprintf (f, format, args);
+    fflush (f);
+  }
 
   va_end (args);
 }
@@ -637,19 +439,6 @@ decode_options (int argc, char **argv)
   if (create_frame && !display)
     tty = true;
 
-#ifdef WINDOWSNT
-  /* Emacs on Windows does not support graphical and text terminal
-     frames in the same instance.  So, treat the -t and -c options as
-     equivalent, and open a new frame on the server's terminal.
-     Ideally, we would set tty = true only if the server is running in a
-     console, but alas we don't know that.  As a workaround, always
-     ask for a tty frame, and let server.el figure it out.  */
-  if (create_frame)
-    {
-      display = NULL;
-      tty = true;
-    }
-#endif /* WINDOWSNT */
 }
 
 
@@ -776,26 +565,7 @@ enum { AUTH_KEY_LENGTH = 64 };
 static void
 sock_err_message (const char *function_name)
 {
-#ifdef WINDOWSNT
-  /* On Windows, the socket library was historically separate from the
-     standard C library, so errors are handled differently.  */
-
-  if (w32_window_app () && alternate_editor)
-    return;
-
-  char *msg = NULL;
-
-  FormatMessage (FORMAT_MESSAGE_FROM_SYSTEM
-                 | FORMAT_MESSAGE_ALLOCATE_BUFFER
-                 | FORMAT_MESSAGE_ARGUMENT_ARRAY,
-                 NULL, WSAGetLastError (), 0, (LPTSTR)&msg, 0, NULL);
-
-  message (true, "%s: %s: %s\n", progname, function_name, msg);
-
-  LocalFree (msg);
-#else
   message (true, "%s: %s: %s\n", progname, function_name, strerror (errno));
-#endif
 }
 
 
@@ -921,46 +691,6 @@ unquote_argument (char *str)
   return str;
 }
 
-
-#ifdef WINDOWSNT
-/* Wrapper to make WSACleanup a cdecl, as required by atexit.  */
-void __cdecl close_winsock (void);
-void __cdecl
-close_winsock (void)
-{
-  WSACleanup ();
-}
-
-/* Initialize the WinSock2 library.  */
-void initialize_sockets (void);
-void
-initialize_sockets (void)
-{
-  WSADATA wsaData;
-
-  if (WSAStartup (MAKEWORD (2, 0), &wsaData))
-    {
-      message (true, "%s: error initializing WinSock2\n", progname);
-      exit (EXIT_FAILURE);
-    }
-
-  atexit (close_winsock);
-}
-
-static intmax_t w32_timeout;
-/* Thread function to prevent 'connect' from hanging forever.  */
-static DWORD WINAPI
-w32_connect_timer (LPVOID param)
-{
-  HSOCKET sockfd = *(HSOCKET *)param;
-  Sleep (w32_timeout * 1000);
-  /* Closing the socket will cause 'connect' to error out.  */
-  CLOSE_SOCKET (sockfd);
-  return 0;
-}
-#endif /* WINDOWSNT */
-
-
 /* If the home directory is HOME, and XDG_CONFIG_HOME's value is XDG,
    return the configuration file with basename CONFIG_FILE.  Fail if
    the configuration file could not be opened.  */
@@ -1013,10 +743,6 @@ get_server_config (const char *config_file, struct sockaddr_in *server,
     {
       char const *xdg = egetenv ("XDG_CONFIG_HOME");
       config = open_config (egetenv ("HOME"), xdg, config_file);
-#ifdef WINDOWSNT
-      if (!config)
-	config = open_config (egetenv ("APPDATA"), xdg, config_file);
-#endif
     }
 
   if (! config)
@@ -1063,10 +789,8 @@ cloexec_socket (int domain, int type, int protocol)
   return socket (domain, type | SOCK_CLOEXEC, protocol);
 #else
   HSOCKET s = socket (domain, type, protocol);
-# ifndef WINDOWSNT
   if (0 <= s)
     fcntl (s, F_SETFD, FD_CLOEXEC);
-# endif
   return s;
 #endif
 }
@@ -1081,7 +805,6 @@ connect_with_timeout (HSOCKET sockfd, const struct sockaddr *addr,
   if (timeout == 0)
     return connect (sockfd, addr, addr_len);
 
-#ifndef WINDOWSNT
   int flags = fcntl (sockfd, F_GETFL);
   if (flags == -1 || fcntl (sockfd, F_SETFL, flags | O_NONBLOCK) == -1)
     return -1;
@@ -1167,30 +890,6 @@ connect_with_timeout (HSOCKET sockfd, const struct sockaddr *addr,
       exit (EXIT_FAILURE);
     }
   errno = xerrno;
-#else /* WINDOWSNT */
-  const intmax_t limit = timeout < 0 ? DEFAULT_TIMEOUT : timeout;
-  DWORD tid, exit_code;
-  int res = 0;
-
-  w32_timeout = limit;
-  /* This thread will interrupt 'connect' after timeout.  */
-  HANDLE htimer = CreateThread (NULL, 64 * 1024, w32_connect_timer,
-				(void *)&sockfd, 0x00010000, &tid);
-  bool timed_out = false;
-
-  if (connect (sockfd, addr, addr_len) != 0)
-    res = -1;
-  Sleep (10);	/* give the timer thread time to exit */
-  if (htimer
-      && GetExitCodeThread (htimer, &exit_code)
-      && exit_code == STILL_ACTIVE)
-    TerminateThread (htimer, 1);
-  else
-    timed_out = true;
-  CloseHandle (htimer);
-  if (timed_out)
-    goto timeout;
-#endif /* WINDOWSNT */
   /* FIXME: Subtract time used up in this function from TIMEOUT?  */
   return res;
 
@@ -1844,7 +1543,6 @@ set_socket (bool no_exit_if_error)
 static HSOCKET
 start_daemon_and_retry_set_socket (void)
 {
-#ifndef WINDOWSNT
   pid_t dpid;
   int status;
 
@@ -1893,71 +1591,6 @@ start_daemon_and_retry_set_socket (void)
       message (true, "%s: error starting emacs daemon\n", progname);
       exit (EXIT_FAILURE);
     }
-#else  /* WINDOWSNT */
-  DWORD wait_result;
-  HANDLE w32_daemon_event;
-  STARTUPINFO si;
-  PROCESS_INFORMATION pi;
-
-  ZeroMemory (&si, sizeof si);
-  si.cb = sizeof si;
-  ZeroMemory (&pi, sizeof pi);
-
-  /* We start Emacs in daemon mode, and then wait for it to signal us
-     it is ready to accept client connections, by asserting an event
-     whose name is known to the daemon (defined by nt/inc/ms-w32.h).  */
-
-  if (!CreateProcess (NULL, (LPSTR)"emacs --daemon", NULL, NULL, FALSE,
-                      CREATE_NO_WINDOW, NULL, NULL, &si, &pi))
-    {
-      char* msg = NULL;
-
-      FormatMessage (FORMAT_MESSAGE_FROM_SYSTEM
-		     | FORMAT_MESSAGE_ALLOCATE_BUFFER
-		     | FORMAT_MESSAGE_ARGUMENT_ARRAY,
-		     NULL, GetLastError (), 0, (LPTSTR)&msg, 0, NULL);
-      message (true, "%s: error starting emacs daemon (%s)\n", progname, msg);
-      exit (EXIT_FAILURE);
-    }
-
-  w32_daemon_event = CreateEvent (NULL, TRUE, FALSE, W32_DAEMON_EVENT);
-  if (w32_daemon_event == NULL)
-    {
-      message (true, "Couldn't create Windows daemon event");
-      exit (EXIT_FAILURE);
-    }
-  if ((wait_result = WaitForSingleObject (w32_daemon_event, INFINITE))
-      != WAIT_OBJECT_0)
-    {
-      const char *msg = NULL;
-
-      switch (wait_result)
-	{
-	case WAIT_ABANDONED:
-	  msg = "The daemon exited unexpectedly";
-	  break;
-	case WAIT_TIMEOUT:
-	  /* Can't happen due to INFINITE.  */
-	default:
-	case WAIT_FAILED:
-	  FormatMessage (FORMAT_MESSAGE_FROM_SYSTEM
-			 | FORMAT_MESSAGE_ALLOCATE_BUFFER
-			 | FORMAT_MESSAGE_ARGUMENT_ARRAY,
-			 NULL, GetLastError (), 0, (LPTSTR)&msg, 0, NULL);
-	  break;
-	}
-      message (true, "Error: Could not start the Emacs daemon: %s\n", msg);
-      exit (EXIT_FAILURE);
-    }
-  CloseHandle (w32_daemon_event);
-
-  /* Try connecting, the daemon should have started by now.  */
-  /* It's just a progress message, so don't pop a dialog if this is
-     emacsclientw.  */
-  if (!quiet && !w32_window_app ())
-    message (true,
-	     "Emacs daemon should have started, trying to connect again\n");
-#endif /* WINDOWSNT */
 
   HSOCKET emacs_socket = set_socket (true);
   if (emacs_socket == INVALID_SOCKET)
@@ -1980,33 +1613,20 @@ set_socket_timeout (HSOCKET socket, intmax_t seconds)
   if (seconds <= 0)
     return;
 
-#ifndef WINDOWSNT
   struct timeval timeout;
   if (ckd_add (&timeout.tv_sec, seconds, 0))
     return;
   timeout.tv_usec = 0;
   setsockopt (socket, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
-#else
-  DWORD timeout;
-
-  if (ckd_mul (&timeout, seconds, 1000))
-    return;
-  setsockopt (socket, SOL_SOCKET, SO_RCVTIMEO, (char *) &timeout, sizeof timeout);
-#endif
 }
 
 static bool
 check_socket_timeout (ssize_t rl)
 {
-#ifndef WINDOWSNT
   if (rl != -1)
     return false;
   return errno == EAGAIN
     || (EWOULDBLOCK != EAGAIN && errno == EWOULDBLOCK);
-#else /* WINDOWSNT */
-  return (rl == SOCKET_ERROR)
-    && (WSAGetLastError() == WSAETIMEDOUT);
-#endif
 }
 
 int
@@ -2165,26 +1785,6 @@ main (int argc, char **argv)
                   continue;
                 }
             }
-#ifdef WINDOWSNT
-	  else if (! IS_ABSOLUTE_FILE_NAME (argv[i])
-		   && (c_isalpha (argv[i][0]) && argv[i][1] == ':'))
-	    /* Windows can have a different default directory for each
-	       drive, so the cwd passed via "-dir" is not sufficient
-	       to account for that.
-	       If the user uses <drive>:<relpath>, we hence need to be
-	       careful to expand <relpath> with the default directory
-	       corresponding to <drive>.  */
-	    {
-	      char *filename = xmalloc (MAX_PATH);
-	      DWORD size;
-
-	      size = GetFullPathName (argv[i], MAX_PATH, filename, NULL);
-	      if (size > 0 && size < MAX_PATH)
-		argv[i] = filename;
-	      else
-		free (filename);
-	    }
-#endif
 
           send_to_emacs (emacs_socket, "-file ");
 	  if (tramp_prefix && IS_ABSOLUTE_FILE_NAME (argv[i]))
@@ -2337,7 +1937,6 @@ main (int argc, char **argv)
 	        skiplf = str[strlen (str) - 1] == '\n';
               exit_status = EXIT_FAILURE;
             }
-#ifndef WINDOWSNT
 	  else if (strprefix ("-suspend ", p))
 	    {
 	      /* -suspend: Suspend this terminal, i.e., stop the process. */
@@ -2346,7 +1945,6 @@ main (int argc, char **argv)
 	      skiplf = true;
 	      kill (0, SIGSTOP);
 	    }
-#endif
 	  else
 	    {
 	      /* Unknown command. */

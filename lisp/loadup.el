@@ -288,35 +288,6 @@
 (load "emacs-lisp/tabulated-list")
 (load "buff-menu")
 
-(if (or (eq system-type 'windows-nt)
-        (featurep 'w32))
-    (progn
-      (load "term/common-win")
-      (load "w32-vars")
-      (load "term/w32-win")
-      (load "disp-table")
-      (when (eq system-type 'windows-nt)
-        (load "term/w32-nt")
-        (load "w32-fns")
-        (load "ls-lisp")
-        (load "dos-w32"))
-      (load "touch-screen")))
-(if (eq system-type 'ms-dos)
-    (progn
-      (load "dos-w32")
-      (load "dos-fns")
-      (load "dos-vars")
-      ;; Don't load term/common-win: it isn't appropriate for the `pc'
-      ;; ``window system'', which generally behaves like a terminal.
-      (load "term/internal")
-      (load "term/pc-win")
-      (load "ls-lisp")
-      (load "disp-table"))) ; needed to setup ibm-pc char set, see internal.el
-
-;; progmodes/elisp-mode.el must be after w32-fns.el, to avoid this:
-;;"Eager macro-expansion failure: (void-function w32-convert-standard-filename)"
-;; which happens while processing 'elisp-flymake-byte-compile', when
-;; elisp-mode.elc is outdated.
 (load "progmodes/elisp-mode")
 
 ;; Preload some constants and floating point functions.
@@ -389,18 +360,15 @@ lost after dumping")))
 
 ;; Determine which build number to use
 ;; based on the executables that now exist.
-(if (and (or
-          (and (equal dump-mode "dump")
-               (fboundp 'dump-emacs))
-          (and (equal dump-mode "pdump")
-               (fboundp 'dump-emacs-portable)))
-	 (not (eq system-type 'ms-dos)))
+(if (or (and (equal dump-mode "dump")
+             (fboundp 'dump-emacs))
+        (and (equal dump-mode "pdump")
+             (fboundp 'dump-emacs-portable)))
     (let* ((base (concat "emacs-" emacs-version "."))
-	   (exelen (if (eq system-type 'windows-nt) -4))
 	   (files (file-name-all-completions base default-directory))
 	   (versions (mapcar (lambda (name)
                                (string-to-number
-                                (substring name (length base) exelen)))
+                                (substring name (length base))))
 			     files)))
       (setq emacs-repository-version (ignore-errors (emacs-repository-get-version))
             emacs-repository-branch (ignore-errors (emacs-repository-get-branch)))
@@ -525,14 +493,8 @@ directory got moved.  This is set to be a pair in the form of:
 
 
 (if dump-mode
-    (let ((output (cond ((equal dump-mode "pdump")
-                         (if (eq system-type 'ms-dos)
-                             "emacs.dmp"
-                           "emacs.pdmp"))
-                        ((equal dump-mode "pbootstrap")
-                         (if (eq system-type 'ms-dos)
-                             "b-emacs.dmp"
-                           "bootstrap-emacs.pdmp"))
+    (let ((output (cond ((equal dump-mode "pdump") "emacs.pdmp")
+                        ((equal dump-mode "pbootstrap") "bootstrap-emacs.pdmp")
                         (t (error "Unrecognized dump mode %s" dump-mode)))))
       (when (and (featurep 'native-compile)
                  (equal dump-mode "pdump"))
@@ -543,8 +505,6 @@ directory got moved.  This is set to be a pair in the form of:
       (condition-case ()
           (delete-file output)
         (file-error nil))
-      ;; On MS-Windows, the current directory is not necessarily the
-      ;; same as invocation-directory.
       (let (success)
         (unwind-protect
             (let ((tmp-dump-mode dump-mode)
@@ -554,35 +514,27 @@ directory got moved.  This is set to be a pair in the form of:
                   (lexical-binding (default-toplevel-value 'lexical-binding)))
               (if (member tmp-dump-mode '("pdump" "pbootstrap"))
                   (dump-emacs-portable (expand-file-name output invocation-directory))
-                (dump-emacs output (if (eq system-type 'ms-dos)
-                                       "temacs.exe"
-                                     "temacs")))
+                (dump-emacs output "temacs"))
               (setq success t))
           (unless success
             (ignore-errors
               (delete-file output)))))
       ;; Recompute NAME now, so that it isn't set when we dump.
-      (if (not (or (eq system-type 'ms-dos)
-                   (eq system-type 'haiku) ;; BFS doesn't support hard links
+      (if (not (or (eq system-type 'haiku) ;; BFS doesn't support hard links
                    ;; This is a regular Emacs TTY build on
                    ;; Android.  (bug#65339)
                    (eq system-type 'android)
                    ;; Don't bother adding another name if we're just
                    ;; building bootstrap-emacs.
                    (member dump-mode '("pbootstrap"))))
-          (let ((name (format "emacs-%s.%d" emacs-version emacs-build-number))
-                (exe (if (eq system-type 'windows-nt) ".exe" "")))
+          (let ((name (format "emacs-%s.%d" emacs-version emacs-build-number)))
             (while (string-match "[^-+_.a-zA-Z0-9]+" name)
               (setq name (concat (downcase (substring name 0 (match-beginning 0)))
                                  "-"
                                  (substring name (match-end 0)))))
-            (message "Adding name %s" (concat name exe))
-            ;; When this runs on Windows, invocation-directory is not
-            ;; necessarily the current directory.
-            (add-name-to-file (expand-file-name (concat "emacs" exe)
-                                                invocation-directory)
-                              (expand-file-name (concat name exe)
-                                                invocation-directory)
+            (message "Adding name %s" name)
+            (add-name-to-file (expand-file-name "emacs" invocation-directory)
+                              (expand-file-name name invocation-directory)
                               t)
             (when (equal dump-mode "pdump")
               (message "Adding name %s" (concat name ".pdmp"))

@@ -47,18 +47,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 # define SSIZE_MAX TYPE_MAXIMUM (ssize_t)
 #endif
 
-#ifdef WINDOWSNT
-/* Defined to be sys_fopen in ms-w32.h, but only #ifdef emacs, so this
-   is really just insurance.  */
-#undef fopen
-#include <direct.h>
-
-#ifndef MINGW_W64
-# undef fseeko
-# define fseeko fseeko64
-#endif
-#endif /* WINDOWSNT */
-
 /* Static (instead of being local to 'main') to pacify LeakSanitizer.  */
 static char *buf;
 

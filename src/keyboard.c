@@ -50,12 +50,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #ifdef HAVE_PTHREAD
 #include <pthread.h>
 #endif
-#ifdef MSDOS
-#include "msdos.h"
-#include <time.h>
-#else /* not MSDOS */
 #include <sys/ioctl.h>
-#endif /* not MSDOS */
 
 #if defined USABLE_FIONREAD && defined USG5_4
 # include <sys/filio.h>
@@ -63,7 +58,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 #include "syssignal.h"
 
-#if defined HAVE_STACK_OVERFLOW_HANDLING && !defined WINDOWSNT
+#ifdef HAVE_STACK_OVERFLOW_HANDLING
 #include <setjmp.h>
 #endif
 
@@ -76,11 +71,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 #include "pdumper.h"
 
-#ifdef WINDOWSNT
-char const DEV_TTY[] = "CONOUT$";
-#else
 char const DEV_TTY[] = "/dev/tty";
-#endif
 char *dev_tty;	/* set by init_keyboard */
 
 /* Variables for blockinput.h:  */
@@ -1086,9 +1077,6 @@ command_loop (void)
     {
       /* Comes here from handle_sigsegv (see sysdep.c) and
 	 stack_overflow_handler (see w32fns.c).  */
-#ifdef WINDOWSNT
-      w32_reset_stack_overflow_guard ();
-#endif
       init_eval ();
       Vinternal__top_level_message = recover_top_level_message;
     }
@@ -1967,16 +1955,6 @@ start_polling (void)
 {
 }
 
-#if defined CYGWIN || defined DOS_NT
-/* True if we are using polling to handle input asynchronously.  */
-
-bool
-input_polling_used (void)
-{
-  return false;
-}
-#endif
-
 /* Turn off polling.  */
 
 void
@@ -2249,24 +2227,15 @@ read_decoded_event_from_main_queue (struct timespec *end_time,
                                     Lisp_Object prev_event,
                                     bool *used_mouse_menu)
 {
-#ifndef WINDOWSNT
 #define MAX_ENCODED_BYTES 16
   Lisp_Object events[MAX_ENCODED_BYTES];
   int n = 0;
-#endif
   while (true)
     {
       enum event_kind event_kind;
       Lisp_Object nextevt
         = read_event_from_main_queue (end_time, local_getcjmp,
                                       used_mouse_menu, &event_kind);
-#ifdef WINDOWSNT
-      /* w32_console already returns decoded events.  It either reads
-	 Unicode characters from the Windows keyboard input, or
-	 converts characters encoded in the current codepage into
-	 Unicode.  See w32inevt.c:key_event, near its end.  */
-      return nextevt;
-#else
       struct frame *frame = XFRAME (selected_frame);
       struct terminal *terminal = frame->terminal;
       if (!(is_tty_frame (frame)
@@ -2360,7 +2329,6 @@ read_decoded_event_from_main_queue (struct timespec *end_time,
 	      = Fcons (events[--n], Vunread_command_events);
 	  return events[0];
 	}
-#endif
     }
 }
 
@@ -3554,7 +3522,6 @@ event_to_kboard (struct input_event *event)
     }
 }
 
-#ifdef subprocesses
 /* Return the number of slots occupied in kbd_buffer.  */
 
 static int
@@ -3563,7 +3530,6 @@ kbd_buffer_nr_stored (void)
   int n = kbd_store_ptr - kbd_fetch_ptr;
   return n + (n < 0 ? KBD_BUFFER_SIZE : 0);
 }
-#endif	/* Store an event obtained at interrupt level into kbd_buffer, fifo */
 
 void
 kbd_buffer_store_event (register struct input_event *event)
@@ -3669,7 +3635,6 @@ kbd_buffer_store_buffered_event (union buffered_input_event *event,
     {
       *kbd_store_ptr = *event;
       kbd_store_ptr = next_slot;
-#ifdef subprocesses
       if (kbd_buffer_nr_stored () > KBD_BUFFER_SIZE / 2
 	  && ! kbd_on_hold_p ())
         {
@@ -3679,7 +3644,6 @@ kbd_buffer_store_buffered_event (union buffered_input_event *event,
           unrequest_sigio ();
           stop_polling ();
         }
-#endif	/* subprocesses */
     }
 
   /* If we're inside while-no-input, and this event qualifies
@@ -3851,7 +3815,6 @@ kbd_buffer_get_event (KBOARD **kbp,
   *event_frame = NULL;
   *event_kind = NO_EVENT;
 
-#ifdef subprocesses
   if (kbd_on_hold_p () && kbd_buffer_nr_stored () < KBD_BUFFER_SIZE / 4)
     {
       /* Start reading input again because we have processed enough to
@@ -3860,7 +3823,6 @@ kbd_buffer_get_event (KBOARD **kbp,
       request_sigio ();
       start_polling ();
     }
-#endif	/* subprocesses */
 
 #if !defined HAVE_DBUS && !defined USE_FILE_NOTIFY && !defined THREADS_ENABLED
   if (noninteractive
@@ -7514,13 +7476,10 @@ tty_read_avail_input (struct terminal *terminal,
      the kbd_buffer can really hold.  That may prevent loss
      of characters on some systems when input is stuffed at us.  */
   unsigned char cbuf[KBD_BUFFER_SIZE - 1];
-#ifndef WINDOWSNT
   int n_to_read;
-#endif
   int i;
   struct tty_display_info *tty = terminal->display_info.tty;
   int nread = 0;
-#ifdef subprocesses
   int buffer_free = KBD_BUFFER_SIZE - kbd_buffer_nr_stored () - 1;
   /* If tty->carryover turns out not to be the start of a valid Kitty
      Keyboard Protocol sequence, then we treat it as tty->carryover_len
@@ -7532,7 +7491,6 @@ tty_read_avail_input (struct terminal *terminal,
 
   if (kbd_on_hold_p () || buffer_free <= 0)
     return 0;
-#endif	/* subprocesses */
 
   if (!terminal->name)		/* Don't read from a dead terminal.  */
     return 0;
@@ -7543,26 +7501,12 @@ tty_read_avail_input (struct terminal *terminal,
 
   /* XXX I think the following code should be moved to separate hook
      functions in system-dependent files.  */
-#ifdef WINDOWSNT
-  /* FIXME: AFAIK, tty_read_avail_input is not used under w32 since the non-GUI
-     code sets read_socket_hook to w32_console_read_socket instead!  */
-  return 0;
-#else /* not WINDOWSNT */
   if (! tty->term_initted)      /* In case we get called during bootstrap.  */
     return 0;
 
   if (! tty->input)
     return 0;                   /* The terminal is suspended.  */
 
-#ifdef MSDOS
-  n_to_read = dos_keysns ();
-  if (n_to_read == 0)
-    return 0;
-
-  cbuf[0] = dos_keyread ();
-  nread = 1;
-
-#else /* not MSDOS */
 #ifdef HAVE_GPM
   if (gpm_tty == tty)
   {
@@ -7600,7 +7544,7 @@ tty_read_avail_input (struct terminal *terminal,
     return 0;
   if (n_to_read > sizeof cbuf - tty->carryover_len)
     n_to_read = sizeof cbuf - tty->carryover_len;
-#elif defined USG || defined CYGWIN
+#elif defined USG
   /* Read some input if available, but don't wait.  */
   n_to_read = sizeof cbuf - tty->carryover_len;
   fcntl (fileno (tty->input), F_SETFL, O_NONBLOCK);
@@ -7609,7 +7553,6 @@ tty_read_avail_input (struct terminal *terminal,
 #endif
 
   unsigned char *cbuf_read_into = cbuf;
-#ifdef subprocesses
   /* Don't read more than we can store.  */
   if (n_to_read > buffer_free)
     n_to_read = buffer_free;
@@ -7619,18 +7562,15 @@ tty_read_avail_input (struct terminal *terminal,
       memcpy (cbuf, tty->carryover, tty->carryover_len);
       cbuf_read_into += tty->carryover_len;
     }
-#endif	/* subprocesses */
 
   /* Now read; for one reason or another, this will not block.
      NREAD is set to the number of chars read.  */
   nread = emacs_read (fileno (tty->input), cbuf_read_into, n_to_read);
-#ifdef subprocesses
   if (nread > 0)
     {
       nread += tty->carryover_len;
       tty->carryover_len = 0;
     }
-#endif
 
   /* POSIX infers that processes which are not in the session leader's
      process group won't get SIGHUPs at logout time.  BSDI adheres to
@@ -7649,16 +7589,13 @@ tty_read_avail_input (struct terminal *terminal,
 #endif
 
 #ifndef USABLE_FIONREAD
-#if defined (USG) || defined (CYGWIN)
+#ifdef USG
   fcntl (fileno (tty->input), F_SETFL, 0);
-#endif /* USG or CYGWIN */
+#endif /* USG */
 #endif /* no FIONREAD */
 
   if (nread <= 0)
     return nread;
-
-#endif /* not MSDOS */
-#endif /* not WINDOWSNT */
 
   /* Do we expect this terminal emulator to send us Kitty Keyboard
      Protocol escape codes?
@@ -7712,7 +7649,6 @@ static void
 handle_async_input (void)
 {
 
-#ifndef DOS_NT
   while (1)
     {
       int nread = gobble_input ();
@@ -7722,7 +7658,6 @@ handle_async_input (void)
       if (nread <= 0)
 	break;
     }
-#endif
 }
 
 void
@@ -11334,9 +11269,6 @@ Only 'input_event' slots KIND and ARG are set.  */)
      : EQ (XCAR (event), Qfile_notify) ? FILE_NOTIFY_EVENT
 #endif /* USE_FILE_NOTIFY */
      : EQ (XCAR (event), Qconfig_changed_event) ? CONFIG_CHANGED_EVENT
-#if defined (WINDOWSNT)
-     : EQ (XCAR (event), Qlanguage_change) ? LANGUAGE_CHANGE_EVENT
-#endif
      : EQ (XCAR (event), Qfocus_in) ? FOCUS_IN_EVENT
      : EQ (XCAR (event), Qfocus_out) ? FOCUS_OUT_EVENT
      : EQ (XCAR (event), Qmove_frame) ? MOVE_FRAME_EVENT
@@ -11852,11 +11784,6 @@ handle_interrupt (bool in_signal_handler)
 		    " on this operating system;\n"
 		    "you can continue or abort.\n");
 #endif /* not SIGTSTP */
-#ifdef MSDOS
-      /* We must remain inside the screen area when the internal terminal
-	 is used.  Note that [Enter] is not echoed by dos.  */
-      cursor_to (SELECTED_FRAME (), 0, 0);
-#endif
 
       write_stdout ("Emacs is resuming after an emergency escape.\n");
 
@@ -11869,11 +11796,7 @@ handle_interrupt (bool in_signal_handler)
 	  if (c == 'y' || c == 'Y')
 	    {
 	      Fdo_auto_save (Qt, Qnil);
-#ifdef MSDOS
-	      write_stdout ("\r\nAuto-save done");
-#else
 	      write_stdout ("Auto-save done\n");
-#endif
 	    }
 	  while (c != '\n')
 	    c = read_stdin ();
@@ -11884,29 +11807,18 @@ handle_interrupt (bool in_signal_handler)
 	  Vinhibit_quit = Qnil;
 	  write_stdout
 	    (
-#ifdef MSDOS
-	     "\r\n"
-#endif
 	     "Garbage collection in progress; cannot auto-save now\r\n"
 	     "but will instead do a real quit"
 	     " after garbage collection ends\r\n");
 	}
 
-#ifdef MSDOS
-      write_stdout ("\r\nAbort?  (y or n) ");
-#else
       write_stdout ("Abort (and dump core)? (y or n) ");
-#endif
       c = read_stdin ();
       if (c == 'y' || c == 'Y')
 	emacs_abort ();
       while (c != '\n')
 	c = read_stdin ();
-#ifdef MSDOS
-      write_stdout ("\r\nContinuing...\r\n");
-#else /* not MSDOS */
       write_stdout ("Continuing...\n");
-#endif /* not MSDOS */
       init_all_sys_modes ();
     }
   else
@@ -11989,14 +11901,10 @@ See also `current-input-mode'.  */)
 
   if (new_interrupt_input != interrupt_input)
     {
-#ifndef DOS_NT
       /* this causes startup screen to be restored and messes with the mouse */
       reset_all_sys_modes ();
       interrupt_input = new_interrupt_input;
       init_all_sys_modes ();
-#else
-      interrupt_input = new_interrupt_input;
-#endif
 
     }
   return Qnil;
@@ -12022,16 +11930,12 @@ See also `current-input-mode'.  */)
 
   if (tty->flow_control != !NILP (flow))
     {
-#ifndef DOS_NT
       /* This causes startup screen to be restored and messes with the mouse.  */
       reset_sys_modes (tty);
-#endif
 
       tty->flow_control = !NILP (flow);
 
-#ifndef DOS_NT
       init_sys_modes (tty);
-#endif
     }
   return Qnil;
 }
@@ -12078,16 +11982,12 @@ See also `current-input-mode'.  */)
 
   if (tty->meta_key != new_meta)
     {
-#ifndef DOS_NT
       /* this causes startup screen to be restored and messes with the mouse */
       reset_sys_modes (tty);
-#endif
 
       tty->meta_key = new_meta;
 
-#ifndef DOS_NT
       init_sys_modes (tty);
-#endif
     }
   return Qnil;
 }
@@ -12112,18 +12012,14 @@ See also `current-input-mode'.  */)
   if (NILP (quit) || !FIXNUMP (quit) || XFIXNUM (quit) < 0 || XFIXNUM (quit) > 0400)
     error ("QUIT must be an ASCII character");
 
-#ifndef DOS_NT
   /* This causes startup screen to be restored and messes with the
      mouse.  */
   reset_sys_modes (tty);
-#endif
 
   /* Don't let this value be out of range.  */
   quit_char = XFIXNUM (quit) & (tty->meta_key == 0 ? 0177 : 0377);
 
-#ifndef DOS_NT
   init_sys_modes (tty);
-#endif
 
   return Qnil;
 }
@@ -12451,11 +12347,9 @@ init_keyboard (void)
 
   if (!noninteractive)
     {
-#ifndef DOS_NT
       /* For systems with SysV TERMIO, C-g is set up for both SIGINT and
 	 SIGQUIT and we can't tell which one it will give us.  */
       sigaction (SIGQUIT, &action, 0);
-#endif /* not DOS_NT */
     }
 #if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
   if (!noninteractive)
@@ -13754,10 +13648,6 @@ keys_of_keyboard (void)
 
   initial_define_lispy_key (Vspecial_event_map, "config-changed-event",
 			    "ignore");
-#if defined (WINDOWSNT)
-  initial_define_lispy_key (Vspecial_event_map, "language-change",
-			    "ignore");
-#endif
   initial_define_lispy_key (Vspecial_event_map, "focus-in",
 			    "handle-focus-in");
   initial_define_lispy_key (Vspecial_event_map, "focus-out",

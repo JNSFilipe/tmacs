@@ -61,10 +61,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include <sys/sysinfo.h>
 #endif
 
-#ifdef MSDOS
-#include "dosfns.h"		/* For dos_memory_info.  */
-#endif
-
 #if (defined ENABLE_CHECKING \
      && defined HAVE_VALGRIND_VALGRIND_H && !defined USE_VALGRIND)
 # define USE_VALGRIND 1
@@ -119,11 +115,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 #include <unistd.h>
 #include <fcntl.h>
-
-#ifdef WINDOWSNT
-#include "w32.h"
-#include "w32heap.h"	/* for sbrk */
-#endif
 
 /* A type with alignment at least as large as any object that Emacs
    allocates.  This is not max_align_t because some platforms (e.g.,
@@ -5159,9 +5150,6 @@ flush_stack_call_func1 (void (*func) (void *arg), void *arg)
 static int
 valid_pointer_p (void *p)
 {
-#ifdef WINDOWSNT
-  return w32_valid_pointer_p (p, 16);
-#else
 
   if (ADDRESS_SANITIZER)
     return p ? -1 : 0;
@@ -5188,7 +5176,6 @@ valid_pointer_p (void *p)
     }
 
   return -1;
-#endif
 }
 
 /* Return 2 if OBJ is a killed or special buffer object, 1 if OBJ is a
@@ -6848,30 +6835,10 @@ respective remote host.  */)
 		 (uintmax_t) {si.freeram} * units / 1024,
 		 (uintmax_t) {si.totalswap} * units / 1024,
 		 (uintmax_t) {si.freeswap} * units / 1024);
-#elif defined WINDOWSNT
-  unsigned long long totalram, freeram, totalswap, freeswap;
-
-  if (w32_memory_info (&totalram, &freeram, &totalswap, &freeswap) == 0)
-    return list4i ((uintmax_t) {totalram} / 1024,
-		   (uintmax_t) {freeram} / 1024,
-		   (uintmax_t) {totalswap} / 1024,
-		   (uintmax_t) {freeswap} / 1024);
-  else
-    return Qnil;
-#elif defined MSDOS
-  unsigned long totalram, freeram, totalswap, freeswap;
-
-  if (dos_memory_info (&totalram, &freeram, &totalswap, &freeswap) == 0)
-    return list4i ((uintmax_t) {totalram} / 1024,
-		   (uintmax_t) {freeram} / 1024,
-		   (uintmax_t) {totalswap} / 1024,
-		   (uintmax_t) {freeswap} / 1024);
-  else
-    return Qnil;
-#else /* not HAVE_LINUX_SYSINFO, not WINDOWSNT, not MSDOS */
+#else /* not HAVE_LINUX_SYSINFO */
   /* FIXME: add more systems.  */
   return Qnil;
-#endif /* HAVE_LINUX_SYSINFO, not WINDOWSNT, not MSDOS */
+#endif /* HAVE_LINUX_SYSINFO */
 }
 
 /* Debugging aids.  */
@@ -7260,11 +7227,7 @@ enum defined_HAVE_X_WINDOWS { defined_HAVE_X_WINDOWS = false };
 
 enum defined_HAVE_PGTK { defined_HAVE_PGTK = false };
 
-#ifdef WINDOWSNT
-enum defined_WINDOWSNT { defined_WINDOWSNT = true };
-#else
 enum defined_WINDOWSNT { defined_WINDOWSNT = false };
-#endif
 
 /* When compiled with GCC, GDB might say "No enum type named
    pvec_type" if we don't have at least one symbol with that type, and

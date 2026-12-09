@@ -43,10 +43,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 # include <ieee754.h>
 #endif
 
-#ifdef WINDOWSNT
-# include <sys/socket.h> /* for F_DUPFD_CLOEXEC */
-#endif
-
 #ifdef HAVE_TREE_SITTER
 #include "treesit.h"
 #endif
@@ -261,12 +257,6 @@ printchar_to_stream (unsigned int ch, FILE *stream)
       if (ASCII_CHAR_P (ch))
 	{
 	  putc (ch, stream);
-#ifdef WINDOWSNT
-	  /* Send the output to a debugger (nothing happens if there
-	     isn't one).  */
-	  if (print_output_debug_flag && stream == stderr)
-	    OutputDebugString ((char []) {ch, '\0'});
-#endif
 	}
       else
 	{
@@ -279,10 +269,6 @@ printchar_to_stream (unsigned int ch, FILE *stream)
 	    encoded_ch = code_convert_string_norecord (encoded_ch,
 						       coding_system, true);
 	  fwrite (SSDATA (encoded_ch), 1, SBYTES (encoded_ch), stream);
-#ifdef WINDOWSNT
-	  if (print_output_debug_flag && stream == stderr)
-	    OutputDebugString (SSDATA (encoded_ch));
-#endif
 	}
 
       i++;

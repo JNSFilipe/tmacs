@@ -33,18 +33,12 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "lisp.h"
 
 /* Only MS-DOS does not define `subprocesses'.  */
-#ifdef subprocesses
 
 #include <sys/socket.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
-
-#else
-#define PIPECONN_P(p) false
-#define PIPECONN1_P(p) false
-#endif
 
 #ifdef HAVE_SETRLIMIT
 # include <sys/resource.h>
@@ -54,8 +48,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
    which should be restored in child processes.  */
 static struct rlimit nofile_limit;
 #endif
-
-#ifdef subprocesses
 
 /* Are local (unix) sockets supported?  */
 #if defined (HAVE_SYS_UN_H)
@@ -97,8 +89,6 @@ static struct rlimit nofile_limit;
 #include <nproc.h>
 #include <sig2str.h>
 
-#endif	/* subprocesses */
-
 #include "systime.h"
 #include "systty.h"
 
@@ -121,19 +111,12 @@ static struct rlimit nofile_limit;
 
 #ifdef HAVE_GLIB
 #include "xgselect.h"
-#ifndef WINDOWSNT
 #include <glib.h>
-#endif
 #endif
 
 #if defined HAVE_GETADDRINFO_A || defined HAVE_GNUTLS
 /* This is 0.1s in nanoseconds. */
 #define ASYNC_RETRY_NSEC 100000000
-#endif
-
-#ifdef WINDOWSNT
-extern int sys_select (int, fd_set *, fd_set *, fd_set *,
-                       const struct timespec *, const sigset_t *);
 #endif
 
 /* Work around GCC 4.3.0 bug with strict overflow checking; see
@@ -151,7 +134,6 @@ static bool kbd_is_on_hold;
    when exiting.  */
 bool inhibit_sentinels;
 
-#ifdef subprocesses
 union u_sockaddr
 {
   struct sockaddr sa;
@@ -285,9 +267,7 @@ static int child_signal_read_fd = -1;
    descriptor to notify `wait_reading_process_output' of process
    status changes.  */
 static int child_signal_write_fd = -1;
-#ifndef WINDOWSNT
 static void child_signal_read (int, void *);
-#endif
 static void child_signal_notify (void);
 
 /* Indexed by descriptor, gives the process (if any) for that descriptor.  */
@@ -2276,10 +2256,8 @@ create_process (Lisp_Object process, char **new_argv, Lisp_Object current_dir)
       close_process_fd (&pp->open_fd[SUBPROCESS_STDIN]);
     }
 
-#ifndef WINDOWSNT
   if (inrange_pipe (p->open_fd + READ_FROM_EXEC_MONITOR) < 0)
     report_file_error ("Creating pipe", Qnil);
-#endif
 
   fcntl (inchannel, F_SETFL, O_NONBLOCK);
   fcntl (outchannel, F_SETFL, O_NONBLOCK);
@@ -2347,13 +2325,8 @@ create_process (Lisp_Object process, char **new_argv, Lisp_Object current_dir)
       close_process_fd (&p->open_fd[SUBPROCESS_STDIN]);
       close_process_fd (&p->open_fd[SUBPROCESS_STDOUT]);
 
-#ifdef WINDOWSNT
-      register_child (pid, inchannel);
-#endif /* WINDOWSNT */
-
       pset_tty_name (p, lisp_pty_name);
 
-#ifndef WINDOWSNT
       /* Wait for child_setup to complete in case that vfork is
 	 actually defined as fork.  The descriptor
 	 XPROCESS (proc)->open_fd[EXEC_MONITOR_OUTPUT]
@@ -2366,7 +2339,6 @@ create_process (Lisp_Object process, char **new_argv, Lisp_Object current_dir)
 	emacs_read (p->open_fd[READ_FROM_EXEC_MONITOR], &dummy, 1);
 	close_process_fd (&p->open_fd[READ_FROM_EXEC_MONITOR]);
       }
-#endif
       if (!NILP (p->stderrproc))
 	{
 	  struct Lisp_Process *pp = XPROCESS (p->stderrproc);
@@ -2494,10 +2466,6 @@ usage:  (make-pipe-process &rest ARGS)  */)
   inchannel = p->open_fd[READ_FROM_SUBPROCESS];
   fcntl (inchannel, F_SETFL, O_NONBLOCK);
   fcntl (outchannel, F_SETFL, O_NONBLOCK);
-
-#ifdef WINDOWSNT
-  register_aux_fd (inchannel);
-#endif
 
   /* Record this as an active process, with its channels.  */
   eassert (0 <= inchannel && inchannel < FD_SETSIZE);
@@ -3496,10 +3464,6 @@ connect_network_socket (Lisp_Object proc, Lisp_Object addrinfos,
       int protocol = XFIXNUM (XCAR (addrinfo));
       Lisp_Object ip_address = XCDR (addrinfo);
 
-#ifdef WINDOWSNT
-    retry_connect:
-#endif
-
       addrlen = get_lisp_to_sockaddr_size (ip_address, &family);
       sa = xrealloc (sa, addrlen);
       set_unwind_protect_ptr (count, xfree, sa);
@@ -3633,7 +3597,6 @@ connect_network_socket (Lisp_Object proc, Lisp_Object addrinfos,
       if (p->is_non_blocking_client && xerrno == EINPROGRESS)
 	break;
 
-#ifndef WINDOWSNT
       if (xerrno == EINTR)
 	{
 	  /* Unlike most other syscalls connect() cannot be called
@@ -3665,7 +3628,6 @@ connect_network_socket (Lisp_Object proc, Lisp_Object addrinfos,
 	  if (NILP (addrinfos))
 	    report_file_errno ("Failed connect", Qnil, xerrno);
 	}
-#endif /* !WINDOWSNT */
 
       /* Discard the unwind protect closing S.  */
       specpdl_ptr = specpdl_ref_to_ptr (count1);
@@ -3674,10 +3636,6 @@ connect_network_socket (Lisp_Object proc, Lisp_Object addrinfos,
       if (0 <= socket_to_use)
 	break;
 
-#ifdef WINDOWSNT
-      if (xerrno == EINTR)
-	goto retry_connect;
-#endif
     }
 
   if (s >= 0)
@@ -4031,11 +3989,6 @@ usage: (make-network-process &rest ARGS)  */)
 
   /* Save arguments for process-contact and clone-process.  */
   contact = Flist (nargs, args);
-
-#ifdef WINDOWSNT
-  /* Ensure socket support is loaded if available.  */
-  init_winsock (TRUE);
-#endif
 
   /* :type TYPE  (nil: stream, datagram */
   tem = plist_get (contact, QCtype);
@@ -4679,7 +4632,7 @@ See also `network-interface-info', which is limited to IPv4 only.
 If the information is not available, return nil.  */)
   (Lisp_Object full, Lisp_Object family)
 {
-#if defined HAVE_GETIFADDRS || defined WINDOWSNT
+#ifdef HAVE_GETIFADDRS
   unsigned short match;
   bool full_info = false;
 
@@ -4713,10 +4666,9 @@ Data that is unavailable is returned as nil.  Only returns IPv4 layer 3
 addresses, for IPv6 use `network-interface-list'.  */)
   (Lisp_Object ifname)
 {
-#if ((defined HAVE_NET_IF_H			       \
-      && (defined SIOCGIFADDR || defined SIOCGIFHWADDR \
-	  || defined SIOCGIFFLAGS))		       \
-     || defined WINDOWSNT)
+#if (defined HAVE_NET_IF_H						\
+     && (defined SIOCGIFADDR || defined SIOCGIFHWADDR			\
+	 || defined SIOCGIFFLAGS))
   return network_interface_info (ifname);
 #else
   return Qnil;
@@ -4733,11 +4685,6 @@ network_lookup_address_info_1 (Lisp_Object host, const char *service,
   if (STRING_MULTIBYTE (host) && SBYTES (host) != SCHARS (host))
     error ("Non-ASCII hostname %s detected, please use `puny-encode-domain'",
            SSDATA (host));
-
-#ifdef WINDOWSNT
-  /* Ensure socket support is loaded if available.  */
-  init_winsock (TRUE);
-#endif
 
   ret = getaddrinfo (SSDATA (host), service, hints, res);
   if (ret)
@@ -5776,7 +5723,7 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	    timeout = make_timespec (0, 0);
 #endif
 
-#if !defined USABLE_SIGIO && !defined WINDOWSNT
+#ifndef USABLE_SIGIO
 	  /* If we're polling for input, don't get stuck in select for
 	     more than 25 msec. */
 	  struct timespec short_timeout = make_timespec (0, 25000000);
@@ -6053,11 +6000,7 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 		 process gone just because its pipe is closed.  */
 	      else if (nread == 0 && !NETCONN_P (proc) && !SERIALCONN_P (proc)
 		       && !PIPECONN_P (proc))
-#ifdef WINDOWSNT
-		;
-#else
 		delete_read_fd (channel);
-#endif
 	      else if (nread == 0 && PIPECONN_P (proc))
 		{
 		  /* Preserve status of processes already terminated.  */
@@ -6093,34 +6036,11 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 
 	      p = XPROCESS (proc);
 
-#ifndef WINDOWSNT
 	      {
 		socklen_t xlen = sizeof (xerrno);
 		if (getsockopt (channel, SOL_SOCKET, SO_ERROR, &xerrno, &xlen))
 		  xerrno = errno;
 	      }
-#else
-	      /* On MS-Windows, getsockopt clears the error for the
-		 entire process, which may not be the right thing; see
-		 w32.c.  Use getpeername instead.  */
-	      {
-		/* This has to be sockaddr_storage, because Winsock
-		   errors if the buffer is too small.  */
-		struct sockaddr_storage pname;
-		socklen_t pnamelen = sizeof (pname);
-		DECLARE_POINTER_ALIAS (ppname, struct sockaddr, &pname);
-		/* If connection failed, getpeername will fail.  */
-		xerrno = 0;
-		if (getpeername (channel, ppname, &pnamelen) < 0)
-		  {
-		    /* Obtain connect failure code through error slippage.  */
-		    char dummy;
-		    xerrno = errno;
-		    if (errno == ENOTCONN && read (channel, &dummy, 1) < 0)
-		      xerrno = errno;
-		  }
-	      }
-#endif
 	      if (xerrno)
 		{
 		  Lisp_Object addrinfos
@@ -7292,12 +7212,7 @@ traffic.  */)
 	  && (!EQ (p->filter, Qt) || EQ (p->status, Qlisten)))
 	{
 	  add_process_read_fd (p->infd);
-#ifdef WINDOWSNT
-	  if (fd_info[ p->infd ].flags & FILE_SERIAL)
-	    PurgeComm (fd_info[ p->infd ].hnd, PURGE_RXABORT | PURGE_RXCLEAR);
-#else /* not WINDOWSNT */
 	  tcflush (p->infd, TCIFLUSH);
-#endif /* not WINDOWSNT */
 	}
       pset_command (p, Qnil);
       return process;
@@ -7453,10 +7368,10 @@ process has been transmitted to the serial port.  */)
     send_process (proc, "\004", 1, Qnil);
   else if (EQ (XPROCESS (proc)->type, Qserial))
     {
-#if !defined WINDOWSNT && defined HAVE_TCDRAIN
+#ifdef HAVE_TCDRAIN
       if (tcdrain (XPROCESS (proc)->outfd) != 0)
 	report_file_error ("Failed tcdrain", Qnil);
-#endif /* not WINDOWSNT && not TCDRAIN */
+#endif /* HAVE_TCDRAIN */
       /* Do nothing on Windows because writes are blocking.  */
     }
   else
@@ -7553,7 +7468,6 @@ child_signal_init (void)
   /* Either both are initialized, or both are uninitialized.  */
   eassert ((child_signal_read_fd < 0) == (child_signal_write_fd < 0));
 
-#ifndef WINDOWSNT
   if (0 <= child_signal_read_fd)
     return; /* already done */
 
@@ -7573,10 +7487,8 @@ child_signal_init (void)
   fd_callback_info[fds[0]].flags &= ~KEYBOARD_FD;
   child_signal_read_fd = fds[0];
   child_signal_write_fd = fds[1];
-#endif	/* !WINDOWSNT */
 }
 
-#ifndef WINDOWSNT
 /* Consume a process status change.  */
 
 static void
@@ -7588,7 +7500,6 @@ child_signal_read (int fd, void *data)
   if (emacs_read (fd, &dummy, 1) < 0 && errno != EAGAIN)
     emacs_perror ("reading from child signal FD");
 }
-#endif	/* !WINDOWSNT */
 
 /* Notify `wait_reading_process_output' of a process status
    change.  */
@@ -7596,7 +7507,6 @@ child_signal_read (int fd, void *data)
 static void
 child_signal_notify (void)
 {
-#ifndef WINDOWSNT
   int fd = child_signal_write_fd;
   eassert (0 <= fd);
   char dummy = 0;
@@ -7625,7 +7535,6 @@ child_signal_notify (void)
 
      So we no longer check errors of emacs_write here.  */
   emacs_write (fd, &dummy, 1);
-#endif
 }
 
 /* LIB_CHILD_HANDLER is a SIGCHLD handler that Emacs calls while doing
@@ -8063,232 +7972,6 @@ keyboard_bit_set (fd_set *mask)
 }
 # endif
 
-#else  /* not subprocesses */
-
-/* This is referenced in thread.c:run_thread (which is never actually
-   called, since threads are not enabled for this configuration.  */
-void
-update_processes_for_thread_death (Lisp_Object dying_thread)
-{
-}
-
-/* Defined in msdos.c.  */
-extern int sys_select (int, fd_set *, fd_set *, fd_set *,
-		       struct timespec *, void *);
-
-/* Implementation of wait_reading_process_output, assuming that there
-   are no subprocesses.  Used only by the MS-DOS build.
-
-   Wait for timeout to elapse and/or keyboard input to be available.
-
-   TIME_LIMIT is:
-     timeout in seconds
-     If negative, gobble data immediately available but don't wait for any.
-
-   NSECS is:
-     an additional duration to wait, measured in nanoseconds
-     If TIME_LIMIT is zero, then:
-       If NSECS == 0, there is no limit.
-       If NSECS > 0, the timeout consists of NSECS only.
-       If NSECS < 0, gobble data immediately, as if TIME_LIMIT were negative.
-
-   READ_KBD is:
-     0 to ignore keyboard input, or
-     1 to return when input is available, or
-     -1 means caller will actually read the input, so don't throw to
-       the quit handler.
-
-   see full version for other parameters. We know that wait_proc will
-     always be NULL, since `subprocesses' isn't defined.
-
-   DO_DISPLAY means redisplay should be done to show subprocess
-   output that arrives.
-
-   Return -1 signifying we got no output and did not try.  */
-
-int
-wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
-			     bool do_display,
-			     Lisp_Object wait_for_cell,
-			     struct Lisp_Process *wait_proc, int just_wait_proc)
-{
-  register int nfds;
-  struct timespec end_time, timeout;
-  enum { MINIMUM = -1, TIMEOUT, FOREVER } wait;
-
-  if (TYPE_MAXIMUM (time_t) < time_limit)
-    time_limit = TYPE_MAXIMUM (time_t);
-
-  if (time_limit < 0 || nsecs < 0)
-    wait = MINIMUM;
-  else if (time_limit > 0 || nsecs > 0)
-    {
-      wait = TIMEOUT;
-      end_time = timespec_add (monotonic_coarse_timespec (),
-                               make_timespec (time_limit, nsecs));
-    }
-  else
-    wait = FOREVER;
-
-  /* Turn off periodic alarms (in case they are in use)
-     and then turn off any other atimers,
-     because the select emulator uses alarms.  */
-  stop_polling ();
-  turn_on_atimers (0);
-
-  while (1)
-    {
-      bool timeout_reduced_for_timers = false;
-      fd_set waitchannels;
-      int xerrno;
-
-      /* If calling from keyboard input, do not quit
-	 since we want to return C-g as an input character.
-	 Otherwise, do pending quit if requested.  */
-      if (read_kbd >= 0)
-	maybe_quit ();
-
-      /* Exit now if the cell we're waiting for became non-nil.  */
-      if (! NILP (wait_for_cell) && ! NILP (XCAR (wait_for_cell)))
-	break;
-
-      /* Compute time from now till when time limit is up.  */
-      /* Exit if already run out.  */
-      if (wait == TIMEOUT)
-	{
-	  struct timespec now = monotonic_coarse_timespec ();
-	  if (timespec_cmp (end_time, now) <= 0)
-	    break;
-	  timeout = timespec_sub (end_time, now);
-	}
-      else
-	timeout = make_timespec (wait < TIMEOUT ? 0 : 100000, 0);
-
-      /* If our caller will not immediately handle keyboard events,
-	 run timer events directly.
-	 (Callers that will immediately read keyboard events
-	 call timer_delay on their own.)  */
-      if (NILP (wait_for_cell))
-	{
-	  struct timespec timer_delay;
-
-	  do
-	    {
-	      unsigned old_timers_run = timers_run;
-	      timer_delay = timer_check ();
-	      if (timers_run != old_timers_run && do_display)
-		/* We must retry, since a timer may have requeued itself
-		   and that could alter the time delay.  */
-		redisplay_preserve_echo_area (14);
-	      else
-		break;
-	    }
-	  while (!detect_input_pending ());
-
-	  /* If there is unread keyboard input, also return.  */
-	  if (read_kbd != 0
-	      && requeued_command_events_pending_p ())
-	    break;
-
-	  if (timespec_valid_p (timer_delay))
-	    {
-	      if (timespec_cmp (timer_delay, timeout) < 0)
-		{
-		  timeout = timer_delay;
-		  timeout_reduced_for_timers = true;
-		}
-	    }
-	}
-
-      /* Cause C-g and alarm signals to take immediate action,
-	 and cause input available signals to zero out timeout.  */
-      if (read_kbd < 0)
-	set_waiting_for_input (&timeout);
-
-      /* If a frame has been newly mapped and needs updating,
-	 reprocess its display stuff.  */
-      if (frame_garbaged && do_display)
-	{
-	  clear_waiting_for_input ();
-	  redisplay_preserve_echo_area (15);
-	  if (read_kbd < 0)
-	    set_waiting_for_input (&timeout);
-	}
-
-      /* Wait till there is something to do.  */
-      FD_ZERO (&waitchannels);
-      if (read_kbd && detect_input_pending ())
-	nfds = 0;
-      else
-	{
-	  if (read_kbd || !NILP (wait_for_cell))
-	    FD_SET (0, &waitchannels);
-	  nfds = pselect (1, &waitchannels, NULL, NULL, &timeout, NULL);
-	}
-
-      xerrno = errno;
-
-      /* Make C-g and alarm signals set flags again.  */
-      clear_waiting_for_input ();
-
-      /*  If we woke up due to SIGWINCH, actually change size now.  */
-      do_pending_window_change (0);
-
-      if (wait < FOREVER && nfds == 0 && ! timeout_reduced_for_timers)
-	/* We waited the full specified time, so return now.  */
-	break;
-
-      if (nfds == -1)
-	{
-	  /* If the system call was interrupted, then go around the
-	     loop again.  */
-	  if (xerrno == EINTR)
-	    FD_ZERO (&waitchannels);
-	  else
-	    report_file_errno ("Failed select", Qnil, xerrno);
-	}
-
-      /* Check for keyboard input.  */
-
-      if (read_kbd
-	  && detect_input_pending_run_timers (do_display))
-	{
-	  swallow_events (do_display);
-	  if (detect_input_pending_run_timers (do_display))
-	    break;
-	}
-
-      /* If there is unread keyboard input, also return.  */
-      if (read_kbd
-	  && requeued_command_events_pending_p ())
-	break;
-
-      /* If wait_for_cell. check for keyboard input
-	 but don't run any timers.
-	 ??? (It seems wrong to me to check for keyboard
-	 input at all when wait_for_cell, but the code
-	 has been this way since July 1994.
-	 Try changing this after version 19.31.)  */
-      if (! NILP (wait_for_cell)
-	  && detect_input_pending ())
-	{
-	  swallow_events (do_display);
-	  if (detect_input_pending ())
-	    break;
-	}
-
-      /* Exit now if the cell we're waiting for became non-nil.  */
-      if (! NILP (wait_for_cell) && ! NILP (XCAR (wait_for_cell)))
-	break;
-    }
-
-  start_polling ();
-
-  return -1;
-}
-
-#endif	/* not subprocesses */
-
 /* The following functions are needed even if async subprocesses are
    not supported.  Some of them are no-op stubs in that case.  */
 
@@ -8325,13 +8008,11 @@ remove_slash_colon (Lisp_Object name)
 void
 add_keyboard_wait_descriptor (int desc)
 {
-#ifdef subprocesses /* Actually means "not MSDOS".  */
   eassert (desc >= 0 && desc < FD_SETSIZE);
   fd_callback_info[desc].flags &= ~PROCESS_FD;
   fd_callback_info[desc].flags |= (FOR_READ | KEYBOARD_FD);
   if (desc > max_desc)
     max_desc = desc;
-#endif
 }
 
 /* From now on, do not expect DESC to give keyboard input.  */
@@ -8339,14 +8020,12 @@ add_keyboard_wait_descriptor (int desc)
 void
 delete_keyboard_wait_descriptor (int desc)
 {
-#ifdef subprocesses
   eassert (desc >= 0 && desc < FD_SETSIZE);
 
   clear_fd_callback_data (&fd_callback_info[desc]);
 
   if (desc == max_desc)
     recompute_max_desc ();
-#endif
 }
 
 /* Setup coding systems of PROCESS.  */
@@ -8354,7 +8033,6 @@ delete_keyboard_wait_descriptor (int desc)
 void
 setup_process_coding_systems (Lisp_Object process)
 {
-#ifdef subprocesses
   struct Lisp_Process *p = XPROCESS (process);
   int inch = p->infd;
   int outch = p->outfd;
@@ -8380,7 +8058,6 @@ setup_process_coding_systems (Lisp_Object process)
     proc_encode_coding_system[outch] = xmalloc (sizeof (struct coding_system));
   setup_coding_system (p->encode_coding_system,
 		       proc_encode_coding_system[outch]);
-#endif
 }
 
 DEFUN ("get-buffer-process", Fget_buffer_process, Sget_buffer_process, 1, 1, 0,
@@ -8390,7 +8067,6 @@ Return nil if all processes associated with BUFFER have been
 deleted or killed.  */)
   (register Lisp_Object buffer)
 {
-#ifdef subprocesses
   register Lisp_Object buf, tail, proc;
 
   if (NILP (buffer)) return Qnil;
@@ -8400,7 +8076,6 @@ deleted or killed.  */)
   FOR_EACH_PROCESS (tail, proc)
     if (EQ (XPROCESS (proc)->buffer, buf))
       return proc;
-#endif	/* subprocesses */
   return Qnil;
 }
 
@@ -8413,14 +8088,8 @@ associated with PROCESS will inherit the coding system used to decode
 the process output.  */)
   (register Lisp_Object process)
 {
-#ifdef subprocesses
   CHECK_PROCESS (process);
   return XPROCESS (process)->inherit_coding_system_flag ? Qt : Qnil;
-#else
-  /* Ignore the argument and return the value of
-     inherit-process-coding-system.  */
-  return inherit_process_coding_system ? Qt : Qnil;
-#endif
 }
 
 /* Kill all processes associated with `buffer'.
@@ -8429,7 +8098,6 @@ the process output.  */)
 void
 kill_buffer_processes (Lisp_Object buffer)
 {
-#ifdef subprocesses
   Lisp_Object tail, proc;
 
   FOR_EACH_PROCESS (tail, proc)
@@ -8440,9 +8108,6 @@ kill_buffer_processes (Lisp_Object buffer)
 	else if (XPROCESS (proc)->infd >= 0)
 	  process_send_signal (proc, SIGHUP, Qnil, 1);
       }
-#else  /* subprocesses */
-  /* Since we have no subprocesses, this does nothing.  */
-#endif /* subprocesses */
 }
 
 DEFUN ("waiting-for-user-input-p", Fwaiting_for_user_input_p,
@@ -8451,11 +8116,7 @@ DEFUN ("waiting-for-user-input-p", Fwaiting_for_user_input_p,
 This is intended for use by asynchronous process output filters and sentinels.  */)
   (void)
 {
-#ifdef subprocesses
   return (waiting_for_user_input_p ? Qt : Qnil);
-#else
-  return Qnil;
-#endif
 }
 
 /* Stop reading input from keyboard sources.  */
@@ -8580,20 +8241,15 @@ If optional argument QUERY is `current', ignore OMP_NUM_THREADS.
 If QUERY is `all', also count processors not available.  */)
   (Lisp_Object query)
 {
-#ifndef MSDOS
   return make_uint (num_processors (EQ (query, Qall) ? NPROC_ALL
 				    : EQ (query, Qcurrent) ? NPROC_CURRENT
 				    : NPROC_CURRENT_OVERRIDABLE));
-#else
-  return make_fixnum (1);
-#endif
 }
 
 DEFUN ("signal-names", Fsignal_names, Ssignal_names, 0, 0, 0,
        doc: /* Return a list of known signal names on this system.  */)
   (void)
 {
-#ifndef MSDOS
   int i;
   char name[SIG2STR_MAX];
   Lisp_Object names = Qnil;
@@ -8605,12 +8261,8 @@ DEFUN ("signal-names", Fsignal_names, Ssignal_names, 0, 0, 0,
     }
 
   return names;
-#else
-  return Qnil;
-#endif
 }
 
-#ifdef subprocesses
 /* Arrange to catch SIGCHLD if this hasn't already been arranged.
    Invoke this after init_process_emacs, and after Glib and/or GNUstep
    futz with the SIGCHLD handler, but before Emacs forks any children.
@@ -8634,7 +8286,6 @@ catch_child_signal (void)
 	 : old_action.sa_handler);
   unblock_child_signal (&oldset);
 }
-#endif	/* subprocesses */
 
 /* Limit the number of open files to the value it had at startup.  */
 
@@ -8652,15 +8303,10 @@ open_channel_for_module (Lisp_Object process)
 {
   CHECK_PROCESS (process);
   CHECK_TYPE (PIPECONN_P (process), Qpipe_process_p, process);
-#ifndef MSDOS
   int fd = dup (XPROCESS (process)->open_fd[SUBPROCESS_STDOUT]);
   if (fd == -1)
     report_file_error ("Cannot duplicate file descriptor", Qnil);
   return fd;
-#else
-  /* PIPECONN_P returning true shouldn't be possible on MSDOS.  */
-  emacs_abort ();
-#endif
 }
 
 
@@ -8669,12 +8315,11 @@ open_channel_for_module (Lisp_Object process)
 void
 init_process_emacs (int sockfd)
 {
-#ifdef subprocesses
   int i;
 
   inhibit_sentinels = 0;
 
-#if defined HAVE_GLIB && !defined WINDOWSNT
+#ifdef HAVE_GLIB
   /* Tickle Glib's child-handling code.  Ask Glib to install a
      watch source for Emacs itself which will initialize glib's
      private SIGCHLD handler, allowing catch_child_signal to copy
@@ -8769,7 +8414,6 @@ init_process_emacs (int sockfd)
   memset (datagram_address, 0, sizeof datagram_address);
 #endif
 
-#endif	/* subprocesses */
   kbd_is_on_hold = 0;
 }
 
@@ -8779,8 +8423,6 @@ syms_of_process (void)
   DEFSYM (Qmake_process, "make-process");
   DEFSYM (Qlist_system_processes, "list-system-processes");
   DEFSYM (Qprocess_attributes, "process-attributes");
-
-#ifdef subprocesses
 
   DEFSYM (Qprocessp, "processp");
   DEFSYM (Qrun, "run");
@@ -8849,8 +8491,6 @@ syms_of_process (void)
   staticpro (&Vprocess_alist);
   staticpro (&deleted_pid_list);
 
-#endif	/* subprocesses */
-
   DEFSYM (QCname, ":name");
   DEFSYM (QCtype, ":type");
 
@@ -8875,12 +8515,10 @@ syms_of_process (void)
   DEFSYM (Qcutime, "cutime");
   DEFSYM (Qcstime, "cstime");
   DEFSYM (Qctime, "ctime");
-#ifdef subprocesses
   DEFSYM (Qinternal_default_process_sentinel,
 	  "internal-default-process-sentinel");
   DEFSYM (Qinternal_default_process_filter,
 	  "internal-default-process-filter");
-#endif
   DEFSYM (Qpri, "pri");
   DEFSYM (Qnice, "nice");
   DEFSYM (Qthcount, "thcount");
@@ -8900,7 +8538,6 @@ A value of nil means don't delete them until `list-processes' is run.  */);
 
   delete_exited_processes = 1;
 
-#ifdef subprocesses
   DEFVAR_LISP ("process-connection-type", Vprocess_connection_type,
 	       doc: /* Control type of device used to communicate with subprocesses.
 Values are nil to use a pipe, or t or `pty' to use a pty.
@@ -9074,8 +8711,6 @@ sentinel or a process filter function has an error.  */);
 
    Fprovide (intern_c_string ("make-network-process"), subfeatures);
  }
-
-#endif	/* subprocesses */
 
   defsubr (&Sget_buffer_process);
   defsubr (&Sprocess_inherit_coding_system_flag);

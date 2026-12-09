@@ -8,7 +8,6 @@ dnl
 dnl
 AC_DEFUN([gl_TEXINFO],[dnl
 AC_REQUIRE([gl_SET_MAKEINFO])
-AC_REQUIRE([gl_SET_DOCMISC_W32])
 AC_REQUIRE([gl_SET_DOCLANGS])
 ])
 dnl
@@ -46,16 +45,6 @@ their sources.] )[
   fi
 fi
 ]AC_SUBST([MAKEINFO])
-])
-dnl
-dnl gl_SET_DOCMISC_W32
-AC_DEFUN([gl_SET_DOCMISC_W32],[dnl
-[if test $opsys = mingw32; then
-   DOCMISC_W32=efaq-w32
-else
-   DOCMISC_W32=
-fi
-]AC_SUBST([DOCMISC_W32])
 ])
 dnl
 dnl gl_dollar is needed for $1, $2 etc. in AWK snippets not to be interpreted by

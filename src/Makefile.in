@@ -19,10 +19,6 @@
 # along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.
 
 
-# Note that this file is edited by msdos/sed1v2.inp for MSDOS.  That
-# script may need modifying in sync with changes made here.  Try to
-# avoid shell-ism because the DOS build has to use the DOS shell.
-
 SHELL = @SHELL@
 
 # Here are the things that we expect ../configure to edit.
@@ -113,14 +109,13 @@ LIB_EXECINFO=@LIB_EXECINFO@
 ## inotify.o if HAVE_INOTIFY.
 ## kqueue.o if HAVE_KQUEUE.
 ## gfilenotify.o if HAVE_GFILENOTIFY.
-## w32notify.o if HAVE_W32NOTIFY.
 NOTIFY_OBJ = @NOTIFY_OBJ@
 NOTIFY_CFLAGS = @NOTIFY_CFLAGS@
 NOTIFY_LIBS = @NOTIFY_LIBS@
 
 ## -ltermcap, or -lncurses, or -lcurses, or "".
 LIBS_TERMCAP=@LIBS_TERMCAP@
-## terminfo.o if TERMINFO, else (on MS-DOS only: termcap.o +) tparam.o.
+## terminfo.o if TERMINFO, else tparam.o.
 TERMCAP_OBJ=@TERMCAP_OBJ@
 
 # xgselect.o if linking with GLib, else empty
@@ -147,29 +142,7 @@ LIBMODULES = @LIBMODULES@
 ## emacs-module.o if modules enabled, else empty
 MODULES_OBJ = @MODULES_OBJ@
 
-## cygw32.o if CYGWIN, otherwise empty.
-CYGWIN_OBJ=@CYGWIN_OBJ@
-
-## dosfns.o msdos.o w16select.o if MSDOS.
-## vm-limit.o gmalloc.o ralloc.o can also be prepended if MSDOS.
-MSDOS_OBJ =
-
-## w32.o w32console.o w32heap.o w32inevt.o w32proc.o w32cygwinx.o
-## if MinGW, w32cygwinx.o if CYGWIN, else empty.
-W32_OBJ=@W32_OBJ@
-## -lwinmm -lgdi32 -lcomdlg32 -lmpr -lwinspool -lole32 -lcomctl32 if MinGW,
-## -lkernel32 if CYGWIN, else empty.
-W32_LIBS=@W32_LIBS@
-
-## emacs.res if HAVE_W32
-EMACSRES = @EMACSRES@
-## If HAVE_W32, compiler arguments for including
-## the resource file in the binary.
-## Cygwin: -Wl,emacs.res
-## MinGW: emacs.res
-W32_RES_LINK=@W32_RES_LINK@
-
-## Empty for MinGW, cm.o for the rest.
+## cm.o.
 CM_OBJ=@CM_OBJ@
 
 LIBGPM = @LIBGPM@
@@ -261,7 +234,7 @@ base_obj = dispnew.o frame.o scroll.o xdisp.o menu.o window.o                \
 	profiler.o decompress.o 					       \
 	thread.o systhread.o sqlite.o  treesit.o			       \
 	itree.o json.o 							       \
-	$(MSDOS_OBJ) $(CYGWIN_OBJ) $(W32_OBJ) $(XGSELOBJ) $(HAIKU_OBJ)
+	$(XGSELOBJ) $(HAIKU_OBJ)
 doc_obj = $(base_obj)
 obj = $(doc_obj)
 
@@ -269,9 +242,7 @@ obj = $(doc_obj)
 ## These go in the DOC file on all machines in case they are needed.
 ## Some of them have no DOC entries, but it does no harm to have them
 ## in the list, in case they ever add any such entries.
-SOME_MACHINE_OBJECTS = dosfns.o msdos.o dbusbind.o cygw32.o \
-  w32.o w32console.o w32cygwinx.o w32heap.o w32inevt.o w32notify.o \
-  w32proc.o w16select.o xgselect.o termcap.o
+SOME_MACHINE_OBJECTS = dbusbind.o xgselect.o
 
 ## List of object files that make-docfile should not be told about.
 otherobj= $(TERMCAP_OBJ) $(LIBOBJS)
@@ -340,7 +311,7 @@ export LISP_PRELOADED = ${shortlisp}
 lisp = $(addprefix ${lispsource}/,${shortlisp})
 
 ## Construct full set of libraries to be linked.
-LIBES = $(LIBS) $(W32_LIBS) $(LIBSOUND) \
+LIBES = $(LIBS) $(LIBSOUND) \
    $(LIB_ACL) $(CLOCK_TIME_LIB) $(NANOSLEEP_LIB) $(QCOPY_ACL_LIB) \
    $(EUIDACCESS_LIBGEN) $(TIMER_TIME_LIB) $(DBUS_LIBS) \
    $(LIB_EXECINFO) $(LIBXML2_LIBS) $(LIBGPM) $(LIBS_SYSTEM) \
@@ -390,9 +361,6 @@ SYSTEM_TYPE = @SYSTEM_TYPE@
 emacs$(EXEEXT): temacs$(EXEEXT) \
                 $(abs_top_builddir)/src/lisp.mk $(etc)/DOC $(lisp) \
                 $(lispsource)/international/charprop.el ${charsets}
-ifeq ($(SYSTEM_TYPE),cygwin)
-	find ${top_builddir} -name '*.eln' | rebase -v -O -T -
-endif
 	rm -f $@ && cp -f temacs$(EXEEXT) $@
 
 ifeq ($(DUMPING),pdumper)
@@ -451,11 +419,11 @@ endif
 ## existence when setting Vinstallation_directory (FIXME?).
 ## This goes on to affect various things, and the emacs binary fails
 ## to start if Vinstallation_directory has the wrong value.
-temacs$(EXEEXT): $(ALLOBJS) $(LIBEGNU_ARCHIVE) $(EMACSRES) \
+temacs$(EXEEXT): $(ALLOBJS) $(LIBEGNU_ARCHIVE) \
   $(charsets) $(charscript) ${emoji-zwj} $(MAKE_PDUMPER_FINGERPRINT)
 	$(AM_V_CCLD)$(CC) -o $@.tmp \
 	  $(ALL_CFLAGS) $(TEMACS_LDFLAGS) $(LDFLAGS) \
-	  $(ALLOBJS) $(LIBEGNU_ARCHIVE) $(W32_RES_LINK) $(LIBES)
+	  $(ALLOBJS) $(LIBEGNU_ARCHIVE) $(LIBES)
 ifeq ($(HAVE_PDUMPER),yes)
 	$(AM_V_at)$(MAKE_PDUMPER_FINGERPRINT) $@.tmp
 ifeq ($(DO_CODESIGN),yes)
@@ -476,9 +444,6 @@ Makefile: ../config.status $(srcdir)/Makefile.in
 
 doc.o: buildobj.h
 
-emacs.res: FORCE
-	$(MAKE) -C ../nt ../src/emacs.res
-
 .PHONY: mostlyclean clean bootstrap-clean distclean maintainer-clean
 .PHONY: versionclean
 
@@ -491,7 +456,7 @@ mostlyclean:
 	rm -f emacs-$(version)$(EXEEXT)
 	rm -f buildobj.h
 	rm -f globals.h gl-stamp
-	rm -f ./*.res ./*.tmp
+	rm -f ./*.tmp
 versionclean:
 	rm -f emacs$(EXEEXT) emacs-*.*.*[0-9]$(EXEEXT) emacs-*.*.*[0-9].pdmp
 	rm -f ../etc/DOC*
@@ -610,9 +575,6 @@ NATIVE_COMPILATION_AOT = @NATIVE_COMPILATION_AOT@
 ../native-lisp: | $(pdmp)
 	@if test ! -d $@; then \
 	  mkdir $@ && $(MAKE) $(AM_V_NO_PD) $(elnlisp); \
-	  if test $(SYSTEM_TYPE) = cygwin; then \
-	    find $@ -name '*.eln' | rebase -v -O -T -; \
-	  fi; \
 	  LC_ALL=C $(RUN_TEMACS) -batch $(BUILD_DETAILS) -l loadup --temacs=pdump \
 		--bin-dest '$(BIN_DESTDIR)' --eln-dest '$(ELN_DESTDIR)' \
 	  && cp -f emacs$(EXEEXT) bootstrap-emacs$(EXEEXT) \

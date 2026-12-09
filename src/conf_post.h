@@ -34,10 +34,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
    only) because it historically was included here and changing that
    would take some work.  */
 
-#if defined WINDOWSNT && !defined DEFER_MS_W32_H
-# include <ms-w32.h>
-#endif
-
 /* GNUC_PREREQ (V, W, X) is true if this is GNU C version V.W.X or later.
    It can be used in a preprocessor expression.  */
 #ifndef __GNUC_MINOR__
@@ -55,11 +51,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
    into the same 1-, 2-, or 4-byte allocation unit in the MinGW
    builds.  It was also needed to port to pre-C99 compilers, although
    we don't care about that any more.  */
-#ifdef __MINGW32__
-typedef unsigned int bool_bf;
-#else
 typedef bool bool_bf;
-#endif
 
 /* A substitute for __has_attribute on compilers that lack it.
    It is used only on arguments like cleanup that are handled here.
@@ -105,55 +97,6 @@ typedef bool bool_bf;
 # undef HAVE_RINT
 #endif  /* HPUX */
 
-#ifdef MSDOS
-# ifndef __DJGPP__
-You lose; /* Emacs for DOS must be compiled with DJGPP */
-# endif
-# define _NAIVE_DOS_REGS
-
-/* Start of stuff related to MS-DOS and Gnulib.  */
-
-/* lib/ftoastr.c wants strtold, but DJGPP only has _strtold.  DJGPP >
-   2.03 has it, but it also has _strtold as a stub that jumps to
-   strtold, so use _strtold in all versions.  */
-# define strtold _strtold
-
-# if __DJGPP__ > 2 || __DJGPP_MINOR__ > 3
-#  define HAVE_LSTAT 1
-# else
-#  define lstat stat
-/* DJGPP 2.03 and older don't have the next two.  */
-#  define EOVERFLOW ERANGE
-#  define SIZE_MAX  4294967295U
-# endif
-
-/* Things that lib/reg* wants.  */
-
-# define mbrtowc(pwc, s, n, ps) mbtowc (pwc, s, n)
-# define wcrtomb(s, wc, ps) wctomb (s, wc)
-# define btowc(b) ((wchar_t) (b))
-# define towupper(chr) toupper (chr)
-# define towlower(chr) tolower (chr)
-# define iswalnum(chr) isalnum (chr)
-# define wctype(name) ((wctype_t) 0)
-# define iswctype(wc, type) false
-# define mbsinit(ps) 1
-
-/* Some things that lib/at-func.c wants.  */
-# define GNULIB_SUPPORT_ONLY_AT_FDCWD
-
-/* Needed by lib/lchmod.c.  */
-# define EOPNOTSUPP EINVAL
-
-/* We must intercept 'opendir' calls to stash away the directory name,
-   so we could reuse it in readlinkat; see msdos.c.  */
-# define opendir sys_opendir
-
-/* End of stuff related to MS-DOS and Gnulib.  */
-
-# define emacs_raise(sig) msdos_fatal_signal (sig)
-#endif  /* MSDOS */
-
 /* Tell time_rz.c to use Emacs's getter and setter for TZ.
    Only Emacs uses time_rz so this is OK.  */
 #define getenv_TZ emacs_getenv_TZ
@@ -166,28 +109,6 @@ extern int emacs_setenv_TZ (char const *);
 
 #if GNUC_PREREQ (4, 4, 0) && defined __GLIBC_MINOR__
 # define PRINTF_ARCHETYPE __gnu_printf__
-#elif GNUC_PREREQ (4, 4, 0) && defined __MINGW32__
-# ifdef MINGW_W64
-/* When __USE_MINGW_ANSI_STDIO is non-zero (as set by config.h),
-   MinGW64 replaces printf* with its own versions that are
-   __gnu_printf__ compatible, and emits warnings for MS native %I64d
-   format spec.  */
-#  if __USE_MINGW_ANSI_STDIO
-#   define PRINTF_ARCHETYPE __gnu_printf__
-#  else
-#   define PRINTF_ARCHETYPE __ms_printf__
-#  endif
-# else	/* mingw.org's MinGW */
-/* Starting from runtime v5.0.0, mingw.org's MinGW with GCC 6 and
-   later turns on __USE_MINGW_ANSI_STDIO by default, replaces printf*
-   with its own __mingw_printf__ version, which still recognizes
-   %I64d.  */
-#  if GNUC_PREREQ (6, 0, 0) && __MINGW32_MAJOR_VERSION >= 5
-#   define PRINTF_ARCHETYPE __mingw_printf__
-#  else  /* __MINGW32_MAJOR_VERSION < 5 */
-#   define PRINTF_ARCHETYPE __ms_printf__
-#  endif  /* __MINGW32_MAJOR_VERSION < 5 */
-# endif	 /* MinGW */
 #else
 # define PRINTF_ARCHETYPE __printf__
 #endif
@@ -269,7 +190,7 @@ extern int emacs_setenv_TZ (char const *);
 # define VFORK() vfork ()
 #endif
 
-#if ! (defined __FreeBSD__ || defined GNU_LINUX || defined __MINGW32__)
+#if ! (defined __FreeBSD__ || defined GNU_LINUX)
 # undef PROFILING
 #endif
 
@@ -363,66 +284,3 @@ extern int emacs_setenv_TZ (char const *);
 /* Emacs does not use gettext dynamic contexts, the only Gnulib feature
    that could profitably use VLAs.  Disable them to pacify gcc -Wvla.  */
 #define GNULIB_NO_VLA 1
-
-#ifdef MSDOS
-/* These are required by file-has-acl.c but defined in dirent.h and
-   errno.h, which are not generated on DOS.  */
-# define _GL_DT_NOTDIR 0x100   /* Not a directory */
-# define ENOTSUP ENOSYS
-# define IFTODT(mode) \
-   (S_ISREG (mode) ? DT_REG : S_ISDIR (mode) ? DT_DIR \
-    : S_ISLNK (mode) ? DT_LNK : S_ISBLK (mode) ? DT_BLK \
-    : S_ISCHR (mode) ? DT_CHR : S_ISFIFO (mode) ? DT_FIFO \
-    : S_ISSOCK (mode) ? DT_SOCK : DT_UNKNOWN)
-
-/* DJGPP doesn't provide uchar.h and Emacs doesn't import Gnulib's
-   replacement either.  */
-# define _REGEX_AVOID_UCHAR_H 1
-#endif /* MSDOS */
-
-#if defined WINDOWSNT && !(defined OMIT_CONSOLESAFE && OMIT_CONSOLESAFE == 1)
-# if !defined _UCRT || !(HAVE_DECL_GETDELIM && HAVE_DECL_GETLINE)
-#  include <stdio.h>
-#  include <stddef.h>
-#  if !defined _UCRT
-#   include <stdarg.h>
-
-/* Workarounds for MSVCRT bugs.
-
-   The functions below are in Gnulib, but their prototypes and
-   redirections must be here because the MS-Windows build omits the
-   Gnulib stdio-h module, which does the below in Gnulib's stdio.h
-   file, which is not used by the MS-Windows build.  */
-
-extern size_t _gl_consolesafe_fwrite (const void *ptr, size_t size,
-				      size_t nmemb, FILE *fp)
-  ARG_NONNULL ((1, 4));
-extern int _gl_consolesafe_fprintf (FILE *restrict fp,
-				    const char *restrict format, ...)
-  ATTRIBUTE_FORMAT_PRINTF (2, 3)
-  ARG_NONNULL ((1, 2));
-extern int _gl_consolesafe_printf (const char *restrict format, ...)
-  ATTRIBUTE_FORMAT_PRINTF (1, 2)
-  ARG_NONNULL ((1));
-extern int _gl_consolesafe_vfprintf (FILE *restrict fp,
-				     const char *restrict format, va_list args)
-  ATTRIBUTE_FORMAT_PRINTF (2, 0)
-  ARG_NONNULL ((1, 2));
-extern int _gl_consolesafe_vprintf (const char *restrict format, va_list args)
-  ATTRIBUTE_FORMAT_PRINTF (1, 0)
-  ARG_NONNULL ((1));
-#   define fwrite _gl_consolesafe_fwrite
-#   define fprintf _gl_consolesafe_fprintf
-#   define printf _gl_consolesafe_printf
-#   define vfprintf _gl_consolesafe_vfprintf
-#   define vprintf _gl_consolesafe_vprintf
-#  endif /* !_UCRT */
-
-#  if !HAVE_DECL_GETDELIM
-extern ssize_t getdelim (char **, size_t *, int, FILE *);
-#  endif
-#  if !HAVE_DECL_GETLINE
-extern ssize_t getline (char **, size_t *, FILE *);
-#  endif
-# endif
-#endif	/* WINDOWSNT */

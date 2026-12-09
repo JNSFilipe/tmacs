@@ -115,14 +115,7 @@ enum { EMACS_INT_WIDTH = LLONG_WIDTH, EMACS_UINT_WIDTH = ULLONG_WIDTH };
    later and the runtime version is 5.0.0 or later.  Otherwise,
    printf-like functions are declared with __ms_printf__ attribute,
    which will cause a warning for %lld etc.  */
-#  if defined __MINGW32__						\
-  && (!defined __USE_MINGW_ANSI_STDIO					\
-      || (!defined MINGW_W64						\
-	  && !(GNUC_PREREQ (6, 0, 0) && __MINGW32_MAJOR_VERSION >= 5)))
-#   define pI "I64"
-#  else	 /* ! MinGW */
 #   define pI "ll"
-#  endif
 # else
 #  error "INTPTR_MAX too large"
 # endif
@@ -5117,18 +5110,13 @@ extern void init_frame_once (void);
 extern void syms_of_frame (void);
 
 /* Defined in emacs.c.  */
-#ifndef WINDOWSNT
 extern char **initial_argv;
 extern int initial_argc;
-#endif
 extern char *initial_argv0;
 extern char const *emacs_wd;
 extern Lisp_Object decode_env_path (const char *, const char *, bool);
 extern Lisp_Object empty_unibyte_string, empty_multibyte_string;
 extern AVOID terminate_due_to_signal (int, int);
-#ifdef WINDOWSNT
-extern Lisp_Object Vlibrary_cache;
-#endif
 void fixup_locale (void);
 void synchronize_system_messages_locale (void);
 void synchronize_system_time_locale (void);
@@ -5147,15 +5135,9 @@ extern bool build_details;
 /* 0 not a daemon, 1 new-style (foreground), 2 old-style (background).
    A negative value means the daemon initialization was already done.  */
 extern int daemon_type;
-#ifndef WINDOWSNT
 #define IS_DAEMON (daemon_type != 0)
 /* Non-zero means daemon-initialized has not yet been called.  */
 #define DAEMON_RUNNING (daemon_type >= 0)
-#else  /* WINDOWSNT */
-extern void *w32_daemon_event;
-#define IS_DAEMON (w32_daemon_event != NULL)
-#define DAEMON_RUNNING (w32_daemon_event != INVALID_HANDLE_VALUE)
-#endif
 
 /* True if handling a fatal error already.  */
 extern bool fatal_error_in_progress;
@@ -5193,11 +5175,7 @@ extern void syms_of_process (void);
 extern void setup_process_coding_systems (Lisp_Object);
 
 /* Defined in callproc.c.  */
-#ifdef DOS_NT
-# define CHILD_SETUP_ERROR_DESC "Spawning child process"
-#else
 # define CHILD_SETUP_ERROR_DESC "Doing vfork"
-#endif
 
 extern int emacs_spawn (pid_t *, int, int, int, char **, char **,
                         const char *, const char *, bool, bool,
@@ -5376,16 +5354,6 @@ extern void globals_of_gfilenotify (void);
 extern void syms_of_gfilenotify (void);
 #endif
 
-#ifdef HAVE_W32NOTIFY
-/* Defined on w32notify.c.  */
-extern void syms_of_w32notify (void);
-#endif
-
-#ifdef CYGWIN
-/* Defined in w32cygwinx.c.  */
-extern void syms_of_w32cygwinx (void);
-#endif
-
 /* Defined in xfaces.c.  */
 extern Lisp_Object Vface_alternative_font_family_alist;
 extern Lisp_Object Vface_alternative_font_registry_alist;
@@ -5424,12 +5392,6 @@ extern bool profiler_memory_running;
 extern void malloc_probe (size_t);
 extern void syms_of_profiler (void);
 extern void mark_profiler (void);
-
-
-#ifdef DOS_NT
-/* Defined in msdos.c, w32.c.  */
-extern char *emacs_root_dir (void);
-#endif /* DOS_NT */
 
 #ifdef HAVE_NATIVE_COMP
 INLINE bool

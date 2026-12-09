@@ -34,12 +34,6 @@ extern void save_menu_items (void);
 extern bool parse_single_submenu (Lisp_Object, Lisp_Object, Lisp_Object);
 extern void list_of_panes (Lisp_Object);
 
-#ifdef MSDOS
-extern Lisp_Object x_menu_show (struct frame *, int, int, int,
-				Lisp_Object, const char **);
-extern void x_activate_menubar (struct frame *);
-#endif
-
 extern Lisp_Object tty_menu_show (struct frame *, int, int, int,
 				  Lisp_Object, const char **);
 extern ptrdiff_t menu_item_width (const unsigned char *);

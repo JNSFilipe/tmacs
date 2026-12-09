@@ -49,10 +49,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 #include <fpending.h>
 
-#ifdef WINDOWSNT
-#include "w32.h"
-#endif
-
 /* Structure to pass dimensions around.  Used for character bounding
    boxes, glyph matrix dimensions and alike.  */
 
@@ -6629,9 +6625,7 @@ init_display_interactive (void)
 	 the GUI frame is created.)  */
       if (dumped_with_pdumper_p ())
         init_faces_initial ();
-#ifndef WINDOWSNT
       return;
-#endif
     }
 
   /* If the user wants to use a window system, we shouldn't bother
@@ -6647,11 +6641,7 @@ init_display_interactive (void)
   if (! isatty (STDIN_FILENO))
     fatal ("standard input is not a tty");
 
-#ifdef WINDOWSNT
-  terminal_type = (char *)"w32console";
-#else
   terminal_type = getenv ("TERM");
-#endif
   if (!terminal_type)
     {
       char const *msg
@@ -6676,13 +6666,8 @@ init_display_interactive (void)
     f->terminal = t;
 
     t->reference_count++;
-#ifdef MSDOS
-    f->output_data.tty = &the_only_tty_output;
-    f->output_data.tty->display_info = &the_only_display_info;
-#else
     if (FRAME_TERMCAP_P (f))
       create_tty_output (f);
-#endif
     t->display_info.tty->top_frame = selected_frame;
     change_frame_size (XFRAME (selected_frame),
                        FrameCols (t->display_info.tty),

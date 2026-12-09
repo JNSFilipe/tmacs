@@ -73,20 +73,14 @@ endif
 lang_suffix:=$(filter-out -default,-$(DOCLANG))
 lang_subdir:=$(filter-out ../translations/default/misc/,../translations/$(DOCLANG)/misc/)
 
-## On MS Windows, efaq-w32; otherwise blank.
-DOCMISC_W32 = @DOCMISC_W32@
-DOCMISC_W32_TARGET = efaq-w32
-
 ## Info files to build and install on all platforms.
 include $(srcdir)/../translations/$(DOCLANG)/misc/info_common.mk
 
 ## Info files to install on current platform.
-INFO_INSTALL = $(INFO_COMMON) $(DOCMISC_W32)
+INFO_INSTALL = $(INFO_COMMON)
 
 ## Info files to build on current platform.
-## This is all of them, even though they might not all get installed,
-## because the info files are pre-built in release tarfiles.
-INFO_TARGETS = $(INFO_COMMON) $(DOCMISC_W32_TARGET)
+INFO_TARGETS = $(INFO_COMMON)
 
 ## Some manuals have their source in .org format.
 ## This is discouraged because the .texi files it generates
@@ -190,7 +184,7 @@ $(foreach ifile,$(INFO_TARGETS),$(eval $(call info_template,$(ifile))))
 ## Extra dependencies.
 
 ## FIXME Updating this list manually is unreliable.
-need_emacsver = calc cl dired-x efaq efaq-w32 erc forms ido	\
+need_emacsver = calc cl dired-x efaq erc forms ido	\
 	newsticker reftex remember use-package woman
 need_emacsver_prefix = $(addprefix ${buildinfodir}/,${need_emacsver})
 
@@ -206,7 +200,7 @@ ${buildinfodir}/ccmode.info: \
   ${srcdir}/cc-mode.texi ${gfdl} ${style} | ${buildinfodir}
 	$(AM_V_GEN)$(MAKEINFO) $(MAKEINFO_OPTS) $(INFO_OPTS) -o $@ $<
 
-## efaq, efaq_w32 do not depend on gfdl.
+## efaq does not depend on gfdl.
 ## Maybe we can use .SECONDEXPANSION for this.
 ${buildinfodir}/efaq%$(lang_suffix).info: ${srcdir}/efaq%$(lang_suffix).texi ${style} | ${buildinfodir}
 	$(AM_V_GEN)$(MAKEINFO) $(MAKEINFO_OPTS) $(INFO_OPTS) -o $@ $<

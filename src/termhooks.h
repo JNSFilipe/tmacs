@@ -885,13 +885,8 @@ extern unsigned char *encode_terminal_code (struct glyph *, int,
 extern void close_gpm (int gpm_fd);
 #endif
 
-#ifdef WINDOWSNT
-extern int cursorX (struct tty_display_info *);
-extern int cursorY (struct tty_display_info *);
-#else
 #define cursorX(t)  curX(t)
 #define cursorY(t)  curY(t)
-#endif
 
 void tty_hide_cursor (struct tty_display_info *tty);
 void tty_show_cursor (struct tty_display_info *tty);

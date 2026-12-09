@@ -55,10 +55,6 @@ typedef struct
 #define GCForeground 0x01
 #define GCBackground 0x02
 
-#ifdef MSDOS
-#include "msdos.h"
-#endif
-
 INLINE_HEADER_BEGIN
 
 #include <c-strcase.h>
@@ -3088,10 +3084,6 @@ bool parse_color_spec (const char *,
 
 Lisp_Object tty_color_name (struct frame *, int);
 void clear_face_cache (bool);
-#ifdef MSDOS
-unsigned long load_color (struct frame *, struct face *, Lisp_Object,
-                          enum lface_attribute_index);
-#endif
 char *choose_face_font (struct frame *, Lisp_Object *, Lisp_Object,
                         int *);
 int lookup_named_face (struct window *, struct frame *, Lisp_Object, bool);

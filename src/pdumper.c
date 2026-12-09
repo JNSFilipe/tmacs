@@ -75,7 +75,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #endif
 
 #define VM_POSIX 1
-#define VM_MS_WINDOWS 2
 
 #if !USE_LSB_TAG && !defined WIDE_EMACS_INT
 # define VM_SUPPORTED 0
@@ -86,13 +85,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 # elif !defined (MAP_POPULATE)
 #  define MAP_POPULATE 0
 # endif
-#elif defined (WINDOWSNT)
-  /* Use a float infinity, to avoid compiler warnings in comparing vs
-     candidates' score.  */
-# undef INFINITY
-# define INFINITY __builtin_inff ()
-# include <windows.h>
-# define VM_SUPPORTED VM_MS_WINDOWS
 #else
 # define VM_SUPPORTED 0
 #endif
@@ -4183,16 +4175,6 @@ types.  */)
 
     char *filename_1;
     SAFE_ALLOCA_STRING (filename_1, filename);
-#ifdef MSDOS
-    /* Rewrite references to .pdmp to refer to .dmp files on DOS.  */
-    size_t len = strlen (filename_1);
-    if (len >= 5
-	&& !strcmp (filename_1 + len - 5, ".pdmp"))
-      {
-	strcpy (filename_1 + len - 5, ".dmp");
-	filename = DECODE_FILE (build_unibyte_string (filename_1));
-      }
-#endif /* MSDOS */
     ctx->fd = emacs_open (filename_1, O_RDWR | O_TRUNC | O_CREAT, 0666);
     SAFE_FREE ();
   }
@@ -4450,43 +4432,6 @@ enum dump_memory_protection
   DUMP_MEMORY_ACCESS_READWRITE = 3,
 };
 
-#if VM_SUPPORTED == VM_MS_WINDOWS
-static void *
-dump_anonymous_allocate_w32 (void *base,
-                             size_t size,
-                             enum dump_memory_protection protection)
-{
-  void *ret;
-  DWORD mem_type;
-  DWORD mem_prot;
-
-  switch (protection)
-    {
-    case DUMP_MEMORY_ACCESS_NONE:
-      mem_type = MEM_RESERVE;
-      mem_prot = PAGE_NOACCESS;
-      break;
-    case DUMP_MEMORY_ACCESS_READ:
-      mem_type = MEM_COMMIT;
-      mem_prot = PAGE_READONLY;
-      break;
-    case DUMP_MEMORY_ACCESS_READWRITE:
-      mem_type = MEM_COMMIT;
-      mem_prot = PAGE_READWRITE;
-      break;
-    default:
-      emacs_abort ();
-    }
-
-  ret = VirtualAlloc (base, size, mem_type, mem_prot);
-  if (ret == NULL)
-    errno = (base && GetLastError () == ERROR_INVALID_ADDRESS)
-      ? EBUSY
-      : EPERM;
-  return ret;
-}
-#endif
-
 #if VM_SUPPORTED == VM_POSIX
 
 /* Old versions of macOS only define MAP_ANON, not MAP_ANONYMOUS.
@@ -4553,11 +4498,7 @@ static void
 dump_anonymous_release (void *addr, size_t size)
 {
   eassert (size >= 0);
-#if VM_SUPPORTED == VM_MS_WINDOWS
-  (void) size;
-  if (!VirtualFree (addr, 0, MEM_RELEASE))
-    emacs_abort ();
-#elif VM_SUPPORTED == VM_POSIX
+#if VM_SUPPORTED == VM_POSIX
   if (munmap (addr, size) < 0)
     emacs_abort ();
 #else
@@ -4577,8 +4518,6 @@ dump_anonymous_allocate (void *base,
 
 #if VM_SUPPORTED == VM_POSIX
   val = dump_anonymous_allocate_posix (base, size, protection);
-#elif VM_SUPPORTED == VM_MS_WINDOWS
-  val = dump_anonymous_allocate_w32 (base, size, protection);
 #else
   errno = ENOSYS;
   val = NULL;
@@ -4586,81 +4525,6 @@ dump_anonymous_allocate (void *base,
 
   return val;
 }
-
-#if VM_SUPPORTED == VM_MS_WINDOWS
-static void *
-dump_map_file_w32 (void *base, int fd, off_t offset, size_t size,
-		   enum dump_memory_protection protection)
-{
-  void *ret = NULL;
-  HANDLE section = NULL;
-  HANDLE file;
-
-  uint64_t full_offset = offset;
-  uint32_t offset_high = (uint32_t) (full_offset >> 32);
-  uint32_t offset_low = (uint32_t) (full_offset & 0xffffffff);
-
-  int error;
-  DWORD protect;
-  DWORD map_access;
-
-  file = (HANDLE) _get_osfhandle (fd);
-  if (file == INVALID_HANDLE_VALUE)
-    goto out;
-
-  switch (protection)
-    {
-    case DUMP_MEMORY_ACCESS_READWRITE:
-      protect = PAGE_WRITECOPY;	/* for Windows 9X */
-      break;
-    default:
-    case DUMP_MEMORY_ACCESS_NONE:
-    case DUMP_MEMORY_ACCESS_READ:
-      protect = PAGE_READONLY;
-      break;
-    }
-
-  section = CreateFileMapping (file,
-			       /*lpAttributes=*/NULL,
-			       protect,
-			       /*dwMaximumSizeHigh=*/0,
-			       /*dwMaximumSizeLow=*/0,
-			       /*lpName=*/NULL);
-  if (!section)
-    {
-      errno = EINVAL;
-      goto out;
-    }
-
-  switch (protection)
-    {
-    case DUMP_MEMORY_ACCESS_NONE:
-    case DUMP_MEMORY_ACCESS_READ:
-      map_access = FILE_MAP_READ;
-      break;
-    case DUMP_MEMORY_ACCESS_READWRITE:
-      map_access = FILE_MAP_COPY;
-      break;
-    default:
-      emacs_abort ();
-    }
-
-  ret = MapViewOfFileEx (section,
-                         map_access,
-                         offset_high,
-                         offset_low,
-                         size,
-                         base);
-
-  error = GetLastError ();
-  if (ret == NULL)
-    errno = (error == ERROR_INVALID_ADDRESS ? EBUSY : EPERM);
- out:
-  if (section && !CloseHandle (section))
-    emacs_abort ();
-  return ret;
-}
-#endif
 
 #if VM_SUPPORTED == VM_POSIX
 static void *
@@ -4706,8 +4570,6 @@ dump_map_file (void *base, int fd, off_t offset, size_t size,
 {
 #if VM_SUPPORTED == VM_POSIX
   return dump_map_file_posix (base, fd, offset, size, protection);
-#elif VM_SUPPORTED == VM_MS_WINDOWS
-  return dump_map_file_w32 (base, fd, offset, size, protection);
 #else
   errno = ENOSYS;
   return NULL;
@@ -4726,10 +4588,6 @@ dump_unmap_file (void *addr, size_t size)
   (void) addr;
   (void) size;
   emacs_abort ();
-#elif defined (WINDOWSNT)
-  (void) size;
-  if (!UnmapViewOfFile (addr))
-    emacs_abort ();
 #else
   if (munmap (addr, size) < 0)
     emacs_abort ();
@@ -4757,13 +4615,7 @@ struct dump_memory_map
 static void
 dump_discard_mem (void *mem, size_t size)
 {
-#if VM_SUPPORTED == VM_MS_WINDOWS
-  /* Discard COWed pages.  */
-  (void) VirtualFree (mem, size, MEM_DECOMMIT);
-  /* Release the commit charge for the mapping.  */
-  DWORD old_prot;
-  (void) VirtualProtect (mem, size, PAGE_NOACCESS, &old_prot);
-#elif VM_SUPPORTED == VM_POSIX
+#if VM_SUPPORTED == VM_POSIX
 # ifdef HAVE_POSIX_MADVISE
   /* Discard COWed pages.  */
   (void) posix_madvise (mem, size, POSIX_MADV_DONTNEED);
@@ -4893,12 +4745,11 @@ dump_mmap_release_vm (struct dump_memory_map *map)
 static bool
 needs_mmap_retry_p (void)
 {
-#if defined CYGWIN || VM_SUPPORTED == VM_MS_WINDOWS \
-  || defined _AIX
+#ifdef _AIX
   return true;
-#else /* !CYGWIN && VM_SUPPORTED != VM_MS_WINDOWS && !_AIX */
+#else /* !_AIX */
   return false;
-#endif /* !CYGWIN && VM_SUPPORTED != VM_MS_WINDOWS && !_AIX */
+#endif /* !_AIX */
 }
 
 static bool
@@ -4956,9 +4807,6 @@ dump_mmap_contiguous_vm (struct dump_memory_map *maps, int nr_maps,
           mem += spec.size;
 	  if (need_retry && map->mapping == NULL
 	      && (errno == EBUSY
-#ifdef CYGWIN
-		  || errno == EINVAL
-#endif
 		  ))
             {
               retry = true;
@@ -5839,15 +5687,7 @@ Value is nil if this session was not started using a dump file.*/)
     return Qnil;
 
   Lisp_Object dump_fn;
-#ifdef WINDOWSNT
-  char dump_fn_utf8[MAX_UTF8_PATH];
-  if (filename_from_ansi (dump_private.dump_filename, dump_fn_utf8) == 0)
-    dump_fn = DECODE_FILE (build_unibyte_string (dump_fn_utf8));
-  else
-    dump_fn = build_unibyte_string (dump_private.dump_filename);
-#else
   dump_fn = DECODE_FILE (build_unibyte_string (dump_private.dump_filename));
-#endif
 
   dump_fn = Fexpand_file_name (dump_fn, Qnil);
 

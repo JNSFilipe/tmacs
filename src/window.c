@@ -39,9 +39,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "blockinput.h"
 #include "termhooks.h"		/* For FRAME_TERMINAL.  */
 #include "xwidget.h"
-#ifdef MSDOS
-#include "msdos.h"
-#endif
 #include "pdumper.h"
 
 static ptrdiff_t count_windows (struct window *);

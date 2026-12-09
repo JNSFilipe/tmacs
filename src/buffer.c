@@ -44,10 +44,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "itree.h"
 #include "pdumper.h"
 
-#ifdef WINDOWSNT
-#include "w32heap.h"		/* for mmap_* */
-#endif
-
 #ifdef HAVE_TREE_SITTER
 #include "treesit.h"
 #endif
@@ -4279,7 +4275,7 @@ call_overlay_mod_hooks (Lisp_Object list, Lisp_Object overlay, bool after,
  ***********************************************************************/
 
 /* Note: WINDOWSNT implements this stuff on w32heap.c.  */
-#if defined USE_MMAP_FOR_BUFFERS && !defined WINDOWSNT
+#ifdef USE_MMAP_FOR_BUFFERS
 
 #include <sys/mman.h>
 
