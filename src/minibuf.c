@@ -920,8 +920,6 @@ read_minibuf (Lisp_Object map, Lisp_Object initial, Lisp_Object prompt,
       update_frame (sf, true);
       if (is_tty_frame (sf))
 	combine_updates_for_frame (sf, true);
-
-      flush_frame (XFRAME (XWINDOW (minibuf_window)->frame));
     }
 
   /* Make minibuffer contents into a string.  */

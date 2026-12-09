@@ -145,11 +145,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
       window's glyph matrix is still valid, and only the position of
       the cursor might need to be updated.
 
-    . try_window_reusing_current_matrix
-
-      This function reuses the current glyph matrix of a window when
-      text has not changed, but the window start changed (e.g., due to
-      scrolling).
 
     . try_window_id
 
@@ -498,9 +493,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "blockinput.h"
 #include "xwidget.h"
 
-#ifndef FRAME_OUTPUT_DATA
-#define FRAME_OUTPUT_DATA(f) (NULL)
-#endif
+
 
 #define DISP_INFINITY 10000000
 
@@ -1107,8 +1100,6 @@ static void iterate_out_of_display_property (struct it *);
 static void pop_it (struct it *);
 static void redisplay_internal (void);
 static void echo_area_display (bool);
-static void block_buffer_flips (void);
-static void unblock_buffer_flips (void);
 static void redisplay_windows (Lisp_Object);
 static void redisplay_window (Lisp_Object, bool);
 static Lisp_Object redisplay_window_error (Lisp_Object);
@@ -1119,7 +1110,6 @@ static bool set_cursor_from_row (struct window *, struct glyph_row *,
 				 int, int);
 static bool cursor_row_fully_visible_p (struct window *, bool, bool, bool);
 static bool update_menu_bar (struct frame *, bool, bool, struct window *);
-static bool try_window_reusing_current_matrix (struct window *);
 static int try_window_id (struct window *);
 static void maybe_produce_line_number (struct it *);
 static bool should_produce_line_number (struct it *);
@@ -1200,8 +1190,6 @@ window_text_bottom_y (struct window *w)
   if (window_wants_mode_line (w))
     height -= CURRENT_MODE_LINE_HEIGHT (w);
 
-  height -= WINDOW_SCROLL_BAR_AREA_HEIGHT (w);
-
   return height;
 }
 
@@ -1216,12 +1204,10 @@ window_box_width (struct window *w, enum glyph_row_area area)
 
   if (!w->pseudo_window_p)
     {
-      width -= WINDOW_SCROLL_BAR_AREA_WIDTH (w);
       width -= WINDOW_RIGHT_DIVIDER_WIDTH (w);
 
       if (area == TEXT_AREA)
-	width -= (WINDOW_MARGINS_WIDTH (w)
-		   + WINDOW_FRINGES_WIDTH (w));
+	width -= WINDOW_MARGINS_WIDTH (w);
       else if (area == LEFT_MARGIN_AREA)
 	width = WINDOW_LEFT_MARGIN_WIDTH (w);
       else if (area == RIGHT_MARGIN_AREA)
@@ -1246,7 +1232,6 @@ window_box_height (struct window *w)
   eassert (height >= 0);
 
   height -= WINDOW_BOTTOM_DIVIDER_WIDTH (w);
-  height -= WINDOW_SCROLL_BAR_AREA_HEIGHT (w);
 
   /* Note: the code below that determines the mode-line/header-line/tab-line
      height is essentially the same as that contained in the macro
@@ -1323,21 +1308,13 @@ window_box_left_offset (struct window *w, enum glyph_row_area area)
   if (w->pseudo_window_p)
     return 0;
 
-  x = WINDOW_LEFT_SCROLL_BAR_AREA_WIDTH (w);
+  x = 0;
 
   if (area == TEXT_AREA)
-    x += (WINDOW_LEFT_FRINGE_WIDTH (w)
-	  + window_box_width (w, LEFT_MARGIN_AREA));
+    x += window_box_width (w, LEFT_MARGIN_AREA);
   else if (area == RIGHT_MARGIN_AREA)
-    x += (WINDOW_LEFT_FRINGE_WIDTH (w)
-	  + window_box_width (w, LEFT_MARGIN_AREA)
-	  + window_box_width (w, TEXT_AREA)
-	  + (WINDOW_HAS_FRINGES_OUTSIDE_MARGINS (w)
-	     ? 0
-	     : WINDOW_RIGHT_FRINGE_WIDTH (w)));
-  else if (area == LEFT_MARGIN_AREA
-	   && WINDOW_HAS_FRINGES_OUTSIDE_MARGINS (w))
-    x += WINDOW_LEFT_FRINGE_WIDTH (w);
+    x += (window_box_width (w, LEFT_MARGIN_AREA)
+	  + window_box_width (w, TEXT_AREA));
 
   /* Don't return more than the window's pixel width.  */
   return min (x, w->pixel_width);
@@ -1369,7 +1346,7 @@ window_box_left (struct window *w, enum glyph_row_area area)
   if (w->pseudo_window_p)
     return FRAME_INTERNAL_BORDER_WIDTH (f);
 
-  x = (WINDOW_LEFT_EDGE_X (w)
+  x = (WINDOW_LEFT_PIXEL_EDGE (w)
        + window_box_left_offset (w, area));
 
   return x;
@@ -1405,7 +1382,7 @@ window_box (struct window *w, enum glyph_row_area area, int *box_x,
     *box_x = window_box_left (w, area);
   if (box_y)
     {
-      *box_y = WINDOW_TOP_EDGE_Y (w);
+      *box_y = WINDOW_TOP_PIXEL_EDGE (w);
       if (window_wants_tab_line (w))
 	*box_y += CURRENT_TAB_LINE_HEIGHT (w);
       if (window_wants_header_line (w))
@@ -1826,7 +1803,7 @@ pos_visible_p (struct window *w, ptrdiff_t charpos, int *x, int *y,
 	      bool replacing_spec_p
 		= (!NILP (spec)
 		   && handle_display_spec (NULL, spec, Qnil, Qnil, &tpos,
-					   charpos, FRAME_WINDOW_P (it.f)));
+					   charpos, tty_graphics_p (it.f)));
 	      /* The tricky code below is needed because there's a
 		 discrepancy between move_it_to and how we set cursor
 		 when PT is at the beginning of a portion of text
@@ -2321,7 +2298,7 @@ frame_to_window_pixel_xy (struct window *w, int *x, int *y)
     }
   else
     {
-      *x -= WINDOW_LEFT_EDGE_X (w);
+      *x -= WINDOW_LEFT_PIXEL_EDGE (w);
       *y = FRAME_TO_WINDOW_PIXEL_Y (w, *y);
     }
 }
@@ -2593,56 +2570,6 @@ init_iterator (struct it *it, struct window *w,
   if (max_redisplay_ticks > 0)
     update_redisplay_ticks (0, w);
 
-  /* Extra space between lines (on window systems only).  */
-  if (base_face_id == DEFAULT_FACE_ID
-      && FRAME_WINDOW_P (it->f))
-    {
-      Lisp_Object line_space_above;
-      Lisp_Object line_space_below;
-
-      if (FIXNATP (BVAR (current_buffer, extra_line_spacing)))
-	{
-	  it->extra_line_spacing = XFIXNAT (BVAR (current_buffer, extra_line_spacing));
-	  it->extra_line_spacing_above = 0;
-	}
-      else if (FLOATP (BVAR (current_buffer, extra_line_spacing)))
-	{
-	  it->extra_line_spacing = (XFLOAT_DATA (BVAR (current_buffer, extra_line_spacing))
-				    * FRAME_LINE_HEIGHT (it->f));
-	  it->extra_line_spacing_above = 0;
-	}
-      else if (CONSP (BVAR (current_buffer, extra_line_spacing)))
-	{
-	  line_space_above = XCAR (BVAR (current_buffer, extra_line_spacing));
-	  line_space_below = XCDR (BVAR (current_buffer, extra_line_spacing));
-	  /* Integer pair case.	 */
-	  if (FIXNATP (line_space_above) && FIXNATP (line_space_below))
-	    {
-	      int line_space_total = XFIXNAT (line_space_below) + XFIXNAT (line_space_above);
-	      it->extra_line_spacing = line_space_total;
-	      it->extra_line_spacing_above = XFIXNAT (line_space_above);
-	    }
-	  /* Float pair case.  */
-	  else if (FLOATP (line_space_above) && FLOATP (line_space_below))
-	    {
-	      double line_space_total = XFLOAT_DATA (line_space_above) + XFLOAT_DATA (line_space_below);
-	      it->extra_line_spacing = (line_space_total * FRAME_LINE_HEIGHT (it->f));
-	      it->extra_line_spacing_above = (XFLOAT_DATA (line_space_above) * FRAME_LINE_HEIGHT (it->f));
-	    }
-	  /* Invalid cons. */
-	  else
-	    {
-	      it->extra_line_spacing = 0;
-	      it->extra_line_spacing_above = 0;
-	    }
-	}
-      else if (it->f->extra_line_spacing > 0)
-	{
-	  it->extra_line_spacing       = it->f->extra_line_spacing;
-	  it->extra_line_spacing_above = it->f->extra_line_spacing_above;
-	}
-    }
-
   /* If realized faces have been removed, e.g. because of face
      attribute changes of named faces, recompute them.  When running
      in batch mode, the face cache of the initial frame is null.  If
@@ -2775,14 +2702,11 @@ init_iterator (struct it *it, struct window *w,
 
       /* If we truncate lines, leave room for the truncation glyph(s) at
 	 the right margin.  Otherwise, leave room for the continuation
-	 glyph(s).  Done only if the window has no right fringe.  */
-      if (WINDOW_RIGHT_FRINGE_WIDTH (it->w) == 0)
-	{
-	  if (it->line_wrap == TRUNCATE)
-	    it->last_visible_x -= it->truncation_pixel_width;
-	  else
-	    it->last_visible_x -= it->continuation_pixel_width;
-	}
+	 glyph(s).  */
+      if (it->line_wrap == TRUNCATE)
+	it->last_visible_x -= it->truncation_pixel_width;
+      else
+	it->last_visible_x -= it->continuation_pixel_width;
 
       it->tab_line_p = window_wants_tab_line (w);
       it->header_line_p = window_wants_header_line (w);
@@ -2791,8 +2715,7 @@ init_iterator (struct it *it, struct window *w,
     }
 
   /* Leave room for a border glyph.  */
-  if (!FRAME_WINDOW_P (it->f)
-      && !WINDOW_RIGHTMOST_P (it->w))
+  if (!WINDOW_RIGHTMOST_P (it->w))
     it->last_visible_x -= 1;
 
   it->last_visible_y = window_text_bottom_y (w);
@@ -2855,19 +2778,6 @@ init_iterator (struct it *it, struct window *w,
 	 iterator.  */
       if (it->bidi_p)
 	{
-	  /*  Since we don't know at this point whether there will be
-	      any R2L lines in the window, we reserve space for
-	      truncation/continuation glyphs even if only the left
-	      fringe is absent.  */
-	  if (base_face_id == DEFAULT_FACE_ID
-	      && WINDOW_LEFT_FRINGE_WIDTH (it->w) == 0
-	      && WINDOW_RIGHT_FRINGE_WIDTH (it->w) != 0)
-	    {
-	      if (it->line_wrap == TRUNCATE)
-		it->last_visible_x -= it->truncation_pixel_width;
-	      else
-		it->last_visible_x -= it->continuation_pixel_width;
-	    }
 	  /* Note the paragraph direction that this buffer wants to
 	     use.  */
 	  if (EQ (BVAR (current_buffer, bidi_paragraph_direction),
@@ -2983,16 +2893,10 @@ init_iterator (struct it *it, struct window *w,
 static int
 get_narrowed_width (struct window *w)
 {
-  /* In a character-only terminal, only one font size is used, so we
-     can use a smaller factor.  */
-  int fact = FRAME_WINDOW_P (XFRAME (w->frame)) ? 3 : 2;
-  /* If the window has no fringes (in a character-only terminal or in
-     a GUI frame without fringes), subtract 1 from the width for the
-     '\' line wrapping character.  */
-  int width = window_body_width (w, WINDOW_BODY_IN_CANONICAL_CHARS)
-    - ((WINDOW_RIGHT_FRINGE_WIDTH (w) == 0
-	|| WINDOW_LEFT_FRINGE_WIDTH (w) == 0) ? 1 : 0);
-  return fact * max (1, width);
+  /* Only one font size is used, so we can use a small factor.
+     Subtract 1 from the width for the '\' line wrapping character.  */
+  int width = window_body_width (w, WINDOW_BODY_IN_CANONICAL_CHARS) - 1;
+  return 2 * max (1, width);
 }
 
 static int
@@ -3154,14 +3058,7 @@ start_display (struct it *it, struct window *w, struct text_pos pos)
 	  if (it->current_x > 0
 	      && it->line_wrap != TRUNCATE /* Lines are continued.  */
 	      && (/* And glyph doesn't fit on the line.  */
-		  new_x > it->last_visible_x
-		  /* Or it fits exactly and we're on a window
-		     system frame.  */
-		  || (new_x == it->last_visible_x
-		      && FRAME_WINDOW_P (it->f)
-		      && ((it->bidi_p && it->bidi_it.paragraph_dir == R2L)
-			  ? WINDOW_LEFT_FRINGE_WIDTH (it->w)
-			  : WINDOW_RIGHT_FRINGE_WIDTH (it->w)))))
+		  new_x > it->last_visible_x))
 	    {
 	      if ((it->current.dpvec_index >= 0
 		   || it->current.overlay_string_index >= 0)
@@ -3766,7 +3663,7 @@ compute_stop_pos (struct it *it)
    text property whose value is a string.  STRING is data about the
    string to iterate; if STRING->lstring is nil, we are iterating a
    buffer.  FRAME_WINDOW_P is true when we are displaying a window
-   on a GUI frame.  DISP_PROP is set to zero if we searched
+   on a frame that can display images.  DISP_PROP is set to zero if we searched
    MAX_DISP_SCAN characters forward without finding any display
    strings, non-zero otherwise.  It is set to 2 if the display string
    uses any kind of `(space ...)' spec that will produce a stretch of
@@ -5224,7 +5121,7 @@ handle_display_prop (struct it *it)
 
   display_replaced = handle_display_spec (it, propval, object, overlay,
 					  position, bufpos,
-					  FRAME_WINDOW_P (it->f));
+					  tty_graphics_p (it->f));
   return display_replaced != 0 ? HANDLED_RETURN : HANDLED_NORMALLY;
 }
 
@@ -5237,7 +5134,8 @@ handle_display_prop (struct it *it)
 
    See handle_single_display_spec for documentation of arguments.
    FRAME_WINDOW_P is true if the window being redisplayed is on a
-   GUI frame; this argument is used only if IT is NULL, see below.
+   frame that can display images; this argument is used only if IT is
+   NULL, see below.
 
    IT can be NULL, if this is called by the bidi reordering code
    through compute_display_string_pos, which see.  In that case, this
@@ -5527,98 +5425,14 @@ handle_single_display_spec (struct it *it, Lisp_Object spec, Lisp_Object object,
   if (NILP (form))
     return 0;
 
-  /* Handle `(height HEIGHT)' specifications.  */
+  /* `(height HEIGHT)', `(space-width WIDTH)' and `(raise FACTOR)'
+     specifications have no effect on text terminals.  */
   if (CONSP (spec)
-      && EQ (XCAR (spec), Qheight)
+      && (EQ (XCAR (spec), Qheight)
+	  || EQ (XCAR (spec), Qspace_width)
+	  || EQ (XCAR (spec), Qraise))
       && CONSP (XCDR (spec)))
-    {
-      if (it)
-	{
-	  if (!FRAME_WINDOW_P (it->f))
-	    return 0;
-
-	  it->font_height = XCAR (XCDR (spec));
-	  if (!NILP (it->font_height))
-	    {
-	      int new_height = -1;
-
-	      if (CONSP (it->font_height)
-		  && (EQ (XCAR (it->font_height), Qplus)
-		      || EQ (XCAR (it->font_height), Qminus))
-		  && CONSP (XCDR (it->font_height))
-		  && RANGED_FIXNUMP (0, XCAR (XCDR (it->font_height)), INT_MAX))
-		{
-		  /* `(+ N)' or `(- N)' where N is an integer.  */
-		  int steps = XFIXNUM (XCAR (XCDR (it->font_height)));
-		  if (EQ (XCAR (it->font_height), Qplus))
-		    steps = - steps;
-		  it->face_id = smaller_face (it->f, it->face_id, steps);
-		}
-	      else if (FUNCTIONP (it->font_height) && enable_eval_p)
-		{
-		  /* Call function with current height as argument.
-		     Value is the new height.  */
-		  struct face *face = FACE_FROM_ID (it->f, it->face_id);
-		  Lisp_Object height;
-		  itdata = bidi_shelve_cache ();
-		  height = dsafe_call1 (it->font_height,
-				       face->lface[LFACE_HEIGHT_INDEX]);
-		  bidi_unshelve_cache (itdata, false);
-		  if (NUMBERP (height))
-		    new_height = XFLOATINT (height);
-		}
-	      else if (NUMBERP (it->font_height))
-		{
-		  /* Value is a multiple of the canonical char height.  */
-		  struct face *f;
-
-		  f = FACE_FROM_ID (it->f,
-				    lookup_basic_face (it->w, it->f, DEFAULT_FACE_ID));
-		  new_height = (XFLOATINT (it->font_height)
-				* XFIXNUM (f->lface[LFACE_HEIGHT_INDEX]));
-		}
-	      else if (enable_eval_p)
-		{
-		  /* Evaluate IT->font_height with `height' bound to the
-		     current specified height to get the new height.  */
-		  specpdl_ref count = SPECPDL_INDEX ();
-		  struct face *face = FACE_FROM_ID (it->f, it->face_id);
-
-		  specbind (Qheight, face->lface[LFACE_HEIGHT_INDEX]);
-		  itdata = bidi_shelve_cache ();
-		  value = dsafe_eval (it->font_height);
-		  bidi_unshelve_cache (itdata, false);
-		  value = unbind_to (count, value);
-
-		  if (NUMBERP (value))
-		    new_height = XFLOATINT (value);
-		}
-
-	      if (new_height > 0)
-		it->face_id = face_with_height (it->f, it->face_id, new_height);
-	    }
-	}
-
-      return 0;
-    }
-
-  /* Handle `(space-width WIDTH)'.  */
-  if (CONSP (spec)
-      && EQ (XCAR (spec), Qspace_width)
-      && CONSP (XCDR (spec)))
-    {
-      if (it)
-	{
-	  if (!FRAME_WINDOW_P (it->f))
-	    return 0;
-
-	  value = XCAR (XCDR (spec));
-	  if (NUMBERP (value) && XFLOATINT (value) > 0)
-	    it->space_width = value;
-	}
-
-      return 0;
-    }
+    return 0;
 
   /* Handle `(min-width (WIDTH))'.  */
   if (CONSP (spec)
@@ -5645,7 +5459,8 @@ handle_single_display_spec (struct it *it, Lisp_Object spec, Lisp_Object object,
 
       if (it)
 	{
-	  if (!FRAME_WINDOW_P (it->f))
+	  /* Slices only matter for images.  */
+	  if (!tty_graphics_p (it->f))
 	    return 0;
 
 	  if (tem = XCDR (spec), CONSP (tem))
@@ -5662,21 +5477,6 @@ handle_single_display_spec (struct it *it, Lisp_Object spec, Lisp_Object object,
 		    }
 		}
 	    }
-	}
-
-      return 0;
-    }
-
-  /* Handle `(raise FACTOR)'.  */
-  if (CONSP (spec)
-      && EQ (XCAR (spec), Qraise)
-      && CONSP (XCDR (spec)))
-    {
-      if (it)
-	{
-	  if (!FRAME_WINDOW_P (it->f))
-	    return 0;
-
 	}
 
       return 0;
@@ -5731,28 +5531,18 @@ handle_single_display_spec (struct it *it, Lisp_Object spec, Lisp_Object object,
 	  || EQ (XCAR (spec), Qright_fringe))
       && CONSP (XCDR (spec)))
     {
-      if (it)
+      /* Text terminals have no fringes.  If we return here, POSITION
+	 has been advanced across the text with this property.  */
+      if (it && it->bidi_p)
 	{
-	  if (!FRAME_WINDOW_P (it->f))
-	    /* If we return here, POSITION has been advanced
-	       across the text with this property.  */
-	    {
-	      /* Synchronize the bidi iterator with POSITION.  This is
-		 needed because we are not going to push the iterator
-		 on behalf of this display property, so there will be
-		 no pop_it call to do this synchronization for us.  */
-	      if (it->bidi_p)
-		{
-		  it->position = *position;
-		  iterate_out_of_display_property (it);
-		  *position = it->position;
-		}
-	      return 1;
-	    }
+	  /* Synchronize the bidi iterator with POSITION.  This is
+	     needed because we are not going to push the iterator on
+	     behalf of this display property, so there will be no pop_it
+	     call to do this synchronization for us.  */
+	  it->position = *position;
+	  iterate_out_of_display_property (it);
+	  *position = it->position;
 	}
-      else if (!frame_window_p)
-	return 1;
-
       return 1;
     }
 
@@ -7593,9 +7383,7 @@ lookup_glyphless_char_display (int c, struct it *it)
 	glyphless_method = XCHAR_TABLE (Vglyphless_char_display)->extras[0];
 
       if (CONSP (glyphless_method))
-	glyphless_method = FRAME_WINDOW_P (it->f)
-	  ? XCAR (glyphless_method)
-	  : XCDR (glyphless_method);
+	glyphless_method = XCDR (glyphless_method);
     }
 
  retry:
@@ -9641,38 +9429,22 @@ move_it_in_display_line_to (struct it *it,
 
 	      if (/* Lines are continued.  */
 		  it->line_wrap != TRUNCATE
-		  && (/* And glyph doesn't fit on the line.  */
-		      new_x > it->last_visible_x
-		      /* Or it fits exactly and we're on a window
-			 system frame.  */
-		      || (new_x == it->last_visible_x
-			  && FRAME_WINDOW_P (it->f)
-			  && ((it->bidi_p && it->bidi_it.paragraph_dir == R2L)
-			      ? WINDOW_LEFT_FRINGE_WIDTH (it->w)
-			      : WINDOW_RIGHT_FRINGE_WIDTH (it->w))))
+		  /* And glyph doesn't fit on the line.  */
+		  && new_x > it->last_visible_x
 		  /* There is no line prefix, next to which the
 		     iterator _must_ produce a minimum of one actual
 		     glyph.  */
 		  && (!this_line_subject_to_line_prefix
 		      /* Or this is the second glyph to be produced
 			 beyond the confines of the line.  */
-		      || (i != 0
-			  && (x > it->last_visible_x
-			      || (x == it->last_visible_x
-				  && FRAME_WINDOW_P (it->f)
-				  && ((it->bidi_p
-				       && it->bidi_it.paragraph_dir == R2L)
-				      ? WINDOW_LEFT_FRINGE_WIDTH (it->w)
-				      : WINDOW_RIGHT_FRINGE_WIDTH (it->w)))))))
+		      || (i != 0 && x > it->last_visible_x)))
 		{
 		  bool moved_forward = false;
 
 		  if (/* IT->hpos == 0 (modulo line-number width) means
 			 the very first glyph doesn't fit on the line,
 			 e.g., a wide image.  */
-		      it->hpos == 0 + (it->lnum_width ? it->lnum_width + 2 : 0)
-		      || (new_x == it->last_visible_x
-			  && FRAME_WINDOW_P (it->f)))
+		      it->hpos == 0 + (it->lnum_width ? it->lnum_width + 2 : 0))
 		    {
 		      ++it->hpos;
 		      it->current_x = new_x;
@@ -9744,53 +9516,40 @@ move_it_in_display_line_to (struct it *it,
 			  if (IT_CHARPOS (*it) < CHARPOS (this_line_min_pos))
 			    SET_TEXT_POS (this_line_min_pos,
 					  IT_CHARPOS (*it), IT_BYTEPOS (*it));
-			  /* On graphical terminals, newlines may
-			     "overflow" into the fringe if
-			     overflow-newline-into-fringe is non-nil.
-			     On text terminals, and on graphical
-			     terminals with no right margin, newlines
-			     may overflow into the last glyph on the
-			     display line.*/
-			  if (!FRAME_WINDOW_P (it->f)
-			      || ((it->bidi_p
-				   && it->bidi_it.paragraph_dir == R2L)
-				  ? WINDOW_LEFT_FRINGE_WIDTH (it->w)
-				  : WINDOW_RIGHT_FRINGE_WIDTH (it->w)) == 0
-			      || IT_OVERFLOW_NEWLINE_INTO_FRINGE (it))
+			  /* Newlines may overflow into the last glyph
+			     on the display line.  */
+			  if (!get_next_display_element (it))
 			    {
-			      if (!get_next_display_element (it))
+			      result = MOVE_POS_MATCH_OR_ZV;
+			      break;
+			    }
+			  moved_forward = true;
+			  if (BUFFER_POS_REACHED_P ())
+			    {
+			      if (ITERATOR_AT_END_OF_LINE_P (it))
 				{
 				  result = MOVE_POS_MATCH_OR_ZV;
 				  break;
 				}
-			      moved_forward = true;
-			      if (BUFFER_POS_REACHED_P ())
+			      /* When word-wrapping IMAGES or
+				 STRETCHES which just fit on a line,
+				 do not return early, before the
+				 wrap point can be restored */
+			      else if ((prev_method != GET_FROM_STRETCH
+					&& prev_method != GET_FROM_IMAGE)
+				       || it->line_wrap != WORD_WRAP)
 				{
-				  if (ITERATOR_AT_END_OF_LINE_P (it))
-				    {
-				      result = MOVE_POS_MATCH_OR_ZV;
-				      break;
-				    }
-				  /* When word-wrapping IMAGES or
-				     STRETCHES which just fit on a line,
-				     do not return early, before the
-				     wrap point can be restored */
-				  else if ((prev_method != GET_FROM_STRETCH
-					    && prev_method != GET_FROM_IMAGE)
-					   || it->line_wrap != WORD_WRAP)
-				    {
-				      result = MOVE_LINE_CONTINUED;
-				      break;
-				    }
-				}
-			      if (ITERATOR_AT_END_OF_LINE_P (it)
-				  && (it->line_wrap != WORD_WRAP
-				      || wrap_it.sp < 0
-				      || IT_OVERFLOW_NEWLINE_INTO_FRINGE (it)))
-				{
-				  result = MOVE_NEWLINE_OR_CR;
+				  result = MOVE_LINE_CONTINUED;
 				  break;
 				}
+			    }
+			  if (ITERATOR_AT_END_OF_LINE_P (it)
+			      && (it->line_wrap != WORD_WRAP
+				  || wrap_it.sp < 0
+				  || IT_OVERFLOW_NEWLINE_INTO_FRINGE (it)))
+			    {
+			      result = MOVE_NEWLINE_OR_CR;
+			      break;
 			    }
 			}
 		    }
@@ -9977,47 +9736,21 @@ move_it_in_display_line_to (struct it *it,
       if (it->line_wrap == TRUNCATE
 	  && it->current_x >= it->last_visible_x)
 	{
-	  if (!FRAME_WINDOW_P (it->f)
-	      || ((it->bidi_p && it->bidi_it.paragraph_dir == R2L)
-		  ? WINDOW_LEFT_FRINGE_WIDTH (it->w)
-		  : WINDOW_RIGHT_FRINGE_WIDTH (it->w)) == 0
-	      || IT_OVERFLOW_NEWLINE_INTO_FRINGE (it))
-	    {
-	      bool at_eob_p = false;
+	  bool at_eob_p = false;
 
-	      if ((at_eob_p = !get_next_display_element (it))
-		  || BUFFER_POS_REACHED_P ()
-		  /* If we are past TO_CHARPOS, but never saw any
-		     character positions smaller than TO_CHARPOS,
-		     return MOVE_POS_MATCH_OR_ZV, like the
-		     unidirectional display did.  */
-		  || (it->bidi_p && (op & MOVE_TO_POS) != 0
-		      && !saw_smaller_pos
-		      && IT_CHARPOS (*it) > to_charpos))
-		{
-		  if (it->bidi_p
-		      && !BUFFER_POS_REACHED_P ()
-		      && !at_eob_p && closest_pos < ZV)
-		    {
-		      RESTORE_IT (it, &ppos_it, ppos_data);
-		      if (closest_pos != to_charpos)
-			move_it_in_display_line_to (it, closest_pos, -1,
-						    MOVE_TO_POS);
-		    }
-		  result = MOVE_POS_MATCH_OR_ZV;
-		  break;
-		}
-	      if (ITERATOR_AT_END_OF_LINE_P (it))
-		{
-		  result = MOVE_NEWLINE_OR_CR;
-		  break;
-		}
-	    }
-	  else if (it->bidi_p && (op & MOVE_TO_POS) != 0
-		   && !saw_smaller_pos
-		   && IT_CHARPOS (*it) > to_charpos)
+	  if ((at_eob_p = !get_next_display_element (it))
+	      || BUFFER_POS_REACHED_P ()
+	      /* If we are past TO_CHARPOS, but never saw any
+		 character positions smaller than TO_CHARPOS,
+		 return MOVE_POS_MATCH_OR_ZV, like the
+		 unidirectional display did.  */
+	      || (it->bidi_p && (op & MOVE_TO_POS) != 0
+		  && !saw_smaller_pos
+		  && IT_CHARPOS (*it) > to_charpos))
 	    {
-	      if (closest_pos < ZV)
+	      if (it->bidi_p
+		  && !BUFFER_POS_REACHED_P ()
+		  && !at_eob_p && closest_pos < ZV)
 		{
 		  RESTORE_IT (it, &ppos_it, ppos_data);
 		  if (closest_pos != to_charpos)
@@ -10025,6 +9758,11 @@ move_it_in_display_line_to (struct it *it,
 						MOVE_TO_POS);
 		}
 	      result = MOVE_POS_MATCH_OR_ZV;
+	      break;
+	    }
+	  if (ITERATOR_AT_END_OF_LINE_P (it))
+	    {
+	      result = MOVE_NEWLINE_OR_CR;
 	      break;
 	    }
 	  result = MOVE_LINE_TRUNCATED;
@@ -10396,25 +10134,6 @@ move_it_to (struct it *it, ptrdiff_t to_charpos, int to_x, int to_y, int to_vpos
 		{
 		  line_start_x = it->current_x + it->pixel_width
 		    - it->last_visible_x;
-		  if (FRAME_WINDOW_P (it->f))
-		    {
-		      struct face *face = FACE_FROM_ID (it->f, it->face_id);
-		      struct font *face_font = face->font;
-
-		      /* When display_line produces a continued line
-			 that ends in a TAB, it skips a tab stop that
-			 is closer than the font's space character
-			 width (see gui_produce_glyphs where it produces
-			 the stretch glyph which represents a TAB).
-			 We need to reproduce the same logic here.  */
-		      eassert (face_font);
-		      if (face_font)
-			{
-			  if (line_start_x < face_font->space_width)
-			    line_start_x
-			      += it->tab_width * face_font->space_width;
-			}
-		    }
 		  set_iterator_to_next (it, false);
 		}
 	    }
@@ -10445,8 +10164,7 @@ move_it_to (struct it *it, ptrdiff_t to_charpos, int to_x, int to_y, int to_vpos
      i.e. it is actually displayed on the next line, don't treat this
      stopping point as valid; move to the next line instead (unless
      that brings us offscreen).  */
-  if (!FRAME_WINDOW_P (it->f)
-      && op & MOVE_TO_POS
+  if (op & MOVE_TO_POS
       && IT_CHARPOS (*it) == to_charpos
       && it->what == IT_CHARACTER
       && it->nglyphs > 1
@@ -10640,27 +10358,7 @@ move_it_vertically_backward (struct it *it, int dy)
 	     and truncate-lines is nil.  That's the reason for
 	     treating terminal frames specially here.  */
 
-	  if (!FRAME_WINDOW_P (it->f))
-	    move_it_vertically (it, target_y - it->current_y);
-	  else
-	    {
-	      struct text_pos last_pos;
-	      int last_y, last_vpos;
-	      do
-		{
-		  last_pos = it->current.pos;
-		  last_y = it->current_y;
-		  last_vpos = it->vpos;
-		  move_it_by_lines (it, 1);
-		}
-	      while (target_y > it->current_y && IT_CHARPOS (*it) < ZV);
-	      if (it->current_y > target_y)
-		{
-		  reseat (it, last_pos, true);
-		  it->current_y = last_y;
-		  it->vpos = last_vpos;
-		}
-	    }
+	  move_it_vertically (it, target_y - it->current_y);
 	}
     }
 }
@@ -10716,23 +10414,6 @@ move_it_past_eol (struct it *it)
 void
 move_it_by_lines (struct it *it, ptrdiff_t dvpos)
 {
-
-  /* The commented-out optimization uses vmotion on terminals.  This
-     gives bad results, because elements like it->what, on which
-     callers such as pos_visible_p rely, aren't updated.  */
-  /* struct position pos;
-    if (!FRAME_WINDOW_P (it->f))
-    {
-      struct text_pos textpos;
-
-      pos = *vmotion (IT_CHARPOS (*it), dvpos, it->w);
-      SET_TEXT_POS (textpos, pos.bufpos, pos.bytepos);
-      reseat (it, textpos, true);
-      it->vpos += pos.vpos;
-      it->current_y += pos.vpos;
-    }
-    else */
-
   if (dvpos == 0)
     {
       /* DVPOS == 0 means move to the start of the screen line.  */
@@ -11925,8 +11606,6 @@ message3_frame_nolog (Lisp_Object m, struct frame *f)
       do_pending_window_change (false);
       echo_area_display (true);
       do_pending_window_change (false);
-      if (mbf && FRAME_TERMINAL (mbf)->frame_up_to_date_hook)
-	(*FRAME_TERMINAL (mbf)->frame_up_to_date_hook) (mbf);
 
       unbind_to (count, Qnil);
     }
@@ -12549,9 +12228,8 @@ resize_mini_window (struct window *w, bool exact_p)
 		     BUF_BEGV_BYTE (XBUFFER (w->contents)));
 
   /* Nil means don't try to resize.  */
-  if ((NILP (Vresize_mini_windows)
-       && (NILP (resize_mini_frames) || !FRAME_MINIBUF_ONLY_P (f)))
-      || (FRAME_X_P (f) && FRAME_OUTPUT_DATA (f) == NULL))
+  if (NILP (Vresize_mini_windows)
+      && (NILP (resize_mini_frames) || !FRAME_MINIBUF_ONLY_P (f)))
     return false;
 
   if (FRAME_MINIBUF_ONLY_P (f))
@@ -13009,14 +12687,6 @@ echo_area_display (bool update_frame_p)
 	      fset_redisplay (f);
 	      redisplay_internal ();
 	    }
-	  else if (FRAME_WINDOW_P (f))
-	    {
-	      /* Window configuration is the same as before.
-		 Can do with a display update of the echo area,
-		 unless we displayed some mode lines.  */
-	      update_single_window (w);
-	      flush_frame (f);
-	    }
 	  else
 	    {
 	      update_frame (f, true);
@@ -13408,7 +13078,7 @@ prepare_menu_bars (void)
       struct frame *sf = WINDOW_XFRAME (sw);
       struct frame *rf = NULL;
 
-      if (FRAME_PARENT_FRAME (sf) && !FRAME_WINDOW_P (sf)
+      if (FRAME_PARENT_FRAME (sf)
 	  && FRAME_MENU_BAR_LINES (sf) == 0
 	  && FRAME_MENU_BAR_LINES (rf = root_frame (sf)) != 0
 	  && NILP (Fdefault_value (Qtty_menu_open_use_tmm)))
@@ -13431,9 +13101,6 @@ prepare_menu_bars (void)
 	  struct window *w
 	    = sf == f ? sw : XWINDOW (FRAME_SELECTED_WINDOW (f));
 
-	  /* Ignore tooltip frame.  */
-	  if (FRAME_TOOLTIP_P (f))
-	    continue;
 
 	  if (some_windows
 	      && !f->redisplay
@@ -13455,7 +13122,7 @@ prepare_menu_bars (void)
       struct frame *sf = WINDOW_XFRAME (sw);
       struct frame *rf = NULL;
 
-      if (FRAME_PARENT_FRAME (sf) && !FRAME_WINDOW_P (sf)
+      if (FRAME_PARENT_FRAME (sf)
 	  && FRAME_MENU_BAR_LINES (sf) == 0
 	  && FRAME_MENU_BAR_LINES (rf = root_frame (sf)) != 0
 	  && NILP (Fdefault_value (Qtty_menu_open_use_tmm)))
@@ -13498,10 +13165,7 @@ update_menu_bar (struct frame *f, bool save_match_data, bool hooks_run, struct w
   if (inhibit_menubar_update)
     return hooks_run;
 
-  if (FRAME_WINDOW_P (f)
-      ?
-      FRAME_MENU_BAR_LINES (f) > 0
-      : FRAME_MENU_BAR_LINES (f) > 0)
+  if (FRAME_MENU_BAR_LINES (f) > 0)
     {
       /* If the user has switched buffers or windows, we need to
 	 recompute to reflect the new bindings.  But we'll
@@ -13596,7 +13260,7 @@ restore_selected_window (Lisp_Object window)
 	{
 	  struct frame *f = XFRAME (frame);
 
-	  if (!FRAME_PARENT_FRAME (f) && !FRAME_TOOLTIP_P (f))
+	  if (!FRAME_PARENT_FRAME (f))
 	    {
 	      selected_frame = frame;
 	      selected_window = FRAME_SELECTED_WINDOW (f);
@@ -14482,16 +14146,7 @@ overlay_arrow_at_row (struct it *it, struct glyph_row *row)
                  the end character positions of this row.  */
 	      (MATRIX_ROW_START_CHARPOS (row) <= arrow_marker_pos
 	       && arrow_marker_pos < MATRIX_ROW_END_CHARPOS (row))))
-	{
-	  if (FRAME_WINDOW_P (it->f)
-	      /* FIXME: if ROW->reversed_p is set, this should test
-		 the right fringe, not the left one.  */
-	      && WINDOW_LEFT_FRINGE_WIDTH (it->w) > 0)
-	    {
-	      return make_fixnum (-1); /* Use default arrow bitmap.  */
-	    }
-	  return overlay_arrow_string_or_property (var);
-	}
+	return overlay_arrow_string_or_property (var);
     }
 
   return Qnil;
@@ -14665,7 +14320,6 @@ redisplay_internal (void)
   specpdl_ref count = SPECPDL_INDEX ();
   record_unwind_protect_void (unwind_redisplay);
   redisplaying_p = true;
-  block_buffer_flips ();
   specbind (Qinhibit_free_realized_faces, Qnil);
 
   /* Record this function, so it appears on the profiler's backtraces.  */
@@ -15129,10 +14783,9 @@ redisplay_internal (void)
 	    }
 
 	retry_frame:
-	  if (FRAME_WINDOW_P (f) || is_tty_frame (f) || f == sf)
+	  if (is_tty_frame (f) || f == sf)
 	    {
-	      /* Only GC scrollbars when we redisplay the whole frame.  */
-	      bool gcscrollbars = f->redisplay || !REDISPLAY_SOME_P ();
+
 	      bool f_redisplay_flag = f->redisplay;
 
 	      /* The X error handler may have deleted that frame before
@@ -15144,10 +14797,6 @@ redisplay_internal (void)
 		  || (FRAME_TERMCAP_P (f) && !f->after_make_frame))
 		continue;
 
-	      /* Mark all the scroll bars to be removed; we'll redeem
-		 the ones we want when we redisplay their windows.  */
-	      if (gcscrollbars && FRAME_TERMINAL (f)->condemn_scroll_bars_hook)
-		FRAME_TERMINAL (f)->condemn_scroll_bars_hook (f);
 
 	      if (frame_redisplay_p (f))
 		{
@@ -15170,10 +14819,6 @@ redisplay_internal (void)
 	      if (!FRAME_LIVE_P (f))
 		continue;
 
-	      /* Any scroll bars which redisplay_windows should have
-		 nuked should now go away.  */
-	      if (gcscrollbars && FRAME_TERMINAL (f)->judge_scroll_bars_hook)
-		FRAME_TERMINAL (f)->judge_scroll_bars_hook (f);
 
 	      if (frame_redisplay_p (f))
 		{
@@ -15235,13 +14880,8 @@ redisplay_internal (void)
 		  STOP_POLLING;
 
 		  update_frame (f, false);
-		  /* On some platforms (at least MS-Windows), the
-		     scroll_run_hook called from scrolling_window
-		     called from update_frame could set the frame's
-		     garbaged flag, in which case we need to redisplay
-		     the frame.  Don't do that on TTY frames, since we
-		     need to keep the garbaged flag in that case when
-		     the frame has been resized.  */
+		  /* If update_frame set the frame's garbaged flag, we
+		     need to redisplay the frame.  */
                   if (FRAME_GARBAGED_P (f))
 		    {
 		      fset_redisplay (f);
@@ -15271,8 +14911,6 @@ redisplay_internal (void)
 	      f->redisplay = false;
 	      f->garbaged = false;
               mark_window_display_accurate (f->root_window, true);
-              if (FRAME_TERMINAL (f)->frame_up_to_date_hook)
-                FRAME_TERMINAL (f)->frame_up_to_date_hook (f);
             }
 	}
     }
@@ -15383,9 +15021,6 @@ redisplay_internal (void)
 
       /* Say overlay arrows are up to date.  */
       update_overlay_arrows (1);
-
-      if (FRAME_TERMINAL (sf)->frame_up_to_date_hook != 0)
-	FRAME_TERMINAL (sf)->frame_up_to_date_hook (sf);
     }
 
   update_mode_lines = 0;
@@ -15457,12 +15092,6 @@ redisplay_internal (void)
   RESUME_POLLING;
 }
 
-static void
-unwind_redisplay_preserve_echo_area (void)
-{
-  unblock_buffer_flips ();
-}
-
 /* Redisplay, but leave alone any recent echo area message unless
    another message has been requested in its place.
 
@@ -15479,12 +15108,6 @@ redisplay_preserve_echo_area (int from_where)
 {
   redisplay_trace ("redisplay_preserve_echo_area (%d)\n", from_where);
 
-  block_input ();
-  specpdl_ref count = SPECPDL_INDEX ();
-  record_unwind_protect_void (unwind_redisplay_preserve_echo_area);
-  block_buffer_flips ();
-  unblock_input ();
-
   if (!NILP (echo_area_buffer[1]))
     {
       /* We have a previously displayed message, but no current
@@ -15495,9 +15118,6 @@ redisplay_preserve_echo_area (int from_where)
     }
   else
     redisplay_internal ();
-
-  flush_frame (SELECTED_FRAME ());
-  unbind_to (count, Qnil);
 }
 
 
@@ -15507,7 +15127,6 @@ static void
 unwind_redisplay (void)
 {
   redisplaying_p = false;
-  unblock_buffer_flips ();
 }
 
 /* Function registered with record_unwind_protect before calling
@@ -15642,39 +15261,6 @@ disp_char_vector (struct Lisp_Char_Table *dp, int c)
   if (NILP (val))
     val = dp->defalt;
   return val;
-}
-
-static int buffer_flip_blocked_depth;
-
-static void
-block_buffer_flips (void)
-{
-  eassert (buffer_flip_blocked_depth >= 0);
-  buffer_flip_blocked_depth++;
-}
-
-static void
-unblock_buffer_flips (void)
-{
-  eassert (buffer_flip_blocked_depth > 0);
-  if (--buffer_flip_blocked_depth == 0)
-    {
-      Lisp_Object tail, frame;
-      block_input ();
-      FOR_EACH_FRAME (tail, frame)
-        {
-          struct frame *f = XFRAME (frame);
-          if (FRAME_TERMINAL (f)->buffer_flipping_unblocked_hook)
-            (*FRAME_TERMINAL (f)->buffer_flipping_unblocked_hook) (f);
-        }
-      unblock_input ();
-    }
-}
-
-bool
-buffer_flipping_blocked_p (void)
-{
-  return buffer_flip_blocked_depth > 0;
 }
 
 
@@ -15918,8 +15504,7 @@ set_cursor_from_row (struct window *w, struct glyph_row *row,
       /* Avoid placing the cursor on the last glyph of the row, where
 	 on terminal frames we hold the vertical border between
 	 adjacent windows.  */
-      if (!FRAME_WINDOW_P (WINDOW_XFRAME (w))
-	  && !WINDOW_RIGHTMOST_P (w)
+      if (!WINDOW_RIGHTMOST_P (w)
 	  && cursor == row->glyphs[LAST_AREA] - 1)
 	cursor--;
       x = -1;	/* will be computed below, at label compute_x */
@@ -17462,125 +17047,6 @@ try_cursor_movement (Lisp_Object window, struct text_pos startp,
 }
 
 
-void
-set_vertical_scroll_bar (struct window *w)
-{
-  ptrdiff_t start, end, whole;
-
-  /* Calculate the start and end positions for the current window.
-     At some point, it would be nice to choose between scrollbars
-     which reflect the whole buffer size, with special markers
-     indicating narrowing, and scrollbars which reflect only the
-     visible region.
-
-     Note that mini-buffers sometimes aren't displaying any text.  */
-  if (!MINI_WINDOW_P (w)
-      || (w == XWINDOW (minibuf_window)
-	  && NILP (echo_area_buffer[0])))
-    {
-      struct buffer *buf = XBUFFER (w->contents);
-
-      whole = BUF_ZV (buf) - BUF_BEGV (buf);
-      start = marker_position (w->start) - BUF_BEGV (buf);
-      end = BUF_Z (buf) - w->window_end_pos - BUF_BEGV (buf);
-
-      /* If w->window_end_pos cannot be trusted, recompute it "the
-	 hard way".  But don't bother to be too accurate when
-	 long-line shortcuts are in effect.  */
-      if (!w->window_end_valid && !buf->long_line_optimizations_p)
-	{
-	  struct it it;
-	  struct text_pos start_pos;
-	  struct buffer *obuf = current_buffer;
-	  /* When we display the scroll bar of a mini-window,
-	     current_buffer is not guaranteed to be the mini-window's
-	     buffer, see the beginning of redisplay_window.  */
-	  set_buffer_internal_1 (XBUFFER (w->contents));
-	  SET_TEXT_POS_FROM_MARKER (start_pos, w->start);
-	  start_display (&it, w, start_pos);
-	  move_it_to (&it, -1, it.last_visible_x, window_box_height (w), -1,
-		      MOVE_TO_X | MOVE_TO_Y);
-	  end -= (BUF_Z (buf) - IT_CHARPOS (it)) - w->window_end_pos;
-	  set_buffer_internal_1 (obuf);
-	}
-
-      if (end < start)
-	end = start;
-      if (whole < (end - start))
-	whole = end - start;
-    }
-  else
-    start = end = whole = 0;
-
-  /* Indicate what this scroll bar ought to be displaying now.  */
-  if (FRAME_TERMINAL (XFRAME (w->frame))->set_vertical_scroll_bar_hook)
-    (*FRAME_TERMINAL (XFRAME (w->frame))->set_vertical_scroll_bar_hook)
-      (w, end - start, whole, start);
-}
-
-
-void
-set_horizontal_scroll_bar (struct window *w)
-{
-  int start, end, whole, portion;
-
-  if (!MINI_WINDOW_P (w) || EQ (w->horizontal_scroll_bar_type, Qbottom))
-    {
-      struct buffer *b = XBUFFER (w->contents);
-      struct buffer *old_buffer = NULL;
-      struct it it;
-      struct text_pos startp;
-
-      if (b != current_buffer)
-	{
-	  old_buffer = current_buffer;
-	  set_buffer_internal (b);
-	}
-
-      SET_TEXT_POS_FROM_MARKER (startp, w->start);
-      start_display (&it, w, startp);
-      it.last_visible_x = INT_MAX;
-      whole = move_it_to (&it, -1, INT_MAX, window_box_height (w), -1,
-			  MOVE_TO_X | MOVE_TO_Y);
-      /* whole = move_it_to (&it, w->window_end_pos, INT_MAX,
-			  window_box_height (w), -1,
-			  MOVE_TO_POS | MOVE_TO_X | MOVE_TO_Y); */
-
-      start = w->hscroll * FRAME_COLUMN_WIDTH (WINDOW_XFRAME (w));
-      end = start + window_box_width (w, TEXT_AREA);
-      portion = end - start;
-      /* After enlarging a horizontally scrolled window such that it
-	 gets at least as wide as the text it contains, make sure that
-	 the thumb doesn't fill the entire scroll bar so we can still
-	 drag it back to see the entire text.  */
-      whole = max (whole, end);
-
-      if (it.bidi_p)
-	{
-	  Lisp_Object pdir;
-
-	  pdir = Fcurrent_bidi_paragraph_direction (Qnil);
-	  if (EQ (pdir, Qright_to_left))
-	    {
-	      start = whole - end;
-	      end = start + portion;
-	    }
-	}
-
-      if (old_buffer)
-	set_buffer_internal (old_buffer);
-    }
-  else
-    start = end = whole = portion = 0;
-
-  w->hscroll_whole = whole;
-
-  /* Indicate what this scroll bar ought to be displaying now.  */
-  if (FRAME_TERMINAL (XFRAME (w->frame))->set_horizontal_scroll_bar_hook)
-    (*FRAME_TERMINAL (XFRAME (w->frame))->set_horizontal_scroll_bar_hook)
-      (w, portion, whole, start);
-}
-
 /* Subroutine of redisplay_window, to determine whether a window-start
    point STARTP of WINDOW should be rejected.  */
 static bool
@@ -17603,7 +17069,7 @@ window_start_acceptable_p (Lisp_Object window, ptrdiff_t startp)
   /* Is STARTP covered by a replacing 'display' property?  */
   if (!NILP (disp_spec = Fget_char_property (startpos, Qdisplay, window))
       && handle_display_spec (NULL, disp_spec, Qnil, Qnil, &ignored, startp,
-			      FRAME_WINDOW_P (f)) > 0)
+			      tty_graphics_p (f)) > 0)
     return false;
 
   return true;
@@ -17682,7 +17148,7 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
   struct it it;
   /* Record it now because it's overwritten.  */
   bool current_matrix_up_to_date_p = false;
-  bool used_current_matrix_p = false;
+
   bool temp_scroll_step = false;
   specpdl_ref count = SPECPDL_INDEX ();
   int rc;
@@ -17735,7 +17201,7 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
 	    goto finish_menu_bars;
 	  else
 	    /* We've already displayed the echo area glyphs in this window.  */
-	    goto finish_scroll_bars;
+	    goto finish;
 	}
       else if ((w != XWINDOW (minibuf_window)
 		|| minibuf_level == 0)
@@ -17755,7 +17221,7 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
 	       y < yb;
 	       y += row->height, ++row)
 	    blank_row (w, row, y);
-	  goto finish_scroll_bars;
+	  goto finish;
 	}
       else if (minibuf_level >= 1 && NILP (resize_mini_frames))
 	{
@@ -18153,7 +17619,6 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
       switch (rc)
 	{
 	case CURSOR_MOVEMENT_SUCCESS:
-	  used_current_matrix_p = true;
 	  goto done;
 
 	case CURSOR_MOVEMENT_MUST_SCROLL:
@@ -18264,23 +17729,13 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
 
       /* Try to redisplay starting at same place as before.
          If point has not moved off frame, accept the results.  */
-      if (!current_matrix_up_to_date_p
-	  /* Don't use try_window_reusing_current_matrix in this case
-	     because a window scroll function can have changed the
-	     buffer.  */
-	  || !NILP (Vwindow_scroll_functions)
-	  || MINI_WINDOW_P (w)
-	  || !(used_current_matrix_p
-	       = try_window_reusing_current_matrix (w)))
-	{
-	  IF_DEBUG (debug_method_add (w, "1"));
-	  clear_glyph_matrix (w->desired_matrix);
-	  if (try_window (window, startp, TRY_WINDOW_CHECK_MARGINS) < 0)
-	    /* -1 means we need to scroll.
-	       0 means we need new matrices, but fonts_changed
-	       is set in that case, so we will detect it below.  */
-	    goto try_to_scroll;
-	}
+      IF_DEBUG (debug_method_add (w, "1"));
+      clear_glyph_matrix (w->desired_matrix);
+      if (try_window (window, startp, TRY_WINDOW_CHECK_MARGINS) < 0)
+	/* -1 means we need to scroll.
+	   0 means we need new matrices, but fonts_changed
+	   is set in that case, so we will detect it below.  */
+	goto try_to_scroll;
 
       if (f->fonts_changed)
 	goto need_larger_matrices;
@@ -18472,24 +17927,13 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
   /* Run scroll hooks.  */
   startp = run_window_scroll_functions (window, it.current.pos);
 
-  /* We invoke try_window and try_window_reusing_current_matrix below,
-     and they manipulate the bidi cache.  Save and restore the cache
-     state of our iterator, so we could continue using it after that.  */
+  /* We invoke try_window below, and it manipulates the bidi cache.
+     Save and restore the cache state of our iterator, so we could
+     continue using it after that.  */
   itdata = bidi_shelve_cache ();
 
   /* Redisplay the window.  */
-  use_desired_matrix = false;
-  if (!current_matrix_up_to_date_p
-      || windows_or_buffers_changed
-      || f->cursor_type_changed
-      /* Don't use try_window_reusing_current_matrix in this case
-	 because it can have changed the buffer.  */
-      || !NILP (Vwindow_scroll_functions)
-      || !just_this_one_p
-      || MINI_WINDOW_P (w)
-      || !(used_current_matrix_p
-	   = try_window_reusing_current_matrix (w)))
-    use_desired_matrix = (try_window (window, startp, 0) == 1);
+  use_desired_matrix = (try_window (window, startp, 0) == 1);
 
   bidi_unshelve_cache (itdata, false);
 
@@ -18654,7 +18098,6 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
 	  (b) we do a frame-based redisplay.  This is a consequence
 	  of how inverted lines are drawn in frame-based redisplay.  */
        || (!just_this_one_p
-	   && !FRAME_WINDOW_P (f)
 	   && !WINDOW_FULL_WIDTH_P (w))
        /* Line number to display.  */
        || w->base_line_pos > 0
@@ -18721,55 +18164,27 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
      bar, tool bar, tab-bar, and the frame's title.  */
   if (update_mode_line && EQ (FRAME_SELECTED_WINDOW (f), window))
     {
-      if (FRAME_WINDOW_P (f))
-	{
-	  if (FRAME_MENU_BAR_LINES (f) > 0)
-	    display_menu_bar (w);
-	}
-      else
-	{
-	  struct frame *rf = NULL;
+      struct frame *rf = NULL;
 
-	  if (FRAME_PARENT_FRAME (f)
-	      && FRAME_MENU_BAR_LINES (f) == 0
-	      && FRAME_MENU_BAR_LINES (rf = root_frame (f)) != 0
-	      && NILP (Fdefault_value (Qtty_menu_open_use_tmm)))
-	    /* If F is a tty child frame without menu bar, that frame's root
-	       frame has a menu bar and 'tty-menu-open-use-tmm' is nil,
-	       display the menu bar of the root frame's selected window.  */
-	    display_menu_bar (XWINDOW (FRAME_SELECTED_WINDOW (rf)));
-	  else if (FRAME_MENU_BAR_LINES (f) > 0)
-	    display_menu_bar (w);
-	}
+      if (FRAME_PARENT_FRAME (f)
+	  && FRAME_MENU_BAR_LINES (f) == 0
+	  && FRAME_MENU_BAR_LINES (rf = root_frame (f)) != 0
+	  && NILP (Fdefault_value (Qtty_menu_open_use_tmm)))
+	/* If F is a tty child frame without menu bar, that frame's root
+	   frame has a menu bar and 'tty-menu-open-use-tmm' is nil,
+	   display the menu bar of the root frame's selected window.  */
+	display_menu_bar (XWINDOW (FRAME_SELECTED_WINDOW (rf)));
+      else if (FRAME_MENU_BAR_LINES (f) > 0)
+	display_menu_bar (w);
 
       if ((FRAME_TAB_BAR_LINES (f) > 0))
         display_tab_bar (w);
     }
 
   /* We go to this label, with fonts_changed set, if it is
-     necessary to try again using larger glyph matrices.
-     We have to redeem the scroll bar even in this case,
-     because the loop in redisplay_internal expects that.  */
+     necessary to try again using larger glyph matrices.  */
  need_larger_matrices:
-  ;
- finish_scroll_bars:
-
-   if (WINDOW_HAS_VERTICAL_SCROLL_BAR (w) || WINDOW_HAS_HORIZONTAL_SCROLL_BAR (w))
-    {
-      if (WINDOW_HAS_VERTICAL_SCROLL_BAR (w))
-	/* Set the thumb's position and size.  */
-	set_vertical_scroll_bar (w);
-
-      if (WINDOW_HAS_HORIZONTAL_SCROLL_BAR (w))
-	/* Set the thumb's position and size.  */
-	set_horizontal_scroll_bar (w);
-
-      /* Note that we actually used the scroll bar attached to this
-	 window, so it shouldn't be deleted at the end of redisplay.  */
-      if (FRAME_TERMINAL (f)->redeem_scroll_bar_hook)
-        (*FRAME_TERMINAL (f)->redeem_scroll_bar_hook) (w);
-    }
-
+ finish:
   /* Restore current_buffer and value of point in it.  The window
      update may have changed the buffer, so first make sure `opoint'
      is still valid (Bug#6177).  */
@@ -18864,7 +18279,7 @@ try_window (Lisp_Object window, struct text_pos pos, int flags)
 
   /* Don't let the cursor end in the scroll margins.  However, when
      the window is vscrolled, we leave it to vscroll to handle the
-     margins, see window_scroll_pixel_based.  */
+     margins.  */
   if ((flags & TRY_WINDOW_CHECK_MARGINS)
       && w->vscroll == 0
       && !MINI_WINDOW_P (w))
@@ -18926,454 +18341,6 @@ try_window (Lisp_Object window, struct text_pos pos, int flags)
     Window redisplay reusing current matrix when buffer has not changed
  ************************************************************************/
 
-/* Try redisplay of window W showing an unchanged buffer with a
-   different window start than the last time it was displayed by
-   reusing its current matrix.  Value is true if successful.
-   W->start is the new window start.  */
-
-static bool
-try_window_reusing_current_matrix (struct window *w)
-{
-  struct frame *f = XFRAME (w->frame);
-
-  /* If this is a window on a tty root frame displaying a child frame,
-     the current matrix of W may contain glyphs of that child frame,
-     so this method is not safe to use.  */
-  if (is_tty_root_frame_with_visible_child (f))
-    return false;
-
-  struct glyph_row *bottom_row;
-  struct it it;
-  struct run run;
-  struct text_pos start, new_start;
-  int nrows_scrolled, i;
-  struct glyph_row *last_text_row;
-  struct glyph_row *last_reused_text_row;
-  struct glyph_row *start_row;
-  int start_vpos, min_y, max_y;
-
-#ifdef GLYPH_DEBUG
-  if (inhibit_try_window_reusing)
-    return false;
-#endif
-
-  if (/* This function doesn't handle terminal frames.  */
-      !FRAME_WINDOW_P (f)
-      /* Don't try to reuse the display if windows have been split
-	 or such.  */
-      || windows_or_buffers_changed
-      || f->cursor_type_changed
-      /* This function cannot handle buffers where the overlay arrow
-	 is shown on the fringes, because if the arrow position
-	 changes, we cannot just reuse the current matrix.  */
-      || overlay_arrow_in_current_buffer_p ())
-    return false;
-
-  /* Can't do this if showing trailing whitespace.  */
-  if (!NILP (Vshow_trailing_whitespace))
-    return false;
-
-  /* If top-line visibility has changed, give up.  */
-  if (!w->current_matrix->header_line_p
-      && (window_wants_tab_line (w)
-	  != MATRIX_TAB_LINE_ROW (w->current_matrix)->mode_line_p))
-    return false;
-
-  /* If top-line visibility has changed, give up.  */
-  if (window_wants_header_line (w)
-      != MATRIX_HEADER_LINE_ROW (w->current_matrix)->mode_line_p)
-    return false;
-
-  /* Give up if old or new display is scrolled vertically.  We could
-     make this function handle this, but right now it doesn't.  */
-  start_row = MATRIX_FIRST_TEXT_ROW (w->current_matrix);
-  if (w->vscroll || MATRIX_ROW_PARTIALLY_VISIBLE_P (w, start_row))
-    return false;
-
-  /* Clear the desired matrix for the display below.  */
-  clear_glyph_matrix (w->desired_matrix);
-
-  /* Give up if line numbers are being displayed, because reusing the
-     current matrix might use the wrong width for line-number
-     display.  */
-  if (!NILP (Vdisplay_line_numbers))
-    return false;
-
-  /* Can't scroll the display of w32 GUI frames when position of point
-     is indicated by the system caret, because scrolling the display
-     will then "copy" the pixels used by the caret.  */
-
-  /* The variable new_start now holds the new window start.  The old
-     start `start' can be determined from the current matrix.  */
-  SET_TEXT_POS_FROM_MARKER (new_start, w->start);
-  start = start_row->minpos;
-  start_vpos = MATRIX_ROW_VPOS (start_row, w->current_matrix);
-
-  if (CHARPOS (new_start) <= CHARPOS (start))
-    {
-      /* Don't use this method if the display starts with an ellipsis
-	 displayed for invisible text.  It's not easy to handle that case
-	 below, and it's certainly not worth the effort since this is
-	 not a frequent case.  */
-      if (in_ellipses_for_invisible_text_p (&start_row->start, w))
-	return false;
-
-      IF_DEBUG (debug_method_add (w, "twu1"));
-
-      /* Display up to a row that can be reused.  The variable
-	 last_text_row is set to the last row displayed that displays
-	 text.  Note that it.vpos == 0 if or if not there is a
-         header-line; it's not the same as the MATRIX_ROW_VPOS!  */
-      start_display (&it, w, new_start);
-
-      /* After skipping invisible text, we might reach the end position
-	 of the first row before displaying strings or a display-table
-	 entry belonging to that row.  This can happen, for example,
-	 when window-start is in invisible text that is immediately
-	 followed by an overlay string with an embedded newline Buffer
-	 positions cannot reliably identify a reusable row in that case,
-	 so we cannot use this method.  (Bug#82054).  */
-      if (IT_CHARPOS (it) > CHARPOS (start)
-	  && IT_CHARPOS (it) >= CHARPOS (start_row->end.pos))
-	return false;
-
-      w->cursor.vpos = -1;
-      last_text_row = last_reused_text_row = NULL;
-
-      while (it.current_y < it.last_visible_y && !f->fonts_changed)
-	{
-	  /* If we have reached into the characters in the START row,
-	     that means the line boundaries have changed.  So we
-	     can't start copying with the row START.  Maybe it will
-	     work to start copying with the following row.  */
-	  while (IT_CHARPOS (it) > CHARPOS (start))
-	    {
-	      /* Advance to the next row as the "start".  */
-	      start_row++;
-	      start = start_row->minpos;
-	      /* If there are no more rows to try, or just one, give up.  */
-	      if (start_row == MATRIX_MODE_LINE_ROW (w->current_matrix) - 1
-		  || w->vscroll || MATRIX_ROW_PARTIALLY_VISIBLE_P (w, start_row)
-		  || CHARPOS (start) == ZV)
-		{
-		  clear_glyph_matrix (w->desired_matrix);
-		  return false;
-		}
-
-	      start_vpos = MATRIX_ROW_VPOS (start_row, w->current_matrix);
-	    }
-	  /* If we have reached alignment, we can copy the rest of the
-	     rows.  */
-	  if (IT_CHARPOS (it) == CHARPOS (start)
-	      /* Don't accept "alignment" inside a display vector,
-		 since start_row could have started in the middle of
-		 that same display vector (thus their character
-		 positions match), and we have no way of telling if
-		 that is the case.  */
-	      && it.current.dpvec_index < 0)
-	    break;
-
-	  it.glyph_row->reversed_p = false;
-	  if (display_line (&it, -1))
-	    last_text_row = it.glyph_row - 1;
-
-	}
-
-      /* A value of current_y < last_visible_y means that we stopped
-	 at the previous window start, which in turn means that we
-	 have at least one reusable row.  */
-      if (it.current_y < it.last_visible_y)
-	{
-	  struct glyph_row *row;
-
-	  /* IT.vpos always starts from 0; it counts text lines.  */
-	  nrows_scrolled = it.vpos - (start_row - MATRIX_FIRST_TEXT_ROW (w->current_matrix));
-
-	  /* Find PT if not already found in the lines displayed.  */
-	  if (w->cursor.vpos < 0)
-	    {
-	      int dy = it.current_y - start_row->y;
-
-	      row = MATRIX_FIRST_TEXT_ROW (w->current_matrix);
-	      row = row_containing_pos (w, PT, row, NULL, dy);
-	      if (row)
-		set_cursor_from_row (w, row, w->current_matrix, 0, 0,
-				     dy, nrows_scrolled);
-	      else
-		{
-		  clear_glyph_matrix (w->desired_matrix);
-		  return false;
-		}
-	    }
-
-	  /* Scroll the display.  Do it before the current matrix is
-	     changed.  The problem here is that update has not yet
-	     run, i.e. part of the current matrix is not up to date.
-	     scroll_run_hook will clear the cursor, and use the
-	     current matrix to get the height of the row the cursor is
-	     in.  */
-	  run.current_y = start_row->y;
-	  run.desired_y = it.current_y;
-	  run.height = it.last_visible_y - it.current_y;
-
-	  if (run.height > 0 && run.current_y != run.desired_y)
-	    {
-	    }
-
-	  /* Shift current matrix down by nrows_scrolled lines.  */
-	  bottom_row = MATRIX_BOTTOM_TEXT_ROW (w->current_matrix, w);
-	  rotate_matrix (w->current_matrix,
-			 start_vpos,
-			 MATRIX_ROW_VPOS (bottom_row, w->current_matrix),
-			 nrows_scrolled);
-
-	  /* Disable lines that must be updated.  */
-	  for (i = 0; i < nrows_scrolled; ++i)
-	    (start_row + i)->enabled_p = false;
-
-	  /* Re-compute Y positions.  */
-	  min_y = WINDOW_TAB_LINE_HEIGHT (w) + WINDOW_HEADER_LINE_HEIGHT (w);
-	  max_y = it.last_visible_y;
-	  for (row = start_row + nrows_scrolled;
-	       row < bottom_row;
-	       ++row)
-	    {
-	      row->y = it.current_y;
-	      row->visible_height = row->height;
-
-	      if (row->y < min_y)
-		row->visible_height -= min_y - row->y;
-	      if (row->y + row->height > max_y)
-		row->visible_height -= row->y + row->height - max_y;
-	      if (row->fringe_bitmap_periodic_p)
-		row->redraw_fringe_bitmaps_p = true;
-
-	      it.current_y += row->height;
-
-	      if (MATRIX_ROW_DISPLAYS_TEXT_P (row))
-		last_reused_text_row = row;
-	      if (MATRIX_ROW_BOTTOM_Y (row) >= it.last_visible_y)
-		break;
-	    }
-
-	  /* Disable lines in the current matrix which are now
-	     below the window.  */
-	  for (++row; row < bottom_row; ++row)
-	    row->enabled_p = row->mode_line_p = row->tab_line_p = false;
-	}
-
-      /* Update window_end_pos etc.; last_reused_text_row is the last
-	 reused row from the current matrix containing text, if any.
-	 The value of last_text_row is the last displayed line
-	 containing text.  */
-      if (last_reused_text_row)
-	adjust_window_ends (w, last_reused_text_row, true);
-      else if (last_text_row)
-	adjust_window_ends (w, last_text_row, false);
-      else
-	{
-	  /* This window must be completely empty.  */
-	  w->window_end_bytepos = Z_BYTE - ZV_BYTE;
-	  w->window_end_pos = Z - ZV;
-	  w->window_end_vpos = 0;
-	}
-      w->window_end_valid = false;
-
-      /* Update hint: don't try scrolling again in update_window.  */
-      w->desired_matrix->no_scrolling_p = true;
-
-#ifdef GLYPH_DEBUG
-      debug_method_add (w, "try_window_reusing_current_matrix 1");
-#endif
-      return true;
-    }
-  else if (CHARPOS (new_start) > CHARPOS (start))
-    {
-      struct glyph_row *pt_row, *row;
-      struct glyph_row *first_reusable_row;
-      struct glyph_row *first_row_to_display;
-      int dy;
-      int yb = window_text_bottom_y (w);
-
-      /* Find the row starting at new_start, if there is one.  Don't
-	 reuse a partially visible line at the end.  */
-      first_reusable_row = start_row;
-      while (first_reusable_row->enabled_p
-	     && MATRIX_ROW_BOTTOM_Y (first_reusable_row) < yb
-	     && (MATRIX_ROW_START_CHARPOS (first_reusable_row)
-		 < CHARPOS (new_start)))
-	++first_reusable_row;
-
-      /* Give up if there is no row to reuse.  */
-      if (MATRIX_ROW_BOTTOM_Y (first_reusable_row) >= yb
-	  || !first_reusable_row->enabled_p
-	  || (MATRIX_ROW_START_CHARPOS (first_reusable_row)
-	      != CHARPOS (new_start)))
-	return false;
-
-      /* We can reuse fully visible rows beginning with
-         first_reusable_row to the end of the window.  Set
-         first_row_to_display to the first row that cannot be reused.
-         Set pt_row to the row containing point, if there is any.  */
-      pt_row = NULL;
-      for (first_row_to_display = first_reusable_row;
-	   MATRIX_ROW_BOTTOM_Y (first_row_to_display) < yb;
-	   ++first_row_to_display)
-	{
-	  if (PT >= MATRIX_ROW_START_CHARPOS (first_row_to_display)
-	      && (PT < MATRIX_ROW_END_CHARPOS (first_row_to_display)
-		  || (PT == MATRIX_ROW_END_CHARPOS (first_row_to_display)
-		      && first_row_to_display->ends_at_zv_p
-		      && pt_row == NULL)))
-	    pt_row = first_row_to_display;
-	}
-
-      if (first_row_to_display->y >= yb)
-	return false;
-
-      /* Start displaying at the start of first_row_to_display.  */
-      init_to_row_start (&it, w, first_row_to_display);
-
-      nrows_scrolled = (MATRIX_ROW_VPOS (first_reusable_row, w->current_matrix)
-			- start_vpos);
-      it.vpos = (MATRIX_ROW_VPOS (first_row_to_display, w->current_matrix)
-		 - nrows_scrolled);
-      it.current_y = (first_row_to_display->y - first_reusable_row->y
-		      + WINDOW_TAB_LINE_HEIGHT (w) + WINDOW_HEADER_LINE_HEIGHT (w));
-
-      /* Display lines beginning with first_row_to_display in the
-         desired matrix.  Set last_text_row to the last row displayed
-         that displays text.  */
-      it.glyph_row = MATRIX_ROW (w->desired_matrix, it.vpos);
-      if (pt_row == NULL)
-	w->cursor.vpos = -1;
-      last_text_row = NULL;
-      while (it.current_y < it.last_visible_y && !f->fonts_changed)
-	if (display_line (&it, w->cursor.vpos))
-	  last_text_row = it.glyph_row - 1;
-
-      /* If point is in a reused row, adjust y and vpos of the cursor
-	 position.  */
-      if (pt_row)
-	{
-	  w->cursor.vpos -= nrows_scrolled;
-	  w->cursor.y -= first_reusable_row->y - start_row->y;
-	}
-
-      /* Give up if point isn't in a row displayed or reused.  (This
-	 also handles the case where w->cursor.vpos < nrows_scrolled
-	 after the calls to display_line, which can happen with scroll
-	 margins.  See bug#1295.)  */
-      if (w->cursor.vpos < 0)
-	{
-	  clear_glyph_matrix (w->desired_matrix);
-	  return false;
-	}
-
-      /* Scroll the display.  */
-      run.current_y = first_reusable_row->y;
-      run.desired_y = WINDOW_TAB_LINE_HEIGHT (w) + WINDOW_HEADER_LINE_HEIGHT (w);
-      run.height = it.last_visible_y - run.current_y;
-      dy = run.current_y - run.desired_y;
-
-      if (run.height)
-	{
-	}
-
-      /* Adjust Y positions of reused rows.  */
-      bottom_row = MATRIX_BOTTOM_TEXT_ROW (w->current_matrix, w);
-      min_y = WINDOW_TAB_LINE_HEIGHT (w) + WINDOW_HEADER_LINE_HEIGHT (w);
-      max_y = it.last_visible_y;
-      for (row = first_reusable_row; row < first_row_to_display; ++row)
-	{
-	  row->y -= dy;
-	  row->visible_height = row->height;
-	  if (row->y < min_y)
-	    row->visible_height -= min_y - row->y;
-	  if (row->y + row->height > max_y)
-	    row->visible_height -= row->y + row->height - max_y;
-	  if (row->fringe_bitmap_periodic_p)
-	    row->redraw_fringe_bitmaps_p = true;
-	}
-
-      /* Scroll the current matrix.  */
-      eassert (nrows_scrolled > 0);
-      rotate_matrix (w->current_matrix,
-		     start_vpos,
-		     MATRIX_ROW_VPOS (bottom_row, w->current_matrix),
-		     -nrows_scrolled);
-
-      /* Disable rows not reused.  */
-      for (row -= nrows_scrolled; row < bottom_row; ++row)
-	row->enabled_p = false;
-
-      /* Point may have moved to a different line, so we cannot assume that
-	 the previous cursor position is valid; locate the correct row.  */
-      if (pt_row)
-	{
-	  for (row = MATRIX_ROW (w->current_matrix, w->cursor.vpos);
-	       row < bottom_row
-		 && PT >= MATRIX_ROW_END_CHARPOS (row)
-		 && !row->ends_at_zv_p;
-	       row++)
-	    {
-	      w->cursor.vpos++;
-	      w->cursor.y = row->y;
-	    }
-	  if (row < bottom_row)
-	    {
-	      /* Can't simply scan the row for point with
-		 bidi-reordered glyph rows.  Let set_cursor_from_row
-		 figure out where to put the cursor, and if it fails,
-		 give up.  */
-	      if (!NILP (BVAR (XBUFFER (w->contents), bidi_display_reordering)))
-		{
-		  if (!set_cursor_from_row (w, row, w->current_matrix,
-					    0, 0, 0, 0))
-		    {
-		      clear_glyph_matrix (w->desired_matrix);
-		      return false;
-		    }
-		}
-	      else
-		{
-		  struct glyph *glyph = row->glyphs[TEXT_AREA] + w->cursor.hpos;
-		  struct glyph *end = row->glyphs[TEXT_AREA] + row->used[TEXT_AREA];
-
-		  for (; glyph < end
-			 && (!BUFFERP (glyph->object)
-			     || glyph->charpos < PT);
-		       glyph++)
-		    {
-		      w->cursor.hpos++;
-		      w->cursor.x += glyph->pixel_width;
-		    }
-		}
-	    }
-	}
-
-      /* Adjust window end.  A null value of last_text_row means that
-	 the window end is in reused rows which in turn means that
-	 only its vpos can have changed.  */
-      if (last_text_row)
-	adjust_window_ends (w, last_text_row, false);
-      else
-	w->window_end_vpos -= nrows_scrolled;
-
-      w->window_end_valid = false;
-      w->desired_matrix->no_scrolling_p = true;
-
-#ifdef GLYPH_DEBUG
-      debug_method_add (w, "try_window_reusing_current_matrix 2");
-#endif
-      return true;
-    }
-
-  return false;
-}
-
-
-
 /************************************************************************
    Window redisplay reusing current matrix when buffer has changed
  ************************************************************************/
@@ -19555,8 +18522,7 @@ find_first_unchanged_at_end_row (struct window *w,
 /* Make sure that glyph rows in the current matrix of window W
    reference the same glyph memory as corresponding rows in the
    frame's frame matrix.  This function is called after scrolling W's
-   current matrix on a terminal frame in try_window_id and
-   try_window_reusing_current_matrix.  */
+   current matrix on a terminal frame in try_window_id.  */
 
 static void
 sync_frame_with_window_matrix_rows (struct window *w)
@@ -19568,7 +18534,6 @@ sync_frame_with_window_matrix_rows (struct window *w)
      must have a frame matrix.  */
   eassert (BUFFERP (w->contents));
   eassert (WINDOW_FULL_WIDTH_P (w));
-  eassert (!FRAME_WINDOW_P (f));
 
   /* If W is a full-width window, glyph pointers in W's current matrix
      have, by definition, to be the same as glyph pointers in the
@@ -19787,11 +18752,10 @@ try_window_id (struct window *w)
       || current_buffer->prevent_redisplay_optimizations_p)
     GIVE_UP (3);
 
-  /* Window must either use window-based redisplay or be full width.  */
-  if (!FRAME_WINDOW_P (f)
-      && (FRAME_INITIAL_P (f)
-	  || !FRAME_LINE_INS_DEL_OK (f)
-	  || !WINDOW_FULL_WIDTH_P (w)))
+  /* Window must be full width.  */
+  if (FRAME_INITIAL_P (f)
+      || !FRAME_LINE_INS_DEL_OK (f)
+      || !WINDOW_FULL_WIDTH_P (w))
     GIVE_UP (4);
 
   /* Give up if point is known NOT to appear in W.  */
@@ -20276,61 +19240,54 @@ try_window_id (struct window *w)
      found.  */
   if (dy && run.height)
     {
-      update_begin (f);
 
-      if (FRAME_WINDOW_P (f))
+      /* DVPOS gives the number of lines to scroll by; DVPOS < 0
+	 means scroll up.  */
+      int from_vpos
+	= MATRIX_ROW_VPOS (first_unchanged_at_end_row, w->current_matrix);
+      int from = WINDOW_TOP_EDGE_LINE (w) + from_vpos;
+      int end = (WINDOW_TOP_EDGE_LINE (w)
+		 + window_wants_tab_line (w)
+		 + window_wants_header_line (w)
+		 + window_internal_height (w));
+
+      gui_clear_window_mouse_face (w);
+
+      /* Perform the operation on the screen.  */
+      if (dvpos > 0)
 	{
+	  /* Scroll last_unchanged_at_beg_row to the end of the
+	     window down dvpos lines.  */
+	  set_terminal_window (f, end);
+
+	  /* On dumb terminals delete dvpos lines at the end
+	     before inserting dvpos empty lines.  */
+	  if (!FRAME_SCROLL_REGION_OK (f))
+	    ins_del_lines (f, end - dvpos, -dvpos);
+
+	  /* Insert dvpos empty lines in front of
+	     last_unchanged_at_beg_row.  */
+	  ins_del_lines (f, from, dvpos);
 	}
-      else
+      else if (dvpos < 0)
 	{
-	  /* Terminal frame.  In this case, dvpos gives the number of
-	     lines to scroll by; dvpos < 0 means scroll up.  */
-	  int from_vpos
-	    = MATRIX_ROW_VPOS (first_unchanged_at_end_row, w->current_matrix);
-	  int from = WINDOW_TOP_EDGE_LINE (w) + from_vpos;
-	  int end = (WINDOW_TOP_EDGE_LINE (w)
-		     + window_wants_tab_line (w)
-		     + window_wants_header_line (w)
-		     + window_internal_height (w));
+	  /* Scroll up last_unchanged_at_beg_vpos to the end of
+	     the window to last_unchanged_at_beg_vpos - |dvpos|.  */
+	  set_terminal_window (f, end);
 
-	  gui_clear_window_mouse_face (w);
+	  /* Delete dvpos lines in front of
+	     last_unchanged_at_beg_vpos.  ins_del_lines will set
+	     the cursor to the given vpos and emit |dvpos| delete
+	     line sequences.  */
+	  ins_del_lines (f, from + dvpos, dvpos);
 
-	  /* Perform the operation on the screen.  */
-	  if (dvpos > 0)
-	    {
-	      /* Scroll last_unchanged_at_beg_row to the end of the
-		 window down dvpos lines.  */
-	      set_terminal_window (f, end);
-
-	      /* On dumb terminals delete dvpos lines at the end
-		 before inserting dvpos empty lines.  */
-	      if (!FRAME_SCROLL_REGION_OK (f))
-		ins_del_lines (f, end - dvpos, -dvpos);
-
-	      /* Insert dvpos empty lines in front of
-                 last_unchanged_at_beg_row.  */
-	      ins_del_lines (f, from, dvpos);
-	    }
-	  else if (dvpos < 0)
-	    {
-	      /* Scroll up last_unchanged_at_beg_vpos to the end of
-		 the window to last_unchanged_at_beg_vpos - |dvpos|.  */
-	      set_terminal_window (f, end);
-
-	      /* Delete dvpos lines in front of
-		 last_unchanged_at_beg_vpos.  ins_del_lines will set
-		 the cursor to the given vpos and emit |dvpos| delete
-		 line sequences.  */
-	      ins_del_lines (f, from + dvpos, dvpos);
-
-	      /* On a dumb terminal insert dvpos empty lines at the
-                 end.  */
-	      if (!FRAME_SCROLL_REGION_OK (f))
-		ins_del_lines (f, end + dvpos, -dvpos);
-	    }
-
-	  set_terminal_window (f, 0);
+	  /* On a dumb terminal insert dvpos empty lines at the
+	     end.  */
+	  if (!FRAME_SCROLL_REGION_OK (f))
+	    ins_del_lines (f, end + dvpos, -dvpos);
 	}
+
+      set_terminal_window (f, 0);
 
       update_end (f);
     }
@@ -20357,8 +19314,7 @@ try_window_id (struct window *w)
 
   /* For frame-based redisplay, make sure that current frame and window
      matrix are in sync with respect to glyph memory.  */
-  if (!FRAME_WINDOW_P (f))
-    sync_frame_with_window_matrix_rows (w);
+  sync_frame_with_window_matrix_rows (w);
 
   /* Adjust buffer positions in reused rows.  */
   if (delta || delta_bytes)
@@ -20965,12 +19921,6 @@ insert_left_trunc_glyphs (struct it *it)
   struct it truncate_it;
   struct glyph *from, *end, *to, *toend;
 
-  eassert (!FRAME_WINDOW_P (it->f)
-	   || (!it->glyph_row->reversed_p
-	       && WINDOW_LEFT_FRINGE_WIDTH (it->w) == 0)
-	   || (it->glyph_row->reversed_p
-	       && WINDOW_RIGHT_FRINGE_WIDTH (it->w) == 0));
-
   /* Get the truncation glyphs.  */
   truncate_it = *it;
   truncate_it.current_x = 0;
@@ -20993,59 +19943,16 @@ insert_left_trunc_glyphs (struct it *it)
       end = from + tused;
       to = it->glyph_row->glyphs[TEXT_AREA];
       toend = to + it->glyph_row->used[TEXT_AREA];
-      if (FRAME_WINDOW_P (it->f))
-	{
-	  /* On GUI frames, when variable-size fonts are displayed,
-	     the truncation glyphs may need more pixels than the row's
-	     glyphs they overwrite.  We overwrite more glyphs to free
-	     enough screen real estate, and enlarge the stretch glyph
-	     on the right (see display_line), if there is one, to
-	     preserve the screen position of the truncation glyphs on
-	     the right.  */
-	  int w = 0;
-	  struct glyph *g = to;
-	  short used;
-
-	  /* The first glyph could be partially visible, in which case
-	     it->glyph_row->x will be negative.  But we want the left
-	     truncation glyphs to be aligned at the left margin of the
-	     window, so we override the x coordinate at which the row
-	     will begin.  */
-	  it->glyph_row->x = 0;
-	  while (g < toend && w < it->truncation_pixel_width)
-	    {
-	      w += g->pixel_width;
-	      ++g;
-	    }
-	  if (g - to - tused > 0)
-	    {
-	      memmove (to + tused, g, (toend - g) * sizeof(*g));
-	      it->glyph_row->used[TEXT_AREA] -= g - to - tused;
-	    }
-	  used = it->glyph_row->used[TEXT_AREA];
-	  if (it->glyph_row->truncated_on_right_p
-	      && WINDOW_RIGHT_FRINGE_WIDTH (it->w) == 0
-	      && it->glyph_row->glyphs[TEXT_AREA][used - 2].type
-	      == STRETCH_GLYPH)
-	    {
-	      int extra = w - it->truncation_pixel_width;
-
-	      it->glyph_row->glyphs[TEXT_AREA][used - 2].pixel_width += extra;
-	    }
-	}
 
       while (from < end)
 	*to++ = *from++;
 
       /* There may be padding glyphs left over.  Overwrite them too.  */
-      if (!FRAME_WINDOW_P (it->f))
+      while (to < toend && CHAR_GLYPH_PADDING_P (*to))
 	{
-	  while (to < toend && CHAR_GLYPH_PADDING_P (*to))
-	    {
-	      from = truncate_it.glyph_row->glyphs[TEXT_AREA];
-	      while (from < end)
-		*to++ = *from++;
-	    }
+	  from = truncate_it.glyph_row->glyphs[TEXT_AREA];
+	  while (from < end)
+	    *to++ = *from++;
 	}
 
       if (to > toend)
@@ -21053,48 +19960,22 @@ insert_left_trunc_glyphs (struct it *it)
     }
   else
     {
-      short tused = truncate_it.glyph_row->used[TEXT_AREA];
-
       /* In R2L rows, overwrite the last (rightmost) glyphs, and do
 	 that back to front.  */
       end = truncate_it.glyph_row->glyphs[TEXT_AREA];
       from = end + truncate_it.glyph_row->used[TEXT_AREA] - 1;
       toend = it->glyph_row->glyphs[TEXT_AREA];
       to = toend + it->glyph_row->used[TEXT_AREA] - 1;
-      if (FRAME_WINDOW_P (it->f))
-	{
-	  int w = 0;
-	  struct glyph *g = to;
-
-	  while (g >= toend && w < it->truncation_pixel_width)
-	    {
-	      w += g->pixel_width;
-	      --g;
-	    }
-	  if (to - g - tused > 0)
-	    to = g + tused;
-	  if (it->glyph_row->truncated_on_right_p
-	      && WINDOW_LEFT_FRINGE_WIDTH (it->w) == 0
-	      && it->glyph_row->glyphs[TEXT_AREA][1].type == STRETCH_GLYPH)
-	    {
-	      int extra = w - it->truncation_pixel_width;
-
-	      it->glyph_row->glyphs[TEXT_AREA][1].pixel_width += extra;
-	    }
-	}
 
       while (from >= end && to >= toend)
 	*to-- = *from--;
-      if (!FRAME_WINDOW_P (it->f))
+      while (to >= toend && CHAR_GLYPH_PADDING_P (*to))
 	{
-	  while (to >= toend && CHAR_GLYPH_PADDING_P (*to))
-	    {
-	      from =
-		truncate_it.glyph_row->glyphs[TEXT_AREA]
-		+ truncate_it.glyph_row->used[TEXT_AREA] - 1;
-	      while (from >= end && to >= toend)
-		*to-- = *from--;
-	    }
+	  from =
+	    truncate_it.glyph_row->glyphs[TEXT_AREA]
+	    + truncate_it.glyph_row->used[TEXT_AREA] - 1;
+	  while (from >= end && to >= toend)
+	    *to-- = *from--;
 	}
       if (from >= end)
 	{
@@ -21131,89 +20012,22 @@ row_hash (struct glyph_row *row)
   return hashval;
 }
 
-/* Compute the pixel height and width of IT->glyph_row.
-
-   Most of the time, ascent and height of a display line will be equal
-   to the max_ascent and max_height values of the display iterator
-   structure.  This is not the case if
-
-   1. We hit ZV without displaying anything.  In this case, max_ascent
-   and max_height will be zero.
-
-   2. We have some glyphs that don't contribute to the line height.
-   (The glyph row flag contributes_to_line_height_p is for future
-   pixmap extensions).
-
-   The first case is easily covered by using default values because in
-   these cases, the line height does not really matter, except that it
-   must not be zero.  */
+/* Compute the height and width of IT->glyph_row.  On text terminals,
+   every row is one line high, and as wide as the glyphs it uses.  */
 
 static void
 compute_line_metrics (struct it *it)
 {
   struct glyph_row *row = it->glyph_row;
 
-  if (FRAME_WINDOW_P (it->f))
-    {
-      int i, min_y, max_y;
-
-      /* The line may consist of one space only, that was added to
-	 place the cursor on it.  If so, the row's height hasn't been
-	 computed yet.  */
-      if (row->height == 0)
-	{
-	  if (it->max_ascent + it->max_descent == 0)
-	    it->max_descent = it->max_phys_descent = FRAME_LINE_HEIGHT (it->f);
-	  row->ascent = it->max_ascent;
-	  row->height = it->max_ascent + it->max_descent;
-	  row->phys_ascent = it->max_phys_ascent;
-	  row->phys_height = it->max_phys_ascent + it->max_phys_descent;
-	  row->extra_line_spacing = it->max_extra_line_spacing;
-	}
-
-      /* Compute the width of this line.  */
-      row->pixel_width = row->x;
-      for (i = 0; i < row->used[TEXT_AREA]; ++i)
-	row->pixel_width += row->glyphs[TEXT_AREA][i].pixel_width;
-
-      eassert (row->pixel_width >= 0);
-      eassert (row->ascent >= 0 && row->height > 0);
-
-      row->overlapping_p = (MATRIX_ROW_OVERLAPS_SUCC_P (row)
-			    || MATRIX_ROW_OVERLAPS_PRED_P (row));
-
-      /* If first line's physical ascent is larger than its logical
-         ascent, use the physical ascent, and make the row taller.
-         This makes accented characters fully visible.  */
-      if (row == MATRIX_FIRST_TEXT_ROW (it->w->desired_matrix)
-	  && row->phys_ascent > row->ascent)
-	{
-	  row->height += row->phys_ascent - row->ascent;
-	  row->ascent = row->phys_ascent;
-	}
-
-      /* Compute how much of the line is visible.  */
-      row->visible_height = row->height;
-
-      min_y = WINDOW_TAB_LINE_HEIGHT (it->w) + WINDOW_HEADER_LINE_HEIGHT (it->w);
-      max_y = WINDOW_BOX_HEIGHT_NO_MODE_LINE (it->w);
-
-      if (row->y < min_y)
-	row->visible_height -= min_y - row->y;
-      if (row->y + row->height > max_y)
-	row->visible_height -= row->y + row->height - max_y;
-    }
-  else
-    {
-      row->pixel_width = row->used[TEXT_AREA];
-      if (row->continued_p)
-	row->pixel_width -= it->continuation_pixel_width;
-      else if (row->truncated_on_right_p)
-	row->pixel_width -= it->truncation_pixel_width;
-      row->ascent = row->phys_ascent = 0;
-      row->height = row->phys_height = row->visible_height = 1;
-      row->extra_line_spacing = 0;
-    }
+  row->pixel_width = row->used[TEXT_AREA];
+  if (row->continued_p)
+    row->pixel_width -= it->continuation_pixel_width;
+  else if (row->truncated_on_right_p)
+    row->pixel_width -= it->truncation_pixel_width;
+  row->ascent = row->phys_ascent = 0;
+  row->height = row->phys_height = row->visible_height = 1;
+  row->extra_line_spacing = 0;
 
   /* Compute a hash code for this row.  */
   row->hash = row_hash (row);
@@ -21353,15 +20167,13 @@ extend_face_to_end_of_line (struct it *it)
 {
   struct frame *f = it->f;
 
-  /* If line is already filled, do nothing.  Non window-system frames
-     get a grace of one more ``pixel'' because their characters are
-     1-``pixel'' wide, so they hit the equality too early.  This grace
-     is needed only for R2L rows that are not continued, to produce
-     one extra blank where we could display the cursor.  */
+  /* If line is already filled, do nothing.  Text terminals get a grace
+     of one more ``pixel'' because their characters are 1-``pixel''
+     wide, so they hit the equality too early.  This grace is needed
+     only for R2L rows that are not continued, to produce one extra
+     blank where we could display the cursor.  */
   if ((it->current_x >= it->last_visible_x
-       + (!FRAME_WINDOW_P (f)
-	  && it->glyph_row->reversed_p
-	  && !it->glyph_row->continued_p))
+       + (it->glyph_row->reversed_p && !it->glyph_row->continued_p))
       /* If the window has display margins, we will need to extend
 	 their face even if the text area is filled.  */
       && !(WINDOW_LEFT_MARGIN_WIDTH (it->w) > 0
@@ -21402,25 +20214,6 @@ extend_face_to_end_of_line (struct it *it)
      place glyphs) a non-default background.  The approach is analogous
      to 'maybe_produce_line_number' for the line-number area.  */
   int margin_fill_face_id = lookup_basic_face (it->w, f, MARGIN_FACE_ID);
-
-  /* Skip if none of the conditions that require extending the face to the
-     end of line are met: text face extends to EOL, box/underline/etc are
-     drawn, fill-column indicator is shown, or the 'margin' face has a
-     non-default background in a window that has margins.  */
-  if (FRAME_WINDOW_P (f)
-      && MATRIX_ROW_DISPLAYS_TEXT_P (it->glyph_row)
-      && face->box == FACE_NO_BOX
-      && face->underline == FACE_NO_UNDERLINE
-      && !face->overline_p
-      && !face->strike_through_p
-      && face->background == FRAME_BACKGROUND_PIXEL (f)
-      && !it->glyph_row->reversed_p
-      && !display_fill_column_indicator
-      && !(FACE_FROM_ID (f, margin_fill_face_id)->background
-	   != FRAME_BACKGROUND_PIXEL (f)
-	   && (WINDOW_LEFT_MARGIN_WIDTH (it->w) > 0
-	       || WINDOW_RIGHT_MARGIN_WIDTH (it->w) > 0)))
-    return;
 
   /* Set the glyph row flag indicating that the face of the last glyph
      in the text area has to be drawn to the end of the text area.  */
@@ -22866,9 +21659,8 @@ display_line (struct it *it, int cursor_vpos)
 	  set_iterator_to_next (it, true);
 	  /* TTY frames cannot clip character glyphs that extend past the
 	     end of the marginal areas, so we must do that here "by hand".  */
-	  if (!FRAME_WINDOW_P (it->f)
-	      /* If we exhausted the glyphs of the marginal area...	 */
-	      && it->area != area
+	  if (/* If we exhausted the glyphs of the marginal area...	 */
+	      it->area != area
 	      /* ...and the last character was multi-column...	*/
 	      && it->nglyphs > 1
 	      /* ...and not all of its glyphs fit in the marginal area... */
@@ -22962,36 +21754,19 @@ display_line (struct it *it, int cursor_vpos)
 
 	      if (/* Lines are continued.  */
 		  it->line_wrap != TRUNCATE
-		  && (/* Glyph doesn't fit on the line.  */
-		      new_x > it->last_visible_x
-		      /* Or it fits exactly on a window system frame.  */
-		      || (new_x == it->last_visible_x
-			  && FRAME_WINDOW_P (it->f)
-			  && (row->reversed_p
-			      ? WINDOW_LEFT_FRINGE_WIDTH (it->w)
-			      : WINDOW_RIGHT_FRINGE_WIDTH (it->w))))
+		  /* Glyph doesn't fit on the line.  */
+		  && new_x > it->last_visible_x
 		  /* There is no line prefix, next to which the
 		     iterator _must_ produce a minimum of one actual
 		     glyph.  */
 		  && (!this_line_subject_to_line_prefix
 		      /* Or this is the second glyph to be produced
 			 beyond the confines of the line.  */
-		      || (i != 0
-			  && (x > it->last_visible_x
-			      || (x == it->last_visible_x
-				  && FRAME_WINDOW_P (it->f)
-				  && (row->reversed_p
-				      ? WINDOW_LEFT_FRINGE_WIDTH (it->w)
-				      : WINDOW_RIGHT_FRINGE_WIDTH (it->w)))))))
+		      || (i != 0 && x > it->last_visible_x)))
 		{
 		  /* End of a continued line.  */
 
-		  if (it->hpos == 0 + (it->lnum_width ? it->lnum_width + 2 : 0)
-		      || (new_x == it->last_visible_x
-			  && FRAME_WINDOW_P (it->f)
-			  && (row->reversed_p
-			      ? WINDOW_LEFT_FRINGE_WIDTH (it->w)
-			      : WINDOW_RIGHT_FRINGE_WIDTH (it->w))))
+		  if (it->hpos == 0 + (it->lnum_width ? it->lnum_width + 2 : 0))
 		    {
 		      /* Current glyph is the only one on the line or
 			 fits exactly on the line.  We must continue
@@ -23065,8 +21840,7 @@ display_line (struct it *it, int cursor_vpos)
 			  || WINDOW_RIGHT_MARGIN_WIDTH (it->w) > 0)
 			extend_face_to_end_of_line (it);
 		    }
-		  else if (CHAR_GLYPH_PADDING_P (*glyph)
-			   && !FRAME_WINDOW_P (it->f))
+		  else if (CHAR_GLYPH_PADDING_P (*glyph))
 		    {
 		      /* A padding glyph that doesn't fit on this line.
 			 This means the whole character doesn't fit
@@ -23129,30 +21903,6 @@ display_line (struct it *it, int cursor_vpos)
 		      RESTORE_IT (it, &wrap_it, wrap_data);
 		      it->continuation_lines_width += wrap_x;
 		    }
-		  else if ((it->what == IT_CHARACTER
-			    || it->what == IT_STRETCH
-			    || it->what == IT_COMPOSITION)
-			   && it->c == '\t' && FRAME_WINDOW_P (it->f))
-		    {
-		      /* A TAB that extends past the right edge of the
-			 window.  This produces a single glyph on
-			 window system frames.  We leave the glyph in
-			 this row and let it fill the row, but don't
-			 consume the TAB.  */
-		      if ((row->reversed_p
-			   ? WINDOW_LEFT_FRINGE_WIDTH (it->w)
-			   : WINDOW_RIGHT_FRINGE_WIDTH (it->w)) == 0)
-			produce_special_glyphs (it, IT_CONTINUATION,
-						it->bidi_it.paragraph_dir, false);
-		      it->continuation_lines_width += it->last_visible_x;
-		      row->ends_in_middle_of_char_p = true;
-		      row->continued_p = true;
-		      glyph->pixel_width = it->last_visible_x - x;
-		      it->starts_in_middle_of_char_p = true;
-		      if (WINDOW_LEFT_MARGIN_WIDTH (it->w) > 0
-			  || WINDOW_RIGHT_MARGIN_WIDTH (it->w) > 0)
-			extend_face_to_end_of_line (it);
-		    }
 		  else
 		    {
 		      /* Something other than a TAB that draws past
@@ -23166,12 +21916,8 @@ display_line (struct it *it, int cursor_vpos)
 		      /* Display continuation glyphs.  */
 		      it->current_x = x_before;
 		      it->continuation_lines_width += x;
-		      if (!FRAME_WINDOW_P (it->f)
-			  || (row->reversed_p
-			      ? WINDOW_LEFT_FRINGE_WIDTH (it->w)
-			      : WINDOW_RIGHT_FRINGE_WIDTH (it->w)) == 0)
-			produce_special_glyphs (it, IT_CONTINUATION,
-						it->bidi_it.paragraph_dir, false);
+		      produce_special_glyphs (it, IT_CONTINUATION,
+					      it->bidi_it.paragraph_dir, false);
 		      row->continued_p = true;
 
 		      extend_face_to_end_of_line (it);
@@ -23221,12 +21967,8 @@ display_line (struct it *it, int cursor_vpos)
 		  if (row->reversed_p
 		      && new_x > it->last_visible_x
 		      && !line_number_needed
-		      && !(it->line_wrap == TRUNCATE
-			   && WINDOW_LEFT_FRINGE_WIDTH (it->w) == 0))
-		    {
-		      eassert (FRAME_WINDOW_P (it->f));
-		      row->x = it->last_visible_x - new_x;
-		    }
+		      && it->line_wrap != TRUNCATE)
+		    row->x = it->last_visible_x - new_x;
 		}
 	      else
 		{
@@ -23256,7 +21998,6 @@ display_line (struct it *it, int cursor_vpos)
 	    break;
 	}
 
-    at_end_of_line:
       /* Is this a line end?  If yes, we're also done, after making
 	 sure that a non-default face is extended up to the right
 	 margin of the window.  */
@@ -23309,99 +22050,45 @@ display_line (struct it *it, int cursor_vpos)
       /* If we truncate lines, we are done when the last displayed
 	 glyphs reach past the right margin of the window.  */
       if (it->line_wrap == TRUNCATE
-	  && ((FRAME_WINDOW_P (it->f)
-	       /* Images are preprocessed in produce_image_glyph such
-		  that they are cropped at the right edge of the
-		  window, so an image glyph will always end exactly at
-		  last_visible_x, even if there's no right fringe.  */
-	       && ((row->reversed_p
-		    ? WINDOW_LEFT_FRINGE_WIDTH (it->w)
-		    : WINDOW_RIGHT_FRINGE_WIDTH (it->w))
-		   || it->what == IT_IMAGE))
-	      ? (it->current_x >= it->last_visible_x)
-	      : (it->current_x > it->last_visible_x)))
+	  && it->current_x > it->last_visible_x)
 	{
 	  /* Maybe add truncation glyphs.  */
-	  if (!FRAME_WINDOW_P (it->f)
-	      || (row->reversed_p
-		  ? WINDOW_LEFT_FRINGE_WIDTH (it->w)
-		  : WINDOW_RIGHT_FRINGE_WIDTH (it->w)) == 0)
-	    {
-	      int i, n;
+	  int i, n;
 
-	      if (!row->reversed_p)
-		{
-		  for (i = row->used[TEXT_AREA] - 1; i > 0; --i)
-		    if (!CHAR_GLYPH_PADDING_P (row->glyphs[TEXT_AREA][i]))
-		      break;
-		}
-	      else
-		{
-		  for (i = 0; i < row->used[TEXT_AREA]; i++)
-		    if (!CHAR_GLYPH_PADDING_P (row->glyphs[TEXT_AREA][i]))
-		      break;
-		  /* Remove any padding glyphs at the front of ROW, to
-		     make room for the truncation glyphs we will be
-		     adding below.  The loop below always inserts at
-		     least one truncation glyph, so also remove the
-		     last glyph added to ROW.  */
-		  unproduce_glyphs (it, i + 1);
-		  /* Adjust i for the loop below.  */
-		  i = row->used[TEXT_AREA] - (i + 1);
-		}
-
-	      /* produce_special_glyphs overwrites the last glyph, so
-		 we don't want that if we want to keep that last
-		 glyph, which means it's an image.  */
-	      if (it->current_x > it->last_visible_x)
-		{
-		  it->current_x = x_before;
-		  if (!FRAME_WINDOW_P (it->f))
-		    {
-		      for (n = row->used[TEXT_AREA]; i < n; ++i)
-			{
-			  row->used[TEXT_AREA] = i;
-			  produce_special_glyphs (it, IT_TRUNCATION,
-						  it->bidi_it.paragraph_dir, false);
-			}
-		    }
-		  else
-		    {
-		      row->used[TEXT_AREA] = i;
-		      produce_special_glyphs (it, IT_TRUNCATION,
-					      it->bidi_it.paragraph_dir, false);
-		    }
-		  it->hpos = hpos_before;
-		}
-	    }
-	  else if (IT_OVERFLOW_NEWLINE_INTO_FRINGE (it))
+	  if (!row->reversed_p)
 	    {
-	      /* Don't truncate if we can overflow newline into fringe.  */
-	      if (!get_next_display_element (it))
-		{
-		  it->continuation_lines_width = 0;
-		  it->font_height = Qnil;
-		  it->voffset = 0;
-		  row->ends_at_zv_p = true;
-		  row->exact_window_width_line_p = true;
+	      for (i = row->used[TEXT_AREA] - 1; i > 0; --i)
+		if (!CHAR_GLYPH_PADDING_P (row->glyphs[TEXT_AREA][i]))
 		  break;
-		}
-	      if (ITERATOR_AT_END_OF_LINE_P (it))
-		{
-		  row->exact_window_width_line_p = true;
-		  goto at_end_of_line;
-		}
-	      it->current_x = x_before;
-	      it->hpos = hpos_before;
 	    }
+	  else
+	    {
+	      for (i = 0; i < row->used[TEXT_AREA]; i++)
+		if (!CHAR_GLYPH_PADDING_P (row->glyphs[TEXT_AREA][i]))
+		  break;
+	      /* Remove any padding glyphs at the front of ROW, to
+		 make room for the truncation glyphs we will be
+		 adding below.  The loop below always inserts at
+		 least one truncation glyph, so also remove the
+		 last glyph added to ROW.  */
+	      unproduce_glyphs (it, i + 1);
+	      /* Adjust i for the loop below.  */
+	      i = row->used[TEXT_AREA] - (i + 1);
+	    }
+
+	  it->current_x = x_before;
+	  for (n = row->used[TEXT_AREA]; i < n; ++i)
+	    {
+	      row->used[TEXT_AREA] = i;
+	      produce_special_glyphs (it, IT_TRUNCATION,
+				      it->bidi_it.paragraph_dir, false);
+	    }
+	  it->hpos = hpos_before;
 
 	  /* If the default face is remapped or the 'margin' face has a
 	     non-default background, and the window has display margins,
 	     extend the face in the margin area so that the margins use
-	     the correct background.  This handles all three truncation
-	     paths: TTY/no-fringe truncation glyph, GUI
-	     newline-overflow-into-fringe, and GUI regular truncation
-	     where the indicator is drawn as a fringe bitmap.  */
+	     the correct background.  */
 	  {
 	    int margin_face_id =
 	      lookup_basic_face (it->w, it->f, MARGIN_FACE_ID);
@@ -23441,14 +22128,7 @@ display_line (struct it *it, int cursor_vpos)
   if (it->first_visible_x
       && IT_CHARPOS (*it) != CHARPOS (row->start.pos))
     {
-      if (!FRAME_WINDOW_P (it->f)
-	  || (((row->reversed_p
-		? WINDOW_RIGHT_FRINGE_WIDTH (it->w)
-		: WINDOW_LEFT_FRINGE_WIDTH (it->w)) == 0)
-	      /* Don't let insert_left_trunc_glyphs overwrite the
-		 first glyph of the row if it is an image.  */
-	      && row->glyphs[TEXT_AREA]->type != IMAGE_GLYPH))
-	insert_left_trunc_glyphs (it);
+      insert_left_trunc_glyphs (it);
       row->truncated_on_left_p = true;
     }
 
@@ -23569,14 +22249,6 @@ display_line (struct it *it, int cursor_vpos)
   it->right_user_fringe_bitmap = 0;
   it->right_user_fringe_face_id = 0;
 
-  /* When they turn off tooltip-mode on a GUI frame, we call 'message'
-     with message-truncate-lines bound to non-nil, which produces
-     truncation bitmaps on the fringe.  Force redrawing of the fringes
-     in that case, to make sure the fringe bitmaps are removed when a
-     shorter message is displayed.  */
-  if (MINI_WINDOW_P (it->w) && it->line_wrap == TRUNCATE
-      && FRAME_WINDOW_P (it->f) && !cursor_in_echo_area)
-    row->redraw_fringe_bitmaps_p = true;
 
   /* Maybe set the cursor.  */
   cvpos = it->w->cursor.vpos;
@@ -24082,7 +22754,7 @@ Value is the new character position of point.  */)
       int pt_x, pt_wrap_prefix_x, target_x, pixel_width, pt_vpos;
       bool at_eol_p;
       bool overshoot_expected = false;
-      bool target_is_eol_p = false;
+
       void *itdata = bidi_shelve_cache ();
 
       /* Setup the arena.  */
@@ -24172,14 +22844,11 @@ Value is the new character position of point.  */)
 
       /* Compute target X coordinate, either to the left or to the
 	 right of point.  On TTY frames, all characters have the same
-	 pixel width of 1, so we can use that.  On GUI frames we don't
-	 have an easy way of getting at the pixel width of the
-	 character to the left of point, so we use a different method
-	 of getting to that place.  */
+	 pixel width of 1, so we can use that.  */
       if (dir > 0)
 	target_x = pt_x + pixel_width;
       else
-	target_x = pt_x - (!FRAME_WINDOW_P (it.f)) * pixel_width;
+	target_x = pt_x - pixel_width;
 
       /* Target X coordinate could be one line above or below the line
 	 of point, in which case we need to adjust the target X
@@ -24201,19 +22870,16 @@ Value is the new character position of point.  */)
 	  else
 	    {
 	      move_it_by_lines (&it, -1);
-	      target_x = it.last_visible_x - !FRAME_WINDOW_P (it.f);
-	      target_is_eol_p = true;
+	      target_x = it.last_visible_x - 1;
+
 	      /* Under word-wrap, we don't know the x coordinate of
 		 the last character displayed on the previous line,
 		 which immediately precedes the wrap point.  To find
 		 out its x coordinate, we try moving to the right
 		 margin of the window, which will stop at the wrap
 		 point, and then reset target_x to point at the
-		 character that precedes the wrap point.  This is not
-		 needed on GUI frames, because (see below) there we
-		 move from the left margin one grapheme cluster at a
-		 time, and stop when we hit the wrap point.  */
-	      if (!FRAME_WINDOW_P (it.f) && it.line_wrap == WORD_WRAP)
+		 character that precedes the wrap point.  */
+	      if (it.line_wrap == WORD_WRAP)
 		{
 		  void *it_data = NULL;
 		  struct it it2;
@@ -24243,63 +22909,7 @@ Value is the new character position of point.  */)
 	}
 
       /* Move to the target X coordinate.  */
-      /* On GUI frames, as we don't know the X coordinate of the
-	 character to the left of point, moving point to the left
-	 requires walking, one grapheme cluster at a time, until we
-	 find ourself at a place immediately to the left of the
-	 character at point.  */
-      if (FRAME_WINDOW_P (it.f) && dir < 0)
-	{
-	  struct text_pos new_pos;
-	  enum move_it_result rc = MOVE_X_REACHED;
-
-	  if (it.current_x == 0)
-	    get_next_display_element (&it);
-	  if (it.what == IT_COMPOSITION)
-	    {
-	      new_pos.charpos = it.cmp_it.charpos;
-	      new_pos.bytepos = -1;
-	    }
-	  else
-	    new_pos = it.current.pos;
-
-	  while (it.current_x + it.pixel_width <= target_x
-		 && (rc == MOVE_X_REACHED
-		     /* Under word-wrap, move_it_in_display_line_to
-			stops at correct coordinates, but sometimes
-			returns MOVE_POS_MATCH_OR_ZV.  */
-		     || (it.line_wrap == WORD_WRAP
-			 && rc == MOVE_POS_MATCH_OR_ZV)))
-	    {
-	      int new_x = it.current_x + it.pixel_width;
-
-	      /* For composed characters, we want the position of the
-		 first character in the grapheme cluster (usually, the
-		 composition's base character), whereas it.current
-		 might give us the position of the _last_ one, e.g. if
-		 the composition is rendered in reverse due to bidi
-		 reordering.  */
-	      if (it.what == IT_COMPOSITION)
-		{
-		  new_pos.charpos = it.cmp_it.charpos;
-		  new_pos.bytepos = -1;
-		}
-	      else
-		new_pos = it.current.pos;
-	      if (new_x == it.current_x)
-		new_x++;
-	      rc = move_it_in_display_line_to (&it, ZV, new_x,
-					       MOVE_TO_POS | MOVE_TO_X);
-	      if (ITERATOR_AT_END_OF_LINE_P (&it) && !target_is_eol_p)
-		break;
-	    }
-	  /* The previous position we saw in the loop is the one we
-	     want.  */
-	  if (new_pos.bytepos == -1)
-	    new_pos.bytepos = CHAR_TO_BYTE (new_pos.charpos);
-	  it.current.pos = new_pos;
-	}
-      else if (it.current_x != target_x)
+      if (it.current_x != target_x)
 	move_it_in_display_line_to (&it, ZV, target_x, MOVE_TO_POS | MOVE_TO_X);
 
       /* If we ended up in a display string that covers point, move to
@@ -24626,7 +23236,7 @@ display_tty_menu_item (const char *item_text, int width, int face_id,
 
   struct frame *rf = NULL;
 
-  if (FRAME_PARENT_FRAME (f) && !FRAME_WINDOW_P (f)
+  if (FRAME_PARENT_FRAME (f)
       && FRAME_MENU_BAR_LINES (f) == 0
       && FRAME_MENU_BAR_LINES (rf = root_frame (f)) != 0
       && NILP (Fdefault_value (Qtty_menu_open_use_tmm)))
@@ -26156,9 +24766,7 @@ decode_mode_spec (struct window *w, register int c, int field_width,
       /* %F displays the frame name.  */
       if (!NILP (f->title))
 	return SSDATA (f->title);
-      if (f->explicit_name || ! FRAME_WINDOW_P (f))
-	return SSDATA (f->name);
-      return "Emacs";
+      return SSDATA (f->name);
 
     case 'f':
       obj = BVAR (b, filename);
@@ -26444,17 +25052,14 @@ decode_mode_spec (struct window *w, register int c, int field_width,
 	bool eol_flag = (c == 'Z');
 	char *p = decode_mode_spec_buf;
 
-	if (! FRAME_WINDOW_P (f))
-	  {
-	    /* No need to mention EOL here--the terminal never needs
-	       to do EOL conversion.  */
-	    p = decode_mode_spec_coding (CODING_ID_NAME
-					 (FRAME_KEYBOARD_CODING (f)->id),
-					 p, false);
-	    p = decode_mode_spec_coding (CODING_ID_NAME
-					 (FRAME_TERMINAL_CODING (f)->id),
-					 p, false);
-	  }
+	/* No need to mention EOL here--the terminal never needs
+	   to do EOL conversion.  */
+	p = decode_mode_spec_coding (CODING_ID_NAME
+				     (FRAME_KEYBOARD_CODING (f)->id),
+				     p, false);
+	p = decode_mode_spec_coding (CODING_ID_NAME
+				     (FRAME_TERMINAL_CODING (f)->id),
+				     p, false);
 	p = decode_mode_spec_coding (BVAR (b, buffer_file_coding_system),
 				     p, eol_flag);
 
@@ -26822,52 +25427,49 @@ display_string (const char *string, Lisp_Object lisp_string, Lisp_Object face_st
 	     last_visible_x.  Thus, comparison with <=, not <.  */
 	  if (it_charpos <= it->string_nchars)
 	    {
-	      if (!FRAME_WINDOW_P (it->f))
+	      int ii, n;
+
+	      if (it->current_x > it->last_visible_x)
 		{
-		  int ii, n;
+		  /* This flag is true if we are displaying mode
+		     line, false for header-line or tab-line.  */
+		  bool mode_line_p = false;
 
-		  if (it->current_x > it->last_visible_x)
+		  /* ROW->mode_line_p is true if we display mode
+		     line or header-line or tab-line.  */
+		  if (row->mode_line_p)
 		    {
-		      /* This flag is true if we are displaying mode
-			 line, false for header-line or tab-line.  */
-		      bool mode_line_p = false;
-
-		      /* ROW->mode_line_p is true if we display mode
-			 line or header-line or tab-line.  */
-		      if (row->mode_line_p)
-			{
-			  struct window *w = it->w;
-			  if (row == MATRIX_MODE_LINE_ROW (w->desired_matrix))
-			    mode_line_p = true;
-			}
-		      if (!row->reversed_p)
-			{
-			  for (ii = row->used[TEXT_AREA] - 1; ii > 0; --ii)
-			    if (!CHAR_GLYPH_PADDING_P (row->glyphs[TEXT_AREA][ii]))
-			      break;
-			}
-		      else
-			{
-			  for (ii = 0; ii < row->used[TEXT_AREA]; ii++)
-			    if (!CHAR_GLYPH_PADDING_P (row->glyphs[TEXT_AREA][ii]))
-			      break;
-			  unproduce_glyphs (it, ii + 1);
-			  ii = row->used[TEXT_AREA] - (ii + 1);
-			}
-		      for (n = row->used[TEXT_AREA]; ii < n; ++ii)
-			{
-			  row->used[TEXT_AREA] = ii;
-			  if (row->mode_line_p)
-			    pad_mode_line (it, mode_line_p);
-			  else
-			    produce_special_glyphs (it, IT_TRUNCATION,
-						    it->bidi_it.paragraph_dir,
-						    false);
-			}
+		      struct window *w = it->w;
+		      if (row == MATRIX_MODE_LINE_ROW (w->desired_matrix))
+			mode_line_p = true;
 		    }
-		  produce_special_glyphs (it, IT_TRUNCATION,
-					  it->bidi_it.paragraph_dir, false);
+		  if (!row->reversed_p)
+		    {
+		      for (ii = row->used[TEXT_AREA] - 1; ii > 0; --ii)
+			if (!CHAR_GLYPH_PADDING_P (row->glyphs[TEXT_AREA][ii]))
+			  break;
+		    }
+		  else
+		    {
+		      for (ii = 0; ii < row->used[TEXT_AREA]; ii++)
+			if (!CHAR_GLYPH_PADDING_P (row->glyphs[TEXT_AREA][ii]))
+			  break;
+		      unproduce_glyphs (it, ii + 1);
+		      ii = row->used[TEXT_AREA] - (ii + 1);
+		    }
+		  for (n = row->used[TEXT_AREA]; ii < n; ++ii)
+		    {
+		      row->used[TEXT_AREA] = ii;
+		      if (row->mode_line_p)
+			pad_mode_line (it, mode_line_p);
+		      else
+			produce_special_glyphs (it, IT_TRUNCATION,
+						it->bidi_it.paragraph_dir,
+						false);
+		    }
 		}
+	      produce_special_glyphs (it, IT_TRUNCATION,
+				      it->bidi_it.paragraph_dir, false);
 	      row->truncated_on_right_p = true;
 	    }
 	  break;
@@ -26878,11 +25480,7 @@ display_string (const char *string, Lisp_Object lisp_string, Lisp_Object face_st
   if (it->first_visible_x
       && it_charpos > 0)
     {
-      if (!FRAME_WINDOW_P (it->f)
-	  || (row->reversed_p
-	      ? WINDOW_RIGHT_FRINGE_WIDTH (it->w)
-	      : WINDOW_LEFT_FRINGE_WIDTH (it->w)) == 0)
-	insert_left_trunc_glyphs (it);
+      insert_left_trunc_glyphs (it);
       row->truncated_on_left_p = true;
     }
 
@@ -27140,14 +25738,10 @@ calc_pixel_width_or_height (double *res, struct it *it,
 				   + window_box_width (it->w, TEXT_AREA)) / 2);
 	  /* 'left-fringe': left edge of the left fringe.  */
 	  if (EQ (prop, Qleft_fringe))
-	    return OK_ALIGN_TO (WINDOW_HAS_FRINGES_OUTSIDE_MARGINS (it->w)
-				? WINDOW_LEFT_SCROLL_BAR_AREA_WIDTH (it->w)
-				: window_box_right_offset (it->w, LEFT_MARGIN_AREA));
+	    return OK_ALIGN_TO (window_box_right_offset (it->w, LEFT_MARGIN_AREA));
 	  /* 'right-fringe': left edge of the right fringe.  */
 	  if (EQ (prop, Qright_fringe))
-	    return OK_ALIGN_TO (WINDOW_HAS_FRINGES_OUTSIDE_MARGINS (it->w)
-				? window_box_right_offset (it->w, RIGHT_MARGIN_AREA)
-				: window_box_right_offset (it->w, TEXT_AREA));
+	    return OK_ALIGN_TO (window_box_right_offset (it->w, TEXT_AREA));
 	  /* 'left-margin': left edge of the left display margin.  */
 	  if (EQ (prop, Qleft_margin))
 	    return OK_ALIGN_TO (window_box_left_offset (it->w, LEFT_MARGIN_AREA));
@@ -27156,26 +25750,20 @@ calc_pixel_width_or_height (double *res, struct it *it,
 	    return OK_ALIGN_TO (window_box_left_offset (it->w, RIGHT_MARGIN_AREA));
 	  /* 'scroll-bar': left edge of the vertical scroll bar.  */
 	  if (EQ (prop, Qscroll_bar))
-	    return OK_ALIGN_TO (WINDOW_HAS_VERTICAL_SCROLL_BAR_ON_LEFT (it->w)
-				? 0
-				: (window_box_right_offset (it->w, RIGHT_MARGIN_AREA)
-				   + (WINDOW_HAS_FRINGES_OUTSIDE_MARGINS (it->w)
-				      ? WINDOW_RIGHT_FRINGE_WIDTH (it->w)
-				      : 0)));
+	    return OK_ALIGN_TO (window_box_right_offset (it->w,
+							 RIGHT_MARGIN_AREA));
 	}
       else
 	{
-	  /* Otherwise, the elements stand for their width.  */
-	  if (EQ (prop, Qleft_fringe))
-	    return OK_PIXELS (WINDOW_LEFT_FRINGE_WIDTH (it->w));
-	  if (EQ (prop, Qright_fringe))
-	    return OK_PIXELS (WINDOW_RIGHT_FRINGE_WIDTH (it->w));
+	  /* Otherwise, the elements stand for their width.  Text
+	     terminals have no fringes or scroll bars.  */
+	  if (EQ (prop, Qleft_fringe) || EQ (prop, Qright_fringe)
+	      || EQ (prop, Qscroll_bar))
+	    return OK_PIXELS (0);
 	  if (EQ (prop, Qleft_margin))
 	    return OK_PIXELS (WINDOW_LEFT_MARGIN_WIDTH (it->w));
 	  if (EQ (prop, Qright_margin))
 	    return OK_PIXELS (WINDOW_RIGHT_MARGIN_WIDTH (it->w));
-	  if (EQ (prop, Qscroll_bar))
-	    return OK_PIXELS (WINDOW_SCROLL_BAR_AREA_WIDTH (it->w));
 	}
 
       prop = buffer_local_value (prop, it->w->contents);
@@ -27601,7 +26189,6 @@ pad_mode_line (struct it *it, bool mode_line_p)
   struct it temp_it;
   GLYPH glyph;
 
-  eassert (!FRAME_WINDOW_P (it->f));
   temp_it = *it;
   temp_it.object = Qnil;
   memset (&temp_it.current, 0, sizeof temp_it.current);
@@ -27745,7 +26332,7 @@ show_mouse_face (Mouse_HLInfo *hlinfo, enum draw_glyphs_face draw,
 	 anymore.  This can happen when a window is split.  */
       && hlinfo->mouse_face_end_row < w->current_matrix->nrows)
     {
-      bool phys_cursor_on_p = w->phys_cursor_on_p;
+
       struct glyph_row *row, *first, *last;
 
       first = MATRIX_ROW (w->current_matrix, hlinfo->mouse_face_beg_row);
@@ -27820,15 +26407,7 @@ show_mouse_face (Mouse_HLInfo *hlinfo, enum draw_glyphs_face draw,
 		= draw == DRAW_MOUSE_FACE || draw == DRAW_IMAGE_RAISED;
 	    }
 	}
-
-      /* When we've written over the cursor, arrange for it to
-	 be displayed again.  */
-      if (FRAME_WINDOW_P (f)
-	  && phys_cursor_on_p && !w->phys_cursor_on_p)
-	{
-	}
     }
-
 }
 
 /* EXPORT:
@@ -28681,7 +27260,6 @@ note_line_or_margin_highlight (Lisp_Object window, int x, int y,
     }
   else
     {
-      x -= WINDOW_LEFT_SCROLL_BAR_AREA_WIDTH (w);
       /* Kludge alert: marginal_area_string takes X/Y in pixels, but
 	 returns them in row/column units!  */
       string = marginal_area_string (w, area, &x, &y, &charpos,
@@ -28896,8 +27474,7 @@ note_mouse_highlight (struct frame *f, int x, int y)
 
   /* When a menu is active, don't highlight because this looks odd.  */
 
-  if (!f->glyphs_initialized_p
-      || f->pointer_invisible)
+  if (!f->glyphs_initialized_p)
     return;
 
   hlinfo->mouse_face_mouse_x = x;
@@ -28925,9 +27502,8 @@ note_mouse_highlight (struct frame *f, int x, int y)
   help_echo_string = Qnil;
 
   /* Handle tab-bar highlight on mouse-capable TTY frames.  */
-  if (!FRAME_WINDOW_P (f)
-      && (y >= FRAME_MENU_BAR_LINES (f)
-	  && y < FRAME_MENU_BAR_LINES (f) + FRAME_TAB_BAR_LINES (f)))
+  if (y >= FRAME_MENU_BAR_LINES (f)
+      && y < FRAME_MENU_BAR_LINES (f) + FRAME_TAB_BAR_LINES (f))
     {
       int prop_idx;
       bool ignore;
@@ -29002,9 +27578,6 @@ note_mouse_highlight (struct frame *f, int x, int y)
 	{
 	  if (clear_mouse_face (hlinfo))
 	    cursor = No_Cursor;
-	  if (FRAME_WINDOW_P (f) && NILP (pointer))
-	    {
-	    }
 	  goto set_cursor;
 	}
 

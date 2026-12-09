@@ -307,8 +307,7 @@ struct named_merge_point;
 static struct face *realize_face (struct face_cache *,
 				  Lisp_Object [LFACE_VECTOR_SIZE],
 				  int);
-static struct face *realize_gui_face (struct face_cache *,
-				      Lisp_Object [LFACE_VECTOR_SIZE]);
+
 static struct face *realize_tty_face (struct face_cache *,
 				      Lisp_Object [LFACE_VECTOR_SIZE]);
 static bool realize_basic_faces (struct frame *);
@@ -3119,10 +3118,7 @@ is given, return the font name used by FACE for CHARACTER on FRAME.  */)
 
       if (! fface)
 	return Qnil;
-      return build_string (FRAME_MSDOS_P (f)
-			   ? "ms-dos"
-			   : FRAME_W32_P (f) ? "w32term"
-			   :"tty");
+      return build_string ("tty");
     }
 }
 
@@ -4326,19 +4322,16 @@ realize_default_face (struct frame *f)
        lface = Finternal_make_lisp_face (Qdefault, frame);
     }
 
-  if (!FRAME_WINDOW_P (f))
-    {
-      ASET (lface, LFACE_FAMILY_INDEX, build_string ("default"));
-      ASET (lface, LFACE_FOUNDRY_INDEX, LFACE_FAMILY (lface));
-      ASET (lface, LFACE_SWIDTH_INDEX, Qnormal);
-      ASET (lface, LFACE_HEIGHT_INDEX, make_fixnum (1));
-      if (UNSPECIFIEDP (LFACE_WEIGHT (lface)))
-	ASET (lface, LFACE_WEIGHT_INDEX, Qnormal);
-      if (UNSPECIFIEDP (LFACE_SLANT (lface)))
-	ASET (lface, LFACE_SLANT_INDEX, Qnormal);
-      if (UNSPECIFIEDP (LFACE_FONTSET (lface)))
-	ASET (lface, LFACE_FONTSET_INDEX, Qnil);
-    }
+  ASET (lface, LFACE_FAMILY_INDEX, build_string ("default"));
+  ASET (lface, LFACE_FOUNDRY_INDEX, LFACE_FAMILY (lface));
+  ASET (lface, LFACE_SWIDTH_INDEX, Qnormal);
+  ASET (lface, LFACE_HEIGHT_INDEX, make_fixnum (1));
+  if (UNSPECIFIEDP (LFACE_WEIGHT (lface)))
+    ASET (lface, LFACE_WEIGHT_INDEX, Qnormal);
+  if (UNSPECIFIEDP (LFACE_SLANT (lface)))
+    ASET (lface, LFACE_SLANT_INDEX, Qnormal);
+  if (UNSPECIFIEDP (LFACE_FONTSET (lface)))
+    ASET (lface, LFACE_FONTSET_INDEX, Qnil);
 
   if (UNSPECIFIEDP (LFACE_EXTEND (lface)))
     ASET (lface, LFACE_EXTEND_INDEX, Qnil);
@@ -4366,8 +4359,6 @@ realize_default_face (struct frame *f)
 
       if (CONSP (color) && STRINGP (XCDR (color)))
 	ASET (lface, LFACE_FOREGROUND_INDEX, XCDR (color));
-      else if (FRAME_WINDOW_P (f))
-	return false;
       else if (FRAME_INITIAL_P (f) || is_tty_frame (f))
 	ASET (lface, LFACE_FOREGROUND_INDEX, build_string (unspecified_fg));
       else
@@ -4381,8 +4372,6 @@ realize_default_face (struct frame *f)
       Lisp_Object color = Fassq (Qbackground_color, f->param_alist);
       if (CONSP (color) && STRINGP (XCDR (color)))
 	ASET (lface, LFACE_BACKGROUND_INDEX, XCDR (color));
-      else if (FRAME_WINDOW_P (f))
-	return false;
       else if (FRAME_INITIAL_P (f) || is_tty_frame (f))
 	ASET (lface, LFACE_BACKGROUND_INDEX, build_string (unspecified_bg));
       else
@@ -4476,9 +4465,7 @@ realize_face (struct face_cache *cache, Lisp_Object attrs[LFACE_VECTOR_SIZE],
       SET_FRAME_GARBAGED (cache->f);
     }
 
-  if (FRAME_WINDOW_P (cache->f))
-    face = realize_gui_face (cache, attrs);
-  else if (is_tty_frame (cache->f))
+  if (is_tty_frame (cache->f))
     face = realize_tty_face (cache, attrs);
   else if (FRAME_INITIAL_P (cache->f))
     {
@@ -4492,22 +4479,6 @@ realize_face (struct face_cache *cache, Lisp_Object attrs[LFACE_VECTOR_SIZE],
   cache_face (cache, face, lface_hash (attrs));
   return face;
 }
-
-/* Realize the fully-specified face with attributes ATTRS in face
-   cache CACHE for ASCII characters.  Do it for GUI frame CACHE->f.
-   If the new face doesn't share font with the default face, a
-   fontname is allocated from the heap and set in `font_name' of the
-   new face, but it is not yet loaded here.  Value is a pointer to the
-   newly created realized face.  */
-
-static struct face *
-realize_gui_face (struct face_cache *cache, Lisp_Object attrs[LFACE_VECTOR_SIZE])
-{
-  struct face *face = NULL;
-
-  return face;
-}
-
 
 /* Map the specified color COLOR of face FACE on frame F to a tty
    color index.  IDX is one of LFACE_FOREGROUND_INDEX,
@@ -4582,9 +4553,6 @@ realize_tty_face (struct face_cache *cache,
 
   /* Allocate a new realized face.  */
   face = make_realized_face (attrs);
-#if false
-  face->font_name = FRAME_MSDOS_P (cache->f) ? "ms-dos" : "tty";
-#endif
 
   /* Map face attributes to TTY appearances.  */
   weight = FONT_WEIGHT_NAME_NUMERIC (attrs[LFACE_WEIGHT_INDEX]);
@@ -4991,7 +4959,6 @@ face_at_string_position (struct window *w, Lisp_Object string,
   struct frame *f = XFRAME (WINDOW_FRAME (w));
   Lisp_Object attrs[LFACE_VECTOR_SIZE];
   struct face *base_face;
-  bool multibyte_p = STRING_MULTIBYTE (string);
   Lisp_Object prop_name = mouse_p ? Qmouse_face : Qface;
 
   /* Get the value of the face property at the current position within
@@ -5017,13 +4984,7 @@ face_at_string_position (struct window *w, Lisp_Object string,
     base_face = FACE_FROM_ID (f, lookup_basic_face (w, f, DEFAULT_FACE_ID));
 
   /* Optimize the default case that there is no face property.  */
-  if (NILP (prop)
-      && (multibyte_p
-	  /* We can't realize faces for different charsets differently
-	     if we don't have fonts, so we can stop here if not working
-	     on a window-system frame.  */
-	  || !FRAME_WINDOW_P (f)
-	  || FACE_SUITABLE_FOR_ASCII_CHAR_P (base_face)))
+  if (NILP (prop))
     return base_face->id;
 
   /* Begin with attributes from the base face.  */

@@ -112,7 +112,7 @@ enum window_part
   ON_LEFT_MARGIN,
   ON_RIGHT_MARGIN,
   ON_VERTICAL_SCROLL_BAR,
-  ON_HORIZONTAL_SCROLL_BAR,
+
   ON_RIGHT_DIVIDER,
   ON_BOTTOM_DIVIDER
 };
@@ -934,8 +934,7 @@ struct glyph_row
   bool_bf ends_at_zv_p : 1;
 
   /* True means the face of the last glyph in the text area is drawn to
-     the right end of the window.  This flag is used in
-     update_text_area to optimize clearing to the end of the area.  */
+     the right end of the window.  */
   bool_bf fill_line_p : 1;
 
   /* True means display a bitmap on X frames indicating that this
@@ -1588,8 +1587,7 @@ struct face
   bool_bf tty_overline_p : 1;
 
   /* True means that colors of this face may not be freed because they
-     have been copied bitwise from a base face (see
-     realize_gui_face).  */
+     have been copied bitwise from a base face.  */
   bool_bf colors_copied_bitwise_p : 1;
 
   /* If non-zero, use overstrike (to simulate bold-face).  */
@@ -2633,17 +2631,13 @@ struct it
       && ((IT)->c == '\n'				\
 	  || ((IT)->c == '\r' && (IT)->selective)))
 
-/* Call produce_glyphs or FRAME_RIF->produce_glyphs, if set.  Shortcut
-   to avoid the function call overhead.  */
+/* Call produce_glyphs.  */
 
 #define PRODUCE_GLYPHS(IT)                              \
   do {                                                  \
     if ((IT)->glyph_row != NULL && (IT)->bidi_p)	\
       (IT)->glyph_row->reversed_p = (IT)->bidi_it.paragraph_dir == R2L; \
-    if (FRAME_RIF ((IT)->f) != NULL)                    \
-      FRAME_RIF ((IT)->f)->produce_glyphs (IT);		\
-    else                                                \
-      produce_glyphs (IT);				\
+    produce_glyphs (IT);				\
     if ((IT)->glyph_row != NULL)                        \
       inhibit_free_realized_faces =true;		\
     reset_box_start_end_flags (IT);			\
@@ -2734,78 +2728,6 @@ struct run
   int height, nrows;
 };
 
-
-/* Handlers for setting frame parameters.  */
-
-typedef void (*frame_parm_handler) (struct frame *, Lisp_Object, Lisp_Object);
-
-
-/* Structure holding system-dependent interface functions needed
-   for window-based redisplay.  */
-
-struct redisplay_interface
-{
-  /* Handlers for setting frame parameters.  */
-  frame_parm_handler *frame_parm_handlers;
-
-  /* Produce glyphs/get display metrics for the display element IT is
-     loaded with.  */
-  void (*produce_glyphs) (struct it *it);
-
-  /* Write or insert LEN glyphs from STRING at the nominal output
-     position.  */
-  void (*write_glyphs) (struct window *w, struct glyph_row *row,
-			struct glyph *string, enum glyph_row_area area,
-			int len);
-  void (*insert_glyphs) (struct window *w, struct glyph_row *row,
-			 struct glyph *start, enum glyph_row_area area,
-			 int len);
-
-  /* Clear from nominal output position to X.  X < 0 means clear
-     to right end of display.  */
-  void (*clear_end_of_line) (struct window *w, struct glyph_row *row,
-			     enum glyph_row_area area, int x);
-
-  /* Function to call to scroll the display as described by RUN on
-     window W.  */
-  void (*scroll_run_hook) (struct window *w, struct run *run);
-
-  /* Function to call after a line in a display has been completely
-     updated.  Used to draw truncation marks and alike.  DESIRED_ROW
-     is the desired row which has been updated.  */
-  void (*after_update_window_line_hook) (struct window *w,
-					 struct glyph_row *desired_row);
-
-  /* Function to call before beginning to update window W in
-     window-based redisplay.  */
-  void (*update_window_begin_hook) (struct window *w);
-
-  /* Function to call after window W has been updated in window-based
-     redisplay.  CURSOR_ON_P true means switch cursor on.
-     MOUSE_FACE_OVERWRITTEN_P true means that some lines in W
-     that contained glyphs in mouse-face were overwritten, so we
-     have to update the mouse highlight.  */
-  void (*update_window_end_hook) (struct window *w, bool cursor_on_p,
-                                  bool mouse_face_overwritten_p);
-
-  /* Flush the display of frame F.  For X, this is XFlush.  */
-  void (*flush_display) (struct frame *f);
-
-  /* Clear the mouse highlight in window W, if there is any.  */
-  void (*clear_window_mouse_face) (struct window *w);
-
-  /* Set *LEFT and *RIGHT to the left and right overhang of GLYPH on
-     frame F.  */
-  void (*get_glyph_overhangs) (struct glyph *glyph, struct frame *f,
-                               int *left, int *right);
-
-  /* Fix the display of AREA of ROW in window W for overlapping rows.
-     This function is called from redraw_overlapping_rows after
-     desired rows have been made current.  */
-  void (*fix_overlapping_area) (struct window *w, struct glyph_row *row,
-                                enum glyph_row_area area, int);
-
-};
 
 
 /***********************************************************************
@@ -3159,8 +3081,7 @@ int default_line_pixel_height (struct window *);
 bool display_prop_intangible_p (Lisp_Object, Lisp_Object, ptrdiff_t, ptrdiff_t);
 void resize_echo_area_exactly (void);
 bool resize_mini_window (struct window *, bool);
-void set_vertical_scroll_bar (struct window *);
-void set_horizontal_scroll_bar (struct window *);
+
 int try_window (Lisp_Object, struct text_pos, int);
 void window_box (struct window *, enum glyph_row_area,
 		 int *, int *, int *, int *);
@@ -3239,14 +3160,13 @@ void draw_row_fringe_bitmaps (struct window *, struct glyph_row *);
 bool draw_window_fringes (struct window *, bool);
 bool update_window_fringes (struct window *, bool);
 
-void gui_init_fringe (struct redisplay_interface *);
 
 extern int max_used_fringe_bitmap;
 void gui_define_fringe_bitmap (struct frame *, int);
 
 extern unsigned row_hash (struct glyph_row *);
 
-extern bool buffer_flipping_blocked_p (void);
+
 
 extern void update_redisplay_ticks (int, struct window *);
 
@@ -3384,7 +3304,7 @@ void blank_row (struct window *, struct glyph_row *, int);
 void clear_glyph_matrix_rows (struct glyph_matrix *, int, int);
 void clear_glyph_row (struct glyph_row *);
 void prepare_desired_row (struct window *, struct glyph_row *, bool);
-void update_single_window (struct window *);
+
 void do_pending_window_change (bool);
 void change_frame_size (struct frame *, int, int, bool, bool, bool);
 extern bool frame_size_change_delayed (struct frame *);
@@ -3396,7 +3316,7 @@ extern void fill_up_frame_row_with_spaces (struct frame *, struct glyph_row *, i
 /* Defined in terminal.c.  */
 
 extern void ring_bell (struct frame *);
-extern void update_begin (struct frame *);
+
 extern void update_end (struct frame *);
 extern void set_terminal_window (struct frame *, int);
 extern void cursor_to (struct frame *, int, int);

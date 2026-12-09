@@ -174,28 +174,6 @@ struct window
        bookkeeping.  */
     Lisp_Object temslot;
 
-    /* This window's vertical scroll bar.  This field is only for use by
-       the window-system-dependent code which implements the scroll
-       bars; it can store anything it likes here.  If this window is
-       newly created and we haven't displayed a scroll bar in it yet, or
-       if the frame doesn't have any scroll bars, this is nil.  */
-    Lisp_Object vertical_scroll_bar;
-
-    /* Type of vertical scroll bar.  A value of nil means
-       no scroll bar.  A value of t means use frame value.  */
-    Lisp_Object vertical_scroll_bar_type;
-
-    /* This window's horizontal scroll bar.  This field is only for use
-       by the window-system-dependent code which implements the scroll
-       bars; it can store anything it likes here.  If this window is
-       newly created and we haven't displayed a scroll bar in it yet, or
-       if the frame doesn't have any scroll bars, this is nil.  */
-    Lisp_Object horizontal_scroll_bar;
-
-    /* Type of horizontal scroll bar.  A value of nil means
-       no scroll bar.  A value of t means use frame value.  */
-    Lisp_Object horizontal_scroll_bar_type;
-
     /* Display-table to use for displaying chars in this window.
        Nil means use the buffer's own display-table.  */
     Lisp_Object display_table;
@@ -271,10 +249,6 @@ struct window
        the user has set, by set-window-hscroll for example.  */
     ptrdiff_t min_hscroll;
 
-    /* Maximum line length in pixels within window bound by size of
-       window (set up by set_horizontal_scroll_bar).  */
-    ptrdiff_t hscroll_whole;
-
     /* Displayed buffer's text modification events counter as of last time
        display completed.  */
     modiff_count last_modified;
@@ -323,25 +297,12 @@ struct window
        without pause.  This is the position of last_point.  */
     int last_cursor_vpos;
 
-    /* Width of left and right fringes, in pixels.
-       A value of -1 means use frame values.  */
-    int left_fringe_width;
-    int right_fringe_width;
-
     /* Requested width of left and right marginal areas in columns.  A
        value of 0 means no margin.  The actual values are recorded in
        the window's glyph matrix, in the left_margin_glyphs and
        right_margin_glyphs members.  */
     int left_margin_cols;
     int right_margin_cols;
-
-    /* Pixel width of scroll bars.
-       A value of -1 means use frame values.  */
-    int scroll_bar_width;
-
-    /* Pixel height of scroll bars.
-       A value of -1 means use frame values.  */
-    int scroll_bar_height;
 
     /* Effective height of the mode line, or -1 if not known.  */
     int mode_line_height;
@@ -408,18 +369,6 @@ struct window
        Currently only used for menu bar windows, for tool bar windows,
        and for tooltips.  */
     bool_bf pseudo_window_p : 1;
-
-    /* True means fringes are drawn outside display margins.
-       Otherwise draw them between margin areas and text.  */
-    bool_bf fringes_outside_margins : 1;
-
-    /* True if this window's fringe specifications are persistent,
-       i.e., always survive Fset_window_buffer.  */
-    bool_bf fringes_persistent : 1;
-
-    /* True if this window's scroll bar specifications are persistent,
-       i.e., always survive Fset_window_buffer.  */
-    bool_bf scroll_bars_persistent : 1;
 
     /* True if window_end_pos and window_end_vpos are truly valid.
        This is false if nontrivial redisplay is preempted since in that case
@@ -495,24 +444,6 @@ INLINE void
 wset_new_pixel (struct window *w, Lisp_Object val)
 {
   w->new_pixel = val;
-}
-
-INLINE void
-wset_vertical_scroll_bar (struct window *w, Lisp_Object val)
-{
-  w->vertical_scroll_bar = val;
-}
-
-INLINE void
-wset_horizontal_scroll_bar (struct window *w, Lisp_Object val)
-{
-  w->horizontal_scroll_bar = val;
-}
-
-INLINE void
-wset_horizontal_scroll_bar_type (struct window *w, Lisp_Object val)
-{
-  w->horizontal_scroll_bar_type = val;
 }
 
 INLINE void
@@ -725,68 +656,11 @@ wset_next_buffers (struct window *w, Lisp_Object val)
 #define WINDOW_BOTTOM_PIXEL_EDGE(W) \
   (WINDOW_TOP_PIXEL_EDGE (W) + WINDOW_PIXEL_HEIGHT (W))
 
-/* Return the frame x-position at which window W starts.
-   This includes a left-hand scroll bar, if any.  */
-#define WINDOW_LEFT_EDGE_X(W) \
-  (FRAME_INTERNAL_BORDER_WIDTH (WINDOW_XFRAME (W)) \
-   + WINDOW_LEFT_PIXEL_EDGE (W))
-
-/* Return the frame x- position before which window W ends.
-   This includes a right-hand scroll bar, if any.  */
-#define WINDOW_RIGHT_EDGE_X(W) \
-  (FRAME_INTERNAL_BORDER_WIDTH (WINDOW_XFRAME (W)) \
-   + WINDOW_RIGHT_PIXEL_EDGE (W))
-
-/* True if W is a menu bar window.  */
-/* No menu bar windows if X toolkit is in use.  */
-#define WINDOW_MENU_BAR_P(W) false
-
-/* True if W is a tab bar window.  */
-# define WINDOW_TAB_BAR_P(W) false
-
-/* True if W is a tool bar window.  */
-#define WINDOW_TOOL_BAR_P(W) false
-
-/* Return the frame y-position at which window W starts.  */
-#define WINDOW_TOP_EDGE_Y(W) \
-  (((WINDOW_MENU_BAR_P (W) || WINDOW_TAB_BAR_P (W) || WINDOW_TOOL_BAR_P (W)) \
-    ? 0 : FRAME_INTERNAL_BORDER_WIDTH (WINDOW_XFRAME (W))) \
-   + WINDOW_TOP_PIXEL_EDGE (W))
-
-/* Return the frame y-position before which window W ends.  */
-#define WINDOW_BOTTOM_EDGE_Y(W)				   \
-  (((WINDOW_MENU_BAR_P (W) || WINDOW_TAB_BAR_P (W) || WINDOW_TOOL_BAR_P (W))	   \
-    ? 0 : FRAME_INTERNAL_BORDER_WIDTH (WINDOW_XFRAME (W))) \
-   + WINDOW_BOTTOM_PIXEL_EDGE (W))
-
-/* Return the pixel value where the text (or left fringe) in window W
-   starts.  */
-#define WINDOW_BOX_LEFT_PIXEL_EDGE(W)		\
-  (WINDOW_LEFT_PIXEL_EDGE (W)			\
-   + WINDOW_LEFT_SCROLL_BAR_AREA_WIDTH (W))
-
 /* Return the pixel value before which the text in window W ends.  This
-   is different from the `RIGHT_EDGE' because it does not include a
-   right-hand scroll bar or window-separating line on the right
-   edge.  */
+   is different from the `RIGHT_EDGE' because it does not include the
+   window-separating divider on the right edge.  */
 #define WINDOW_BOX_RIGHT_PIXEL_EDGE(W)		\
-  (WINDOW_RIGHT_PIXEL_EDGE (W)			\
-   - WINDOW_RIGHT_DIVIDER_WIDTH (W)		\
-   - WINDOW_RIGHT_SCROLL_BAR_AREA_WIDTH (W))
-
-/* Return the frame x-position at which the text (or left fringe) in
-   window W starts.  This does not include a left-hand scroll bar if
-   any.  */
-#define WINDOW_BOX_LEFT_EDGE_X(W)		   \
-  (FRAME_INTERNAL_BORDER_WIDTH (WINDOW_XFRAME (W)) \
-   + WINDOW_BOX_LEFT_PIXEL_EDGE (W))
-
-/* Return the frame x-position before which the text in window W ends.
-   This does not include a scroll bar, divider or window-separating line
-   on the right edge.  */
-#define WINDOW_BOX_RIGHT_EDGE_X(W)		   \
-  (FRAME_INTERNAL_BORDER_WIDTH (WINDOW_XFRAME (W)) \
-   + WINDOW_BOX_RIGHT_PIXEL_EDGE (W))
+  (WINDOW_RIGHT_PIXEL_EDGE (W) - WINDOW_RIGHT_DIVIDER_WIDTH (W))
 
 /* Widths of marginal areas in columns.  */
 #define WINDOW_LEFT_MARGIN_COLS(W) (W->left_margin_cols)
@@ -807,161 +681,6 @@ wset_next_buffers (struct window *w, Lisp_Object val)
 #define WINDOW_MARGINS_WIDTH(W)			\
   (WINDOW_LEFT_MARGIN_WIDTH (W)			\
    + WINDOW_RIGHT_MARGIN_WIDTH (W))
-
-/* Pixel-widths of fringes.  */
-#define WINDOW_LEFT_FRINGE_WIDTH(W)			\
-  (W->left_fringe_width >= 0				\
-   ? W->left_fringe_width				\
-   : FRAME_LEFT_FRINGE_WIDTH (WINDOW_XFRAME (W)))
-
-#define WINDOW_RIGHT_FRINGE_WIDTH(W)			\
-  (W->right_fringe_width >= 0				\
-   ? W->right_fringe_width				\
-   : FRAME_RIGHT_FRINGE_WIDTH (WINDOW_XFRAME (W)))
-
-#define WINDOW_FRINGES_WIDTH(W)		\
-  (WINDOW_LEFT_FRINGE_WIDTH (W) + WINDOW_RIGHT_FRINGE_WIDTH (W))
-
-/* Are fringes outside display margins in window W.  */
-#define WINDOW_HAS_FRINGES_OUTSIDE_MARGINS(W)	\
-  ((W)->fringes_outside_margins)
-
-/* Say whether vertical scroll bars are currently enabled for window W,
-   and which side they are on.  */
-#define WINDOW_VERTICAL_SCROLL_BAR_TYPE(W)		\
-  (WINDOW_PSEUDO_P (W)					\
-   ? vertical_scroll_bar_none				\
-   : EQ (W->vertical_scroll_bar_type, Qt)		\
-   ? FRAME_VERTICAL_SCROLL_BAR_TYPE (WINDOW_XFRAME (W))	\
-   : EQ (W->vertical_scroll_bar_type, Qleft)		\
-   ? vertical_scroll_bar_left				\
-   : EQ (W->vertical_scroll_bar_type, Qright)		\
-   ? vertical_scroll_bar_right				\
-   : vertical_scroll_bar_none)
-
-#define WINDOW_HAS_VERTICAL_SCROLL_BAR_ON_LEFT(W)			\
-  (WINDOW_VERTICAL_SCROLL_BAR_TYPE (W) == vertical_scroll_bar_left)
-
-#define WINDOW_HAS_VERTICAL_SCROLL_BAR_ON_RIGHT(W)			\
-  (WINDOW_VERTICAL_SCROLL_BAR_TYPE (W) == vertical_scroll_bar_right)
-
-#define WINDOW_HAS_VERTICAL_SCROLL_BAR(W)		\
-  (WINDOW_HAS_VERTICAL_SCROLL_BAR_ON_LEFT (W)		\
-   || WINDOW_HAS_VERTICAL_SCROLL_BAR_ON_RIGHT (W))
-
-# define USE_HORIZONTAL_SCROLL_BARS false
-
-/* Say whether horizontal scroll bars are currently enabled for window
-   W.  Horizontal scrollbars exist for toolkit versions only.  */
-#if USE_HORIZONTAL_SCROLL_BARS
-#define WINDOW_HAS_HORIZONTAL_SCROLL_BAR(W)			\
-  ((WINDOW_PSEUDO_P (W)						\
-    || (MINI_WINDOW_P (W)					\
-	&& !EQ (W->horizontal_scroll_bar_type, Qbottom)))	\
-   ? false							\
-   : EQ (W->horizontal_scroll_bar_type, Qt)			\
-   ? FRAME_HAS_HORIZONTAL_SCROLL_BARS (WINDOW_XFRAME (W))	\
-   : EQ (W->horizontal_scroll_bar_type, Qbottom)		\
-   ? true							\
-   : false)
-#else
-#define WINDOW_HAS_HORIZONTAL_SCROLL_BAR(W) false
-#endif
-
-/* Width that a scroll bar in window W should have, if there is one.
-   Measured in pixels.  If scroll bars are turned off, this is still
-   nonzero.  */
-#define WINDOW_CONFIG_SCROLL_BAR_WIDTH(W)		\
-  (W->scroll_bar_width >= 0				\
-   ? W->scroll_bar_width				\
-   : FRAME_CONFIG_SCROLL_BAR_WIDTH (WINDOW_XFRAME (W)))
-
-/* Width that a scroll bar in window W should have, if there is one.
-   Measured in columns (characters).  If scroll bars are turned off,
-   this is still nonzero.  */
-#define WINDOW_CONFIG_SCROLL_BAR_COLS(W)		\
-  (W->scroll_bar_width >= 0				\
-   ? ((W->scroll_bar_width				\
-       + WINDOW_FRAME_COLUMN_WIDTH (W) - 1)		\
-      / WINDOW_FRAME_COLUMN_WIDTH (W))			\
-   : FRAME_CONFIG_SCROLL_BAR_COLS (WINDOW_XFRAME (W)))
-
-/* Width of left scroll bar in window W, measured in columns
-   (characters).  If scroll bars are on the right in this frame, or
-   there are no scroll bars, value is 0.  */
-#define WINDOW_LEFT_SCROLL_BAR_COLS(W)	       \
-  (WINDOW_HAS_VERTICAL_SCROLL_BAR_ON_LEFT (W)  \
-   ? (WINDOW_CONFIG_SCROLL_BAR_COLS (W))       \
-   : 0)
-
-/* Width of right scroll bar in window W, measured in columns
-   (characters).  If scroll bars are on the left in this frame, or there
-   are no scroll bars, value is 0.  */
-#define WINDOW_RIGHT_SCROLL_BAR_COLS(W)		\
-  (WINDOW_HAS_VERTICAL_SCROLL_BAR_ON_RIGHT (W)	\
-   ? WINDOW_CONFIG_SCROLL_BAR_COLS (W)		\
-   : 0)
-
-/* Width of a scroll bar in window W, measured in columns.  */
-#define WINDOW_SCROLL_BAR_COLS(W)	       \
-  (WINDOW_HAS_VERTICAL_SCROLL_BAR (W)	       \
-   ? WINDOW_CONFIG_SCROLL_BAR_COLS (W)	       \
-   : 0)
-
-/* Width of a left scroll bar area in window W, measured in pixels.  */
-#define WINDOW_LEFT_SCROLL_BAR_AREA_WIDTH(W)				\
-  (WINDOW_HAS_VERTICAL_SCROLL_BAR_ON_LEFT (W)				\
-   ? WINDOW_CONFIG_SCROLL_BAR_WIDTH (W)					\
-   : 0)
-
-/* Width of a right scroll bar area in window W, measured in pixels.  */
-#define WINDOW_RIGHT_SCROLL_BAR_AREA_WIDTH(W)				\
-  (WINDOW_HAS_VERTICAL_SCROLL_BAR_ON_RIGHT (W)				\
-   ? WINDOW_CONFIG_SCROLL_BAR_WIDTH (W)					\
-   : 0)
-
-/* Width of scroll bar area in window W, measured in pixels.  */
-#define WINDOW_SCROLL_BAR_AREA_WIDTH(W)					\
-  (WINDOW_HAS_VERTICAL_SCROLL_BAR (W)					\
-   ? WINDOW_CONFIG_SCROLL_BAR_WIDTH (W)					\
-   : 0)
-
-/* Return the frame position where the vertical scroll bar of window W
-   starts.  */
-#define WINDOW_SCROLL_BAR_AREA_X(W)		\
-  (WINDOW_HAS_VERTICAL_SCROLL_BAR_ON_RIGHT (W)	\
-   ? WINDOW_BOX_RIGHT_EDGE_X (W)		\
-   : WINDOW_LEFT_EDGE_X (W))
-
-/* Height that a scroll bar in window W should have, if there is one.
-   Measured in pixels.  If scroll bars are turned off, this is still
-   nonzero.  */
-#define WINDOW_CONFIG_SCROLL_BAR_HEIGHT(W)			\
-  (W->scroll_bar_height >= 0					\
-   ? W->scroll_bar_height					\
-   : FRAME_CONFIG_SCROLL_BAR_HEIGHT (WINDOW_XFRAME (W)))
-
-/* Height that a scroll bar in window W should have, if there is one.
-   Measured in lines (characters).  If scroll bars are turned off, this
-   is still nonzero.  */
-#define WINDOW_CONFIG_SCROLL_BAR_LINES(W)		\
-  (W->scroll_bar_height >= 0				\
-   ? ((W->scroll_bar_height				\
-       + WINDOW_FRAME_LINE_HEIGHT (W) - 1)		\
-      / WINDOW_FRAME_LINE_HEIGHT (W))			\
-   : FRAME_CONFIG_SCROLL_BAR_LINES (WINDOW_XFRAME (W)))
-
-/* Height of a scroll bar in window W, measured in columns.  */
-#define WINDOW_SCROLL_BAR_LINES(W)	       \
-  (WINDOW_HAS_HORIZONTAL_SCROLL_BAR (W)	       \
-   ? WINDOW_CONFIG_SCROLL_BAR_LINES (W)	       \
-   : 0)
-
-/* Height of scroll bar area in window W, measured in pixels.  */
-#define WINDOW_SCROLL_BAR_AREA_HEIGHT(W)	\
-  (WINDOW_HAS_HORIZONTAL_SCROLL_BAR (W)		\
-   ? WINDOW_CONFIG_SCROLL_BAR_HEIGHT (W)	\
-   : 0)
 
 /* Height in pixels of the mode line.
    May be zero if W doesn't have a mode line.  */
@@ -993,12 +712,10 @@ wset_next_buffers (struct window *w, Lisp_Object val)
 #define WINDOW_TAB_LINE_LINES(W)	\
   window_wants_tab_line (W)
 
-/* Pixel height of window W without mode line, bottom scroll bar and
-   bottom divider.  */
+/* Pixel height of window W without mode line and bottom divider.  */
 #define WINDOW_BOX_HEIGHT_NO_MODE_LINE(W)	\
   (WINDOW_PIXEL_HEIGHT (W)			\
    - WINDOW_BOTTOM_DIVIDER_WIDTH (W)		\
-   - WINDOW_SCROLL_BAR_AREA_HEIGHT (W)		\
    - WINDOW_MODE_LINE_HEIGHT (W))
 
 /* Pixel height of window W without mode and header/tab line and bottom
@@ -1006,33 +723,25 @@ wset_next_buffers (struct window *w, Lisp_Object val)
 #define WINDOW_BOX_TEXT_HEIGHT(W)	\
   (WINDOW_PIXEL_HEIGHT (W)		\
    - WINDOW_BOTTOM_DIVIDER_WIDTH (W)	\
-   - WINDOW_SCROLL_BAR_AREA_HEIGHT (W)	\
    - WINDOW_MODE_LINE_HEIGHT (W)	\
    - WINDOW_HEADER_LINE_HEIGHT (W)	\
    - WINDOW_TAB_LINE_HEIGHT (W))
 
-/* Return the frame position where the horizontal scroll bar of window W
-   starts.  */
-#define WINDOW_SCROLL_BAR_AREA_Y(W)			\
-  (WINDOW_TOP_EDGE_Y (W)				\
-   + (WINDOW_HAS_HORIZONTAL_SCROLL_BAR (W)		\
-      ? WINDOW_BOX_HEIGHT_NO_MODE_LINE (W) : 0))
-
 /* Convert window W relative pixel X to frame pixel coordinates.  */
 #define WINDOW_TO_FRAME_PIXEL_X(W, X)	\
-  ((X) + WINDOW_BOX_LEFT_EDGE_X (W))
+  ((X) + WINDOW_LEFT_PIXEL_EDGE (W))
 
 /* Convert window W relative pixel Y to frame pixel coordinates.  */
 #define WINDOW_TO_FRAME_PIXEL_Y(W, Y)		\
-  ((Y) + WINDOW_TOP_EDGE_Y (W))
+  ((Y) + WINDOW_TOP_PIXEL_EDGE (W))
 
 /* Convert frame relative pixel X to window relative pixel X.  */
 #define FRAME_TO_WINDOW_PIXEL_X(W, X)		\
-  ((X) - WINDOW_BOX_LEFT_EDGE_X (W))
+  ((X) - WINDOW_LEFT_PIXEL_EDGE (W))
 
 /* Convert frame relative pixel Y to window relative pixel Y.  */
 #define FRAME_TO_WINDOW_PIXEL_Y(W, Y)		\
-  ((Y) - WINDOW_TOP_EDGE_Y (W))
+  ((Y) - WINDOW_TOP_PIXEL_EDGE (W))
 
 /* Convert a text area relative x-position in window W to frame X
    pixel coordinates.  */

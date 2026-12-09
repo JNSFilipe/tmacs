@@ -73,20 +73,14 @@ static void adjust_decode_mode_spec_buffer (struct frame *);
 static void fill_up_glyph_row_with_spaces (struct frame *, struct glyph_row *);
 static void clear_window_matrices (struct window *, bool);
 static void fill_up_glyph_row_area_with_spaces (struct frame *, struct glyph_row *, int);
-static int scrolling_window (struct window *, int);
-static bool update_window_line (struct window *, int, bool *);
 static void mirror_make_current (struct window *, int);
 #ifdef GLYPH_DEBUG
 static void check_matrix_pointers (struct glyph_matrix *,
                                    struct glyph_matrix *);
 #endif
 static void mirror_line_dance (struct window *, int, int, int *, char *);
-static void update_window_tree (struct window *);
-static void update_window (struct window *);
 static void write_matrix (struct frame *, bool, bool);
 static void scrolling (struct frame *);
-static void set_window_cursor_after_update (struct window *);
-static void adjust_frame_glyphs_for_window_redisplay (struct frame *);
 static void adjust_frame_glyphs_for_frame_redisplay (struct frame *);
 static void set_window_update_flags (struct window *w, bool on_p);
 static void tty_set_cursor (struct frame *f);
@@ -317,12 +311,6 @@ margin_glyphs_to_reserve (struct window *w, int total_glyphs, int margin)
 /* Return true if ROW's hash value is correct.
    Optimized away if ENABLE_CHECKING is not defined.  */
 
-static bool
-verify_row_hash (struct glyph_row *row)
-{
-  return row->hash == row_hash (row);
-}
-
 /* Adjust glyph matrix MATRIX on window W or on a frame to changed
    window sizes.
 
@@ -460,8 +448,7 @@ adjust_glyph_matrix (struct window *w, struct glyph_matrix *matrix, int x, int y
 	      row->glyphs[RIGHT_MARGIN_AREA]
 		= row->glyphs[TEXT_AREA] + dim.width - left - right;
 	      /* Leave room for a border glyph.  */
-	      if (!FRAME_WINDOW_P (XFRAME (w->frame))
-		  && !WINDOW_RIGHTMOST_P (w)
+	      if (!WINDOW_RIGHTMOST_P (w)
 		  && right > 0)
 		row->glyphs[RIGHT_MARGIN_AREA] -= 1;
 	      row->glyphs[LAST_AREA]
@@ -1100,8 +1087,7 @@ prepare_desired_row (struct window *w, struct glyph_row *row, bool mode_line_p)
 	{
 	  row->glyphs[RIGHT_MARGIN_AREA] = row->glyphs[LAST_AREA] - right;
 	  /* Leave room for a border glyph.  */
-	  if (!FRAME_WINDOW_P (XFRAME (w->frame))
-	      && !WINDOW_RIGHTMOST_P (w)
+	  if (!WINDOW_RIGHTMOST_P (w)
 	      && right > 0)
 	    row->glyphs[RIGHT_MARGIN_AREA] -= 1;
 	}
@@ -1210,72 +1196,6 @@ line_draw_cost (struct frame *f, struct glyph_matrix *matrix, int vpos)
 /* Return true if the glyph rows A and B have equal contents.
    MOUSE_FACE_P means compare the mouse_face_p flags of A and B, too.  */
 
-static bool
-row_equal_p (struct glyph_row *a, struct glyph_row *b, bool mouse_face_p)
-{
-  eassert (verify_row_hash (a));
-  eassert (verify_row_hash (b));
-
-  if (a == b)
-    return 1;
-  else if (a->hash != b->hash)
-    return 0;
-  else
-    {
-      struct glyph *a_glyph, *b_glyph, *a_end;
-      int area;
-
-      if (mouse_face_p && a->mouse_face_p != b->mouse_face_p)
-	return 0;
-
-      /* Compare glyphs.  */
-      for (area = LEFT_MARGIN_AREA; area < LAST_AREA; ++area)
-	{
-	  if (a->used[area] != b->used[area])
-	    return 0;
-
-	  a_glyph = a->glyphs[area];
-	  a_end = a_glyph + a->used[area];
-	  b_glyph = b->glyphs[area];
-
-	  while (a_glyph < a_end
-		 && GLYPH_EQUAL_P (a_glyph, b_glyph))
-	    ++a_glyph, ++b_glyph;
-
-	  if (a_glyph != a_end)
-	    return 0;
-	}
-
-      if (a->fill_line_p != b->fill_line_p
-	  || a->cursor_in_fringe_p != b->cursor_in_fringe_p
-	  || a->left_fringe_bitmap != b->left_fringe_bitmap
-	  || a->left_fringe_face_id != b->left_fringe_face_id
-	  || a->left_fringe_offset != b->left_fringe_offset
-	  || a->right_fringe_bitmap != b->right_fringe_bitmap
-	  || a->right_fringe_face_id != b->right_fringe_face_id
-	  || a->right_fringe_offset != b->right_fringe_offset
-	  || a->fringe_bitmap_periodic_p != b->fringe_bitmap_periodic_p
-	  || a->overlay_arrow_bitmap != b->overlay_arrow_bitmap
-	  || a->exact_window_width_line_p != b->exact_window_width_line_p
-	  || a->overlapped_p != b->overlapped_p
-	  || (MATRIX_ROW_CONTINUATION_LINE_P (a)
-	      != MATRIX_ROW_CONTINUATION_LINE_P (b))
-	  || a->reversed_p != b->reversed_p
-	  /* Different partially visible characters on left margin.  */
-	  || a->x != b->x
-	  /* Different height.  */
-	  || a->ascent != b->ascent
-	  || a->phys_ascent != b->phys_ascent
-	  || a->phys_height != b->phys_height
-	  || a->visible_height != b->visible_height)
-	return 0;
-    }
-
-  return 1;
-}
-
-
-
 /***********************************************************************
 			      Glyph Pool
 
@@ -1714,40 +1634,6 @@ required_matrix_width (struct window *w)
 }
 
 
-/* Allocate window matrices for window-based redisplay.  W is the
-   window whose matrices must be allocated/reallocated.  */
-
-static void
-allocate_matrices_for_window_redisplay (struct window *w)
-{
-  while (w)
-    {
-      if (WINDOWP (w->contents))
-	allocate_matrices_for_window_redisplay (XWINDOW (w->contents));
-      else
-	{
-	  /* W is a leaf window.  */
-	  struct dim dim;
-
-	  /* If matrices are not yet allocated, allocate them now.  */
-	  if (w->desired_matrix == NULL)
-	    {
-	      w->desired_matrix = new_glyph_matrix (NULL);
-	      eassert (w->current_matrix == NULL);
-	    }
-
-	  if (w->current_matrix == NULL)
-	    w->current_matrix = new_glyph_matrix (NULL);
-
-	  dim.width = required_matrix_width (w);
-	  dim.height = required_matrix_height (w);
-	  adjust_glyph_matrix (w, w->desired_matrix, 0, 0, dim);
-	  adjust_glyph_matrix (w, w->current_matrix, 0, 0, dim);
-	}
-
-      w = NILP (w->next) ? NULL : XWINDOW (w->next);
-    }
-}
 
 /* Allocate/reallocate glyph matrices of a single frame F.
    This function must be called when a new frame is created,
@@ -1760,22 +1646,17 @@ adjust_frame_glyphs (struct frame *f)
      glyph matrices are not processed while we are changing them.  */
   block_input ();
 
-  if (FRAME_WINDOW_P (f))
-    adjust_frame_glyphs_for_window_redisplay (f);
-  else
-    {
-      adjust_frame_glyphs_for_frame_redisplay (f);
-      eassert (FRAME_INITIAL_P (f)
-	       || noninteractive
-	       || !initialized
-	       || !f->terminal->name /* frame is being deleted */
-	       || (f->current_matrix
-		   && f->current_matrix->nrows > 0
-		   && f->current_matrix->rows
-		   && f->desired_matrix
-		   && f->desired_matrix->nrows > 0
-		   && f->desired_matrix->rows));
-    }
+  adjust_frame_glyphs_for_frame_redisplay (f);
+  eassert (FRAME_INITIAL_P (f)
+	   || noninteractive
+	   || !initialized
+	   || !f->terminal->name /* frame is being deleted */
+	   || (f->current_matrix
+	       && f->current_matrix->nrows > 0
+	       && f->current_matrix->rows
+	       && f->desired_matrix
+	       && f->desired_matrix->nrows > 0
+	       && f->desired_matrix->rows));
 
   /* Don't forget the buffer for decode_mode_spec.  */
   adjust_decode_mode_spec_buffer (f);
@@ -2022,7 +1903,7 @@ adjust_frame_glyphs_for_frame_redisplay (struct frame *f)
 	     redisplay_internal, we don't erroneously call
 	     save_current_matrix, because it will use the wrong glyph
 	     pointers, and will most probably crash.  */
-	  if (!FRAME_WINDOW_P (f) && pool_changed_p)
+	  if (pool_changed_p)
 	    SET_FRAME_GARBAGED (f);
 	  return;
 	}
@@ -2076,19 +1957,6 @@ adjust_frame_glyphs_for_frame_redisplay (struct frame *f)
     }
 }
 
-
-/* Allocate/reallocate glyph matrices of a single frame F for
-   window-based redisplay.  */
-
-static void
-adjust_frame_glyphs_for_window_redisplay (struct frame *f)
-{
-  eassert (FRAME_WINDOW_P (f) && FRAME_LIVE_P (f));
-
-  /* Allocate/reallocate window matrices.  */
-  allocate_matrices_for_window_redisplay (XWINDOW (FRAME_ROOT_WINDOW (f)));
-
-}
 
 
 /* Re-allocate buffer for decode_mode_spec on frame F.  */
@@ -2272,7 +2140,6 @@ build_frame_matrix (struct frame *f)
   int i;
 
   /* F must have a frame matrix when this function is called.  */
-  eassert (!FRAME_WINDOW_P (f));
 
   /* Clear all rows in the frame matrix covered by window matrices.
      Menu bar lines are not covered by windows.  */
@@ -2692,7 +2559,6 @@ sync_window_with_frame_matrix_rows (struct window *w)
 
   /* Preconditions: W must be a live window on a tty frame.  */
   eassert (BUFFERP (w->contents));
-  eassert (!FRAME_WINDOW_P (f));
 
   left = margin_glyphs_to_reserve (w, 1, w->left_margin_cols);
   right = margin_glyphs_to_reserve (w, 1, w->right_margin_cols);
@@ -2930,7 +2796,6 @@ check_matrix_pointers (struct glyph_matrix *window_matrix,
 static int
 window_to_frame_vpos (struct window *w, int vpos)
 {
-  eassert (!FRAME_WINDOW_P (XFRAME (w->frame)));
   eassert (vpos >= 0 && vpos <= w->desired_matrix->nrows);
   vpos += WINDOW_TOP_EDGE_LINE (w);
   eassert (frame_size_change_delayed (XFRAME (w->frame))
@@ -2945,7 +2810,6 @@ window_to_frame_vpos (struct window *w, int vpos)
 static int
 window_to_frame_hpos (struct window *w, int hpos)
 {
-  eassert (!FRAME_WINDOW_P (XFRAME (w->frame)));
   hpos += WINDOW_LEFT_EDGE_COL (w);
   return hpos;
 }
@@ -2962,16 +2826,6 @@ redraw_frame (struct frame *f)
 {
   /* Error if F has no glyphs.  */
   eassert (f->glyphs_initialized_p);
-  update_begin (f);
-  if (FRAME_MSDOS_P (f))
-    FRAME_TERMINAL (f)->set_terminal_modes_hook (FRAME_TERMINAL (f));
-
-  if (FRAME_WINDOW_P (f))
-    /* Garbage the frame now.  Otherwise, platforms that support
-       double buffering will display the blank contents of the frame
-       even though the frame should be redrawn at some point in the
-       future.  */
-    SET_FRAME_GARBAGED (f);
 
   /* clear_frame is actually a "clear_terminal", i.e.
      it clears the entire screen.  */
@@ -3234,7 +3088,7 @@ tty_raise_lower_frame (struct frame *f, bool raise)
 bool
 is_tty_frame (struct frame *f)
 {
-  return FRAME_TERMCAP_P (f) || FRAME_MSDOS_P (f);
+  return FRAME_TERMCAP_P (f);
 }
 
 /* Return true if frame F is a tty child frame.  */
@@ -3572,39 +3426,6 @@ copy_child_glyphs (struct frame *root, struct frame *child)
 			     Frame Update
  ***********************************************************************/
 
-/* Update the menu bar on X frames that don't have toolkit
-   support.  */
-
-static void
-update_menu_bar (struct frame *f)
-{
-}
-
-/* Update the tab-bar window of frame F, if present.  */
-
-static void
-update_tab_bar (struct frame *f)
-{
-}
-
-static void
-update_tool_bar (struct frame *f)
-{
-}
-
-static void
-update_window_frame (struct frame *f)
-{
-  eassert (FRAME_WINDOW_P (f));
-  update_begin (f);
-  update_menu_bar (f);
-  update_tab_bar (f);
-  update_tool_bar (f);
-  struct window *root_window = XWINDOW (f->root_window);
-  update_window_tree (root_window);
-  update_end (f);
-  set_window_update_flags (root_window, false);
-}
 
 static void
 update_initial_frame (struct frame *f)
@@ -3789,7 +3610,6 @@ combine_updates_for_frame (struct frame *f, bool inhibit_scrolling)
 	copy_child_glyphs (root, topmost_child);
     }
 
-  update_begin (root);
   write_matrix (root, inhibit_scrolling, false);
   make_matrix_current (root);
   update_end (root);
@@ -3843,9 +3663,7 @@ combine_updates (Lisp_Object roots)
 void
 update_frame (struct frame *f, bool inhibit_scrolling)
 {
-  if (FRAME_WINDOW_P (f))
-    update_window_frame (f);
-  else if (FRAME_INITIAL_P (f))
+  if (FRAME_INITIAL_P (f))
     update_initial_frame (f);
   else
     update_tty_frame (f);
@@ -3869,7 +3687,6 @@ update_frame_with_menu (struct frame *f, int row, int col)
   eassert (FRAME_TERMCAP_P (f));
 
   /* Update the display.  */
-  update_begin (f);
   write_matrix (f, true, true);
   make_matrix_current (f);
   clear_desired_matrices (f);
@@ -3947,664 +3764,8 @@ properties or updating the help echo text.  */)
 
 
 /************************************************************************
-			 Window-based updates
+			 Frame-Based Updates
  ************************************************************************/
-
-/* Perform updates in window tree rooted at W.  */
-
-static void
-update_window_tree (struct window *w)
-{
-  while (w)
-    {
-      if (WINDOWP (w->contents))
-	update_window_tree (XWINDOW (w->contents));
-      else if (w->must_be_updated_p)
-	update_window (w);
-
-      w = NILP (w->next) ? 0 : XWINDOW (w->next);
-    }
-}
-
-
-/* Update window W if its flag must_be_updated_p is set.  */
-
-void
-update_single_window (struct window *w)
-{
-  if (w->must_be_updated_p)
-    {
-      struct frame *f = XFRAME (WINDOW_FRAME (w));
-
-      /* Update W.  */
-      update_begin (f);
-      update_window (w);
-      update_end (f);
-
-      /* Reset flag in W.  */
-      w->must_be_updated_p = false;
-    }
-}
-
-/* Update display of window W.  */
-
-static void
-update_window (struct window *w)
-{
-  struct glyph_matrix *desired_matrix = w->desired_matrix;
-#ifdef GLYPH_DEBUG
-  /* Check that W's frame doesn't have glyph matrices.  */
-  eassert (FRAME_WINDOW_P (XFRAME (WINDOW_FRAME (w))));
-#endif
-
-  /* If forced to complete the update, no input is pending, or we are
-     tracking the mouse, do the update.  */
-  struct glyph_row *row, *end;
-  struct glyph_row *mode_line_row;
-  struct glyph_row *tab_line_row;
-  struct glyph_row *header_line_row;
-  int yb;
-  bool changed_p = 0, mouse_face_overwritten_p = 0;
-  bool invisible_rows_marked = false;
-
-  (void) changed_p;
-  yb = window_text_bottom_y (w);
-  row = MATRIX_ROW (desired_matrix, 0);
-  end = MATRIX_MODE_LINE_ROW (desired_matrix);
-
-  /* Take note of the tab line, if there is one.  We will
-     update it below, after updating all of the window's lines.  */
-  if (row->mode_line_p && row->tab_line_p)
-    {
-      tab_line_row = row;
-      ++row;
-    }
-  else
-    tab_line_row = NULL;
-
-  /* Take note of the header line, if there is one.  We will
-     update it below, after updating all of the window's lines.  */
-  if (row->mode_line_p)
-    {
-      header_line_row = row;
-      ++row;
-    }
-  else
-    header_line_row = NULL;
-
-  /* Update the mode line, if necessary.  */
-  mode_line_row = MATRIX_MODE_LINE_ROW (desired_matrix);
-  if (mode_line_row->mode_line_p && mode_line_row->enabled_p)
-    {
-      mode_line_row->y = yb + WINDOW_SCROLL_BAR_AREA_HEIGHT (w);
-      update_window_line (w, MATRIX_ROW_VPOS (mode_line_row,
-					      desired_matrix),
-			  &mouse_face_overwritten_p);
-    }
-
-  /* Find first enabled row.  Optimizations in redisplay_internal
-     may lead to an update with only one row enabled.  There may
-     be also completely empty matrices.  */
-  while (row < end && !row->enabled_p)
-    ++row;
-
-  /* Try reusing part of the display by copying.  */
-  if (row < end && !desired_matrix->no_scrolling_p)
-    {
-      int rc = scrolling_window (w, (tab_line_row != NULL ? 1 : 0)
-				    + (header_line_row != NULL ? 1 : 0));
-      if (rc < 0)
-	{
-	  /* All rows were found to be equal.  */
-	  goto set_cursor;
-	}
-      else if (rc > 0)
-	{
-	  /* We've scrolled the display.  */
-	  changed_p = 1;
-	}
-    }
-
-  /* Update the rest of the lines.  */
-  for (; row < end; ++row)
-    /* scrolling_window resets the enabled_p flag of the rows it
-       reuses from current_matrix.  */
-    if (row->enabled_p)
-      {
-	int vpos = MATRIX_ROW_VPOS (row, desired_matrix);
-	int i;
-
-	changed_p |= update_window_line (w, vpos,
-					 &mouse_face_overwritten_p);
-
-	/* Mark all rows below the last visible one in the current
-	   matrix as invalid.  This is necessary because of
-	   variable line heights.  Consider the case of three
-	   successive redisplays, where the first displays 5
-	   lines, the second 3 lines, and the third 5 lines again.
-	   If the second redisplay wouldn't mark rows in the
-	   current matrix invalid, the third redisplay might be
-	   tempted to optimize redisplay based on lines displayed
-	   in the first redisplay.  */
-	if (MATRIX_ROW_BOTTOM_Y (row) >= yb)
-	  {
-	    for (i = vpos + 1; i < w->current_matrix->nrows - 1; ++i)
-	      SET_MATRIX_ROW_ENABLED_P (w->current_matrix, i, false);
-	    invisible_rows_marked = true;
-	  }
-      }
-
-  /* If the window doesn't display its mode line, make sure the
-     corresponding row of the current glyph matrix is disabled, so
-     that if and when the mode line is displayed again, it will be
-     cleared and completely redrawn.  */
-  if (!window_wants_mode_line (w))
-    SET_MATRIX_ROW_ENABLED_P (w->current_matrix,
-			      w->current_matrix->nrows - 1, false);
-
-  if (!invisible_rows_marked)
-    {
-      /* If we didn't mark the invisible rows in the current
-	 matrix as invalid above, do that now.  This can happen if
-	 scrolling_window updates the last visible rows of the
-	 current matrix, in which case the above loop doesn't get
-	 to examine the last visible row.  */
-      int i;
-      for (i = 0; i < w->current_matrix->nrows - 1; ++i)
-	{
-	  struct glyph_row *current_row = MATRIX_ROW (w->current_matrix, i);
-	  if (current_row->enabled_p
-	      && MATRIX_ROW_BOTTOM_Y (current_row) >= yb)
-	    {
-	      for (++i ; i < w->current_matrix->nrows - 1; ++i)
-		SET_MATRIX_ROW_ENABLED_P (w->current_matrix, i, false);
-	    }
-	}
-    }
-
- set_cursor:
-
-  /* Update the tab line after scrolling because a new tab
-     line would otherwise overwrite lines at the top of the window
-     that can be scrolled.  */
-  if (tab_line_row && tab_line_row->enabled_p)
-    {
-      tab_line_row->y = 0;
-      update_window_line (w, 0, &mouse_face_overwritten_p);
-    }
-
-  /* Update the header line after scrolling because a new header
-     line would otherwise overwrite lines at the top of the window
-     that can be scrolled.  */
-  if (header_line_row && header_line_row->enabled_p)
-    {
-      header_line_row->y = tab_line_row ? CURRENT_TAB_LINE_HEIGHT (w) : 0;
-      update_window_line (w, tab_line_row ? 1 : 0, &mouse_face_overwritten_p);
-    }
-
-  /* Fix the appearance of overlapping/overlapped rows.  */
-  if (!w->pseudo_window_p)
-    {
-
-      /* Make cursor visible at cursor position of W.  */
-      set_window_cursor_after_update (w);
-
-#if 0 /* Check that current matrix invariants are satisfied.  This is
- for debugging only.  See the comment of check_matrix_invariants.  */
-    IF_DEBUG (check_matrix_invariants (w));
-#endif
-    }
-
-#ifdef GLYPH_DEBUG
-  /* Remember the redisplay method used to display the matrix.  */
-  strcpy (w->current_matrix->method, w->desired_matrix->method);
-#endif
-
-  /* If the update wasn't interrupted, this window has been
-     completely updated.  */
-  w->must_be_updated_p = false;
-
-#ifdef GLYPH_DEBUG
-  /* check_current_matrix_flags (w); */
-  add_window_display_history (w, w->current_matrix->method);
-#endif
-
-  xwidget_end_redisplay (w, w->current_matrix);
-  clear_glyph_matrix (desired_matrix);
-}
-
-/* Update the display of area AREA in window W, row number VPOS.
-   AREA can be either LEFT_MARGIN_AREA or RIGHT_MARGIN_AREA.  */
-
-static void
-update_marginal_area (struct window *w, struct glyph_row *updated_row,
-		      enum glyph_row_area area, int vpos)
-{
-  struct glyph_row *desired_row = MATRIX_ROW (w->desired_matrix, vpos);
-  struct redisplay_interface *rif = FRAME_RIF (XFRAME (WINDOW_FRAME (w)));
-
-  /* Set cursor to start of glyphs, write them, and clear to the end
-     of the area.  I don't think that something more sophisticated is
-     necessary here, since marginal areas will not be the default.  */
-  output_cursor_to (w, vpos, 0, desired_row->y, 0);
-  if (desired_row->used[area])
-    rif->write_glyphs (w, updated_row, desired_row->glyphs[area],
-		       area, desired_row->used[area]);
-  rif->clear_end_of_line (w, updated_row, area, -1);
-}
-
-
-/* Update the display of the text area of row VPOS in window W.
-   Value is true if display has changed.  */
-
-static bool
-update_text_area (struct window *w, struct glyph_row *updated_row, int vpos,
-		  bool *partial_p)
-{
-  struct glyph_row *current_row = MATRIX_ROW (w->current_matrix, vpos);
-  struct glyph_row *desired_row = MATRIX_ROW (w->desired_matrix, vpos);
-  struct redisplay_interface *rif = FRAME_RIF (XFRAME (WINDOW_FRAME (w)));
-  bool changed_p = 0;
-
-  /* If rows are at different X or Y, or rows have different height,
-     or the current row is marked invalid, write the entire line.  */
-  if (!current_row->enabled_p
-      || desired_row->y != current_row->y
-      || desired_row->ascent != current_row->ascent
-      || desired_row->phys_ascent != current_row->phys_ascent
-      || desired_row->phys_height != current_row->phys_height
-      || desired_row->visible_height != current_row->visible_height
-      || current_row->overlapped_p
-      /* This next line is necessary for correctly redrawing
-	 mouse-face areas after scrolling and other operations.
-	 However, it causes excessive flickering when mouse is moved
-	 across the mode line.  Luckily, turning it off for the mode
-	 line doesn't seem to hurt anything. -- cyd.
-         But it is still needed for the header line. -- kfs.
-         The header line vpos is 1 if a tab line is enabled.  (18th
-         Apr 2022) */
-      || (current_row->mouse_face_p
-	  && !(current_row->mode_line_p
-	       && (vpos > (w->current_matrix->tab_line_p
-			   && w->current_matrix->header_line_p))))
-      || current_row->x != desired_row->x)
-    {
-      output_cursor_to (w, vpos, 0, desired_row->y, desired_row->x);
-
-      if (desired_row->used[TEXT_AREA])
-	rif->write_glyphs (w, updated_row, desired_row->glyphs[TEXT_AREA],
-			   TEXT_AREA, desired_row->used[TEXT_AREA]);
-
-      /* Clear to end of window.  */
-      rif->clear_end_of_line (w, updated_row, TEXT_AREA, -1);
-      changed_p = 1;
-
-      /* This erases the cursor.  We do this here because
-         notice_overwritten_cursor cannot easily check this, which
-         might indicate that the whole functionality of
-         notice_overwritten_cursor would better be implemented here.
-         On the other hand, we need notice_overwritten_cursor as long
-         as mouse highlighting is done asynchronously outside of
-         redisplay.  */
-      if (vpos == w->phys_cursor.vpos)
-	w->phys_cursor_on_p = 0;
-    }
-  else
-    {
-      int stop, i, x;
-      struct glyph *current_glyph = current_row->glyphs[TEXT_AREA];
-      struct glyph *desired_glyph = desired_row->glyphs[TEXT_AREA];
-      bool overlapping_glyphs_p = current_row->contains_overlapping_glyphs_p;
-      int desired_stop_pos = desired_row->used[TEXT_AREA];
-      bool abort_skipping = 0;
-
-      /* If the desired row extends its face to the text area end, and
-	 unless the current row also does so at the same position,
-	 make sure we write at least one glyph, so that the face
-	 extension actually takes place.  */
-      if (MATRIX_ROW_EXTENDS_FACE_P (desired_row)
-	  && (desired_stop_pos < current_row->used[TEXT_AREA]
-	      || (desired_stop_pos == current_row->used[TEXT_AREA]
-		  && !MATRIX_ROW_EXTENDS_FACE_P (current_row))))
-	--desired_stop_pos;
-
-      stop = min (current_row->used[TEXT_AREA], desired_stop_pos);
-      i = 0;
-      x = desired_row->x;
-
-      /* Loop over glyphs that current and desired row may have
-	 in common.  */
-      while (i < stop)
-	{
-	  bool can_skip_p = !abort_skipping;
-
-	  /* Skip over glyphs that both rows have in common.  These
-	     don't have to be written.  We can't skip if the last
-	     current glyph overlaps the glyph to its right.  For
-	     example, consider a current row of `if ' with the `f' in
-	     Courier bold so that it overlaps the ` ' to its right.
-	     If the desired row is ` ', we would skip over the space
-	     after the `if' and there would remain a pixel from the
-	     `f' on the screen.  */
-	  if (overlapping_glyphs_p && i > 0)
-	    {
-	      struct glyph *glyph = &current_row->glyphs[TEXT_AREA][i - 1];
-	      int left, right;
-
-	      rif->get_glyph_overhangs (glyph, XFRAME (w->frame),
-					&left, &right);
-	      can_skip_p = (right == 0 && !abort_skipping);
-	    }
-
-	  if (can_skip_p)
-	    {
-	      int start_hpos = i;
-
-	      while (i < stop
-		     && GLYPH_EQUAL_P (desired_glyph, current_glyph))
-		{
-		  x += desired_glyph->pixel_width;
-		  ++desired_glyph, ++current_glyph, ++i;
-
-		  /* Say that only a partial update was performed of
-		     the current row (i.e. not all the glyphs were
-		     drawn).  This is used to preserve the stipple_p
-		     flag of the current row inside
-		     update_window_line.  */
-		  *partial_p = true;
-		}
-
-	      /* Consider the case that the current row contains "xxx
-		 ppp ggg" in italic Courier font, and the desired row
-		 is "xxx ggg".  The character `p' has lbearing, `g'
-		 has not.  The loop above will stop in front of the
-		 first `p' in the current row.  If we would start
-		 writing glyphs there, we wouldn't erase the lbearing
-		 of the `p'.  The rest of the lbearing problem is then
-		 taken care of by draw_glyphs.  */
-	      if (overlapping_glyphs_p
-		  && i > 0
-		  && i < current_row->used[TEXT_AREA]
-		  && (current_row->used[TEXT_AREA]
-		      != desired_row->used[TEXT_AREA]))
-		{
-		  int left, right;
-
-		  rif->get_glyph_overhangs (current_glyph,
-					    XFRAME (w->frame),
-					    &left, &right);
-		  while (left > 0 && i > 0)
-		    {
-		      --i, --desired_glyph, --current_glyph;
-		      x -= desired_glyph->pixel_width;
-		      left -= desired_glyph->pixel_width;
-		    }
-
-		  /* Abort the skipping algorithm if we end up before
-		     our starting point, to avoid looping (bug#1070).
-		     This can happen when the lbearing is larger than
-		     the pixel width.  */
-		  abort_skipping = (i < start_hpos);
-		}
-	    }
-
-	  /* Try to avoid writing the entire rest of the desired row
-	     by looking for a resync point.  This mainly prevents
-	     mode line flickering in the case the mode line is in
-	     fixed-pitch font, which it usually will be.  */
-	  if (i < desired_row->used[TEXT_AREA])
-	    {
-	      int start_x = x, start_hpos = i;
-	      struct glyph *start = desired_glyph;
-	      int current_x = x;
-	      bool skip_first_p = !can_skip_p;
-
-	      /* Find the next glyph that's equal again.  */
-	      while (i < stop
-		     && (skip_first_p
-			 || !GLYPH_EQUAL_P (desired_glyph, current_glyph))
-		     && x == current_x)
-		{
-		  x += desired_glyph->pixel_width;
-		  current_x += current_glyph->pixel_width;
-		  ++desired_glyph, ++current_glyph, ++i;
-		  skip_first_p = 0;
-		}
-
-	      if (i == start_hpos || x != current_x)
-		{
-		  i = start_hpos;
-		  x = start_x;
-		  desired_glyph = start;
-		  break;
-		}
-
-	      output_cursor_to (w, vpos, start_hpos, desired_row->y, start_x);
-	      rif->write_glyphs (w, updated_row, start,
-				 TEXT_AREA, i - start_hpos);
-	      changed_p = 1;
-	      *partial_p = true;
-	    }
-	}
-
-      /* This means we will draw from the start, so no partial update
-	 is being performed.  */
-      if (!i)
-	*partial_p = false;
-
-      /* Write the rest.  */
-      if (i < desired_row->used[TEXT_AREA])
-	{
-	  output_cursor_to (w, vpos, i, desired_row->y, x);
-	  rif->write_glyphs (w, updated_row, desired_glyph,
-			     TEXT_AREA, desired_row->used[TEXT_AREA] - i);
-	  changed_p = 1;
-	}
-
-      /* Maybe clear to end of line.  */
-      if (MATRIX_ROW_EXTENDS_FACE_P (desired_row))
-	{
-	  /* If new row extends to the end of the text area, nothing
-	     has to be cleared, if and only if we did a write_glyphs
-	     above.  This is made sure by setting desired_stop_pos
-	     appropriately above.  */
-	  eassert (i < desired_row->used[TEXT_AREA]
-		   || ((desired_row->used[TEXT_AREA]
-			== current_row->used[TEXT_AREA])
-		       && MATRIX_ROW_EXTENDS_FACE_P (current_row)));
-	}
-      else if (MATRIX_ROW_EXTENDS_FACE_P (current_row))
-	{
-	  /* If old row extends to the end of the text area, clear.  */
-	  if (i >= desired_row->used[TEXT_AREA])
-	    output_cursor_to (w, vpos, i, desired_row->y,
-			      desired_row->pixel_width);
-	  rif->clear_end_of_line (w, updated_row, TEXT_AREA, -1);
-	  changed_p = 1;
-	}
-      else if (desired_row->pixel_width < current_row->pixel_width)
-	{
-	  /* Otherwise clear to the end of the old row.  Everything
-	     after that position should be clear already.  */
-	  int xlim;
-
-	  if (i >= desired_row->used[TEXT_AREA])
-	    output_cursor_to (w, vpos, i, desired_row->y,
-			      desired_row->pixel_width);
-
-	  /* If cursor is displayed at the end of the line, make sure
-	     it's cleared.  Nowadays we don't have a phys_cursor_glyph
-	     with which to erase the cursor (because this method
-	     doesn't work with lbearing/rbearing), so we must do it
-	     this way.  */
-	  if (vpos == w->phys_cursor.vpos
-	      && (desired_row->reversed_p
-		  ? (w->phys_cursor.hpos < 0)
-		  : (w->phys_cursor.hpos >= desired_row->used[TEXT_AREA])))
-	    {
-	      w->phys_cursor_on_p = 0;
-	      xlim = -1;
-	    }
-	  else
-	    xlim = current_row->pixel_width;
-	  rif->clear_end_of_line (w, updated_row, TEXT_AREA, xlim);
-	  changed_p = 1;
-	}
-    }
-
-  return changed_p;
-}
-
-
-/* Update row VPOS in window W.  Value is true if display has been changed.  */
-
-static bool
-update_window_line (struct window *w, int vpos, bool *mouse_face_overwritten_p)
-{
-  struct glyph_row *current_row = MATRIX_ROW (w->current_matrix, vpos);
-  struct glyph_row *desired_row = MATRIX_ROW (w->desired_matrix, vpos);
-  struct redisplay_interface *rif = FRAME_RIF (XFRAME (WINDOW_FRAME (w)));
-
-  /* partial_p is true if not all of desired_row was drawn.  */
-  bool changed_p = 0, partial_p = 0, was_stipple;
-
-  /* A row can be completely invisible in case a desired matrix was
-     built with a vscroll and then make_cursor_line_fully_visible shifts
-     the matrix.  Make sure to make such rows current anyway, since
-     we need the correct y-position, for example, in the current matrix.  */
-  if (desired_row->mode_line_p
-      || desired_row->visible_height > 0)
-    {
-      eassert (desired_row->enabled_p);
-
-      /* Update display of the left margin area, if there is one.  */
-      if (!desired_row->full_width_p && w->left_margin_cols > 0)
-	{
-	  changed_p = 1;
-	  update_marginal_area (w, desired_row, LEFT_MARGIN_AREA, vpos);
-	  /* Setting this flag will ensure the vertical border, if
-	     any, between this window and the one on its left will be
-	     redrawn.  This is necessary because updating the left
-	     margin area can potentially draw over the border.  */
-	  current_row->redraw_fringe_bitmaps_p = 1;
-	}
-
-      /* Update the display of the text area.  */
-      if (update_text_area (w, desired_row, vpos, &partial_p))
-	{
-	  changed_p = 1;
-	  if (current_row->mouse_face_p)
-	    *mouse_face_overwritten_p = 1;
-	}
-
-      /* Update display of the right margin area, if there is one.  */
-      if (!desired_row->full_width_p && w->right_margin_cols > 0)
-	{
-	  changed_p = 1;
-	  update_marginal_area (w, desired_row, RIGHT_MARGIN_AREA, vpos);
-	}
-
-      /* Draw truncation marks etc.  */
-      if (!current_row->enabled_p
-	  || desired_row->y != current_row->y
-	  || desired_row->visible_height != current_row->visible_height
-	  || desired_row->cursor_in_fringe_p != current_row->cursor_in_fringe_p
-	  || desired_row->overlay_arrow_bitmap != current_row->overlay_arrow_bitmap
-	  || current_row->redraw_fringe_bitmaps_p
-	  || desired_row->mode_line_p != current_row->mode_line_p
-	  || desired_row->exact_window_width_line_p != current_row->exact_window_width_line_p
-	  || (MATRIX_ROW_CONTINUATION_LINE_P (desired_row)
-	      != MATRIX_ROW_CONTINUATION_LINE_P (current_row)))
-	rif->after_update_window_line_hook (w, desired_row);
-    }
-
-  /* Update current_row from desired_row.  */
-  was_stipple = current_row->stipple_p;
-  make_current (NULL, w, vpos);
-
-  /* If only a partial update was performed, any stipple already
-     displayed in MATRIX_ROW (w->current_matrix, vpos) might still be
-     there, so don't hurry to clear that flag if it's not in
-     desired_row.  */
-
-  if (partial_p && was_stipple)
-    current_row->stipple_p = true;
-
-  return changed_p;
-}
-
-
-/* Set the cursor after an update of window W.  This function may only
-   be called from update_window.  */
-
-static void
-set_window_cursor_after_update (struct window *w)
-{
-  struct frame *f = XFRAME (w->frame);
-  int cx, cy, vpos, hpos;
-
-  /* Not intended for frame matrix updates.  */
-  eassert (FRAME_WINDOW_P (f));
-
-  if (cursor_in_echo_area
-      && !NILP (echo_area_buffer[0])
-      /* If we are showing a message instead of the mini-buffer,
-	 show the cursor for the message instead.  */
-      && XWINDOW (minibuf_window) == w
-      && BASE_EQ (minibuf_window, echo_area_window)
-      /* These cases apply only to the frame that contains
-	 the active mini-buffer window.  */
-      && FRAME_HAS_MINIBUF_P (f)
-      && BASE_EQ (FRAME_MINIBUF_WINDOW (f), echo_area_window))
-    {
-      cx = cy = vpos = hpos = 0;
-
-      /* If the mini-buffer is several lines high, find the last
-	 line that has any text on it.  Note: either all lines
-	 are enabled or none.  Otherwise we wouldn't be able to
-	 determine Y.  */
-      struct glyph_row *last_row = NULL;
-      int yb = window_text_bottom_y (w);
-
-      for (struct glyph_row *row = w->current_matrix->rows;
-	   row->enabled_p && (!last_row || MATRIX_ROW_BOTTOM_Y (row) <= yb);
-	   row++)
-	if (row->used[TEXT_AREA] && row->glyphs[TEXT_AREA][0].charpos >= 0)
-	  last_row = row;
-
-      if (last_row)
-	{
-	  struct glyph *start = last_row->glyphs[TEXT_AREA];
-	  struct glyph *last = start + last_row->used[TEXT_AREA] - 1;
-
-	  while (last > start && last->charpos < 0)
-	    --last;
-
-	  for (struct glyph *glyph = start; glyph < last; glyph++)
-	    {
-	      cx += glyph->pixel_width;
-	      hpos++;
-	    }
-
-	  cy = last_row->y;
-	  vpos = MATRIX_ROW_VPOS (last_row, w->current_matrix);
-	}
-    }
-  else
-    {
-      cx = w->cursor.x;
-      cy = w->cursor.y;
-      hpos = w->cursor.hpos;
-      vpos = w->cursor.vpos;
-    }
-
-  /* Window cursor can be out of sync for horizontally split windows.
-     Horizontal position is -1 when cursor is on the left fringe.   */
-  hpos = clip_to_bounds (-1, hpos, w->current_matrix->matrix_w - 1);
-  vpos = clip_to_bounds (0, vpos, w->current_matrix->nrows - 1);
-  output_cursor_to (w, vpos, hpos, cy, cx);
-}
-
 
 /* Set WINDOW->must_be_updated_p to ON_P for all windows in
    the window tree rooted at W.  */
@@ -4622,509 +3783,6 @@ set_window_update_flags (struct window *w, bool on_p)
       w = NILP (w->next) ? 0 : XWINDOW (w->next);
     }
 }
-
-
-
-/***********************************************************************
-			Window-Based Scrolling
- ***********************************************************************/
-
-/* Structure describing rows in scrolling_window.  */
-
-struct row_entry
-{
-  /* Number of occurrences of this row in desired and current matrix.  */
-  int old_uses, new_uses;
-
-  /* Vpos of row in new matrix.  */
-  int new_line_number;
-
-  /* Bucket index of this row_entry in the hash table row_table.  */
-  ptrdiff_t bucket;
-
-  /* The row described by this entry.  */
-  struct glyph_row *row;
-
-  /* Hash collision chain.  */
-  struct row_entry *next;
-};
-
-/* A pool to allocate row_entry structures from, and the size of the
-   pool.  The pool is reallocated in scrolling_window when we find
-   that we need a larger one.  */
-
-static struct row_entry *row_entry_pool;
-static ptrdiff_t row_entry_pool_size;
-
-/* Index of next free entry in row_entry_pool.  */
-
-static ptrdiff_t row_entry_idx;
-
-/* The hash table used during scrolling, and the table's size.  This
-   table is used to quickly identify equal rows in the desired and
-   current matrix.  */
-
-static struct row_entry **row_table;
-static ptrdiff_t row_table_size;
-
-/* Vectors of pointers to row_entry structures belonging to the
-   current and desired matrix, and the size of the vectors.  */
-
-static struct row_entry **old_lines, **new_lines;
-static ptrdiff_t old_lines_size, new_lines_size;
-
-/* A pool to allocate run structures from, and its size.  */
-
-static struct run *run_pool;
-static ptrdiff_t runs_size;
-
-/* A vector of runs of lines found during scrolling.  */
-
-static struct run **runs;
-
-/* Add glyph row ROW to the scrolling hash table.  */
-
-static struct row_entry *
-add_row_entry (struct glyph_row *row)
-{
-  struct row_entry *entry;
-  ptrdiff_t i = row->hash % row_table_size;
-
-  entry = row_table[i];
-  eassert (entry || verify_row_hash (row));
-  while (entry && !row_equal_p (entry->row, row, 1))
-    entry = entry->next;
-
-  if (entry == NULL)
-    {
-      entry = row_entry_pool + row_entry_idx++;
-      entry->row = row;
-      entry->old_uses = entry->new_uses = 0;
-      entry->new_line_number = 0;
-      entry->bucket = i;
-      entry->next = row_table[i];
-      row_table[i] = entry;
-    }
-
-  return entry;
-}
-
-/* Try to reuse part of the current display of W by scrolling lines.
-   HEADER_LINE_P means W has a header line.
-
-   The algorithm is taken from Communications of the ACM, Apr78 "A
-   Technique for Isolating Differences Between Files."  It should take
-   O(N) time.
-
-   A short outline of the steps of the algorithm
-
-   1. Skip lines equal at the start and end of both matrices.
-
-   2. Enter rows in the current and desired matrix into a symbol
-   table, counting how often they appear in both matrices.
-
-   3. Rows that appear exactly once in both matrices serve as anchors,
-   i.e. we assume that such lines are likely to have been moved.
-
-   4. Starting from anchor lines, extend regions to be scrolled both
-   forward and backward.
-
-   Value is
-
-   -1	if all rows were found to be equal.
-   0	to indicate that we did not scroll the display, or
-   1	if we did scroll.  */
-
-static int
-scrolling_window (struct window *w, int tab_line_p)
-{
-  struct glyph_matrix *desired_matrix = w->desired_matrix;
-  struct glyph_matrix *current_matrix = w->current_matrix;
-  int yb = window_text_bottom_y (w);
-  ptrdiff_t i;
-  int j, first_old, first_new, last_old, last_new;
-  int nruns, run_idx;
-  ptrdiff_t n;
-  struct row_entry *entry;
-  struct redisplay_interface *rif = FRAME_RIF (XFRAME (WINDOW_FRAME (w)));
-
-  /* Skip over rows equal at the start.  */
-  for (i = tab_line_p; i < current_matrix->nrows - 1; ++i)
-    {
-      struct glyph_row *d = MATRIX_ROW (desired_matrix, i);
-      struct glyph_row *c = MATRIX_ROW (current_matrix, i);
-
-      /* If there is a row with a stipple currently on the glass, give
-	 up.  Stipples look different depending on where on the
-	 display they are drawn, so scrolling the display will produce
-	 incorrect results.  */
-
-      if (c->stipple_p)
-	return 0;
-
-      if (c->enabled_p
-	  && d->enabled_p
-	  && !d->redraw_fringe_bitmaps_p
-	  && c->y == d->y
-	  && MATRIX_ROW_BOTTOM_Y (c) <= yb
-	  && MATRIX_ROW_BOTTOM_Y (d) <= yb
-	  && row_equal_p (c, d, 1))
-	{
-	  assign_row (c, d);
-	  d->enabled_p = false;
-	}
-      else
-	break;
-    }
-
-  /* Can't scroll the display of w32 GUI frames when position of point
-     is indicated by the system caret, because scrolling the display
-     will then "copy" the pixels used by the caret.  */
-
-  /* Give up if some rows in the desired matrix are not enabled.  */
-  if (! MATRIX_ROW_ENABLED_P (desired_matrix, i))
-    return -1;
-
-  first_old = first_new = i;
-
-  while (i < current_matrix->nrows - 1)
-    {
-      /* If there is a stipple after the first change, give up as
-	 well.  */
-      if (MATRIX_ROW (current_matrix, i)->stipple_p)
-	return 0;
-
-      ++i;
-    }
-
-  /* Set last_new to the index + 1 of the row that reaches the
-     bottom boundary in the desired matrix.  Give up if we find a
-     disabled row before we reach the bottom boundary.  */
-  i = first_new + 1;
-  while (i < desired_matrix->nrows - 1)
-    {
-      int bottom;
-
-      if (! MATRIX_ROW_ENABLED_P (desired_matrix, i))
-	return 0;
-      bottom = MATRIX_ROW_BOTTOM_Y (MATRIX_ROW (desired_matrix, i));
-      if (bottom <= yb)
-	++i;
-      if (bottom >= yb)
-	break;
-    }
-
-  last_new = i;
-
-  /* Set last_old to the index + 1 of the row that reaches the bottom
-     boundary in the current matrix.  We don't look at the enabled
-     flag here because we plan to reuse part of the display even if
-     other parts are disabled.  */
-  i = first_old + 1;
-  while (i < current_matrix->nrows - 1)
-    {
-      int bottom = MATRIX_ROW_BOTTOM_Y (MATRIX_ROW (current_matrix, i));
-      if (bottom <= yb)
-	++i;
-      if (bottom >= yb)
-	break;
-    }
-
-  last_old = i;
-
-  /* Skip over rows equal at the bottom.  */
-  i = last_new;
-  j = last_old;
-  while (i - 1 > first_new
-         && j - 1 > first_old
-         && MATRIX_ROW_ENABLED_P (current_matrix, j - 1)
-	 && (MATRIX_ROW (current_matrix, j - 1)->y
-	     == MATRIX_ROW (desired_matrix, i - 1)->y)
-	 && !MATRIX_ROW (desired_matrix, i - 1)->redraw_fringe_bitmaps_p
-         && row_equal_p (MATRIX_ROW (desired_matrix, i - 1),
-                         MATRIX_ROW (current_matrix, j - 1), 1))
-    --i, --j;
-  last_new = i;
-  last_old = j;
-
-  /* Nothing to do if all rows are equal.  */
-  if (last_new == first_new)
-    return 0;
-
-  /* Check for integer overflow in size calculation.
-
-     If next_almost_prime checks (N) for divisibility by 2..10, then
-     it can return at most N + 10, e.g., next_almost_prime (1) == 11.
-     So, set next_almost_prime_increment_max to 10.
-
-     It's just a coincidence that next_almost_prime_increment_max ==
-     NEXT_ALMOST_PRIME_LIMIT - 1.  If NEXT_ALMOST_PRIME_LIMIT were
-     13, then next_almost_prime_increment_max would be 14, e.g.,
-     because next_almost_prime (113) would be 127.  */
-  {
-    static_assert (NEXT_ALMOST_PRIME_LIMIT == 11);
-    enum { next_almost_prime_increment_max = 10 };
-    ptrdiff_t row_table_max =
-      (min (PTRDIFF_MAX, SIZE_MAX) / (3 * sizeof *row_table)
-       - next_almost_prime_increment_max);
-    ptrdiff_t current_nrows_max = row_table_max - desired_matrix->nrows;
-    if (current_nrows_max < current_matrix->nrows)
-      memory_full_up ();
-  }
-
-  /* Reallocate vectors, tables etc. if necessary.  */
-
-  if (current_matrix->nrows > old_lines_size)
-    old_lines = xpalloc (old_lines, &old_lines_size,
-			 current_matrix->nrows - old_lines_size,
-			 INT_MAX, sizeof *old_lines);
-
-  if (desired_matrix->nrows > new_lines_size)
-    new_lines = xpalloc (new_lines, &new_lines_size,
-			 desired_matrix->nrows - new_lines_size,
-			 INT_MAX, sizeof *new_lines);
-
-  n = desired_matrix->nrows;
-  n += current_matrix->nrows;
-  if (row_table_size < 3 * n)
-    {
-      ptrdiff_t size = next_almost_prime (3 * n);
-      row_table = xnrealloc (row_table, size, sizeof *row_table);
-      row_table_size = size;
-      memset (row_table, 0, size * sizeof *row_table);
-    }
-
-  if (n > row_entry_pool_size)
-    row_entry_pool = xpalloc (row_entry_pool, &row_entry_pool_size,
-			      n - row_entry_pool_size,
-			      -1, sizeof *row_entry_pool);
-
-  if (desired_matrix->nrows > runs_size)
-    {
-      runs = xnrealloc (runs, desired_matrix->nrows, sizeof *runs);
-      run_pool = xnrealloc (run_pool, desired_matrix->nrows, sizeof *run_pool);
-      runs_size = desired_matrix->nrows;
-    }
-
-  nruns = run_idx = 0;
-  row_entry_idx = 0;
-
-  /* Add rows from the current and desired matrix to the hash table
-     row_hash_table to be able to find equal ones quickly.  */
-
-  for (i = first_old; i < last_old; ++i)
-    {
-      if (MATRIX_ROW_ENABLED_P (current_matrix, i))
-	{
-	  entry = add_row_entry (MATRIX_ROW (current_matrix, i));
-	  old_lines[i] = entry;
-	  ++entry->old_uses;
-	}
-      else
-	old_lines[i] = NULL;
-    }
-
-  for (i = first_new; i < last_new; ++i)
-    {
-      eassert (MATRIX_ROW_ENABLED_P (desired_matrix, i));
-      entry = add_row_entry (MATRIX_ROW (desired_matrix, i));
-      ++entry->new_uses;
-      entry->new_line_number = i;
-      new_lines[i] = entry;
-    }
-
-  /* Identify moves based on lines that are unique and equal
-     in both matrices.  */
-  for (i = first_old; i < last_old;)
-    if (old_lines[i]
-	&& old_lines[i]->old_uses == 1
-        && old_lines[i]->new_uses == 1)
-      {
-	int p, q;
-	int new_line = old_lines[i]->new_line_number;
-	struct run *run = run_pool + run_idx++;
-
-	/* Record move.  */
-	run->current_vpos = i;
-	run->current_y = MATRIX_ROW (current_matrix, i)->y;
-	run->desired_vpos = new_line;
-	run->desired_y = MATRIX_ROW (desired_matrix, new_line)->y;
-	run->nrows = 1;
-	run->height = MATRIX_ROW (current_matrix, i)->height;
-
-	/* Extend backward.  */
-	p = i - 1;
-	q = new_line - 1;
-	while (p > first_old
-	       && q > first_new
-	       && old_lines[p] == new_lines[q])
-	  {
-	    int h = MATRIX_ROW (current_matrix, p)->height;
-	    --run->current_vpos;
-	    --run->desired_vpos;
-	    ++run->nrows;
-	    run->height += h;
-	    run->desired_y -= h;
-	    run->current_y -= h;
-	    --p, --q;
-	  }
-
-	/* Extend forward.  */
-	p = i + 1;
-	q = new_line + 1;
-	while (p < last_old
-	       && q < last_new
-	       && old_lines[p] == new_lines[q])
-	  {
-	    int h = MATRIX_ROW (current_matrix, p)->height;
-	    ++run->nrows;
-	    run->height += h;
-	    ++p, ++q;
-	  }
-
-	/* Insert run into list of all runs.  Order runs by copied
-	   pixel lines.  Note that we record runs that don't have to
-	   be copied because they are already in place.  This is done
-	   because we can avoid calling update_window_line in this
-	   case.  */
-	for (p = 0; p < nruns && runs[p]->height > run->height; ++p)
-	  ;
-	for (q = nruns; q > p; --q)
-	  runs[q] = runs[q - 1];
-	runs[p] = run;
-	++nruns;
-
-	i += run->nrows;
-      }
-    else
-      ++i;
-
-  /* Do the moves.  Do it in a way that we don't overwrite something
-     we want to copy later on.  This is not solvable in general
-     because there is only one display and we don't have a way to
-     exchange areas on this display.  Example:
-
-          +-----------+       +-----------+
-          |     A     |       |     B     |
-          +-----------+  -->  +-----------+
-          |     B     |       |     A     |
-          +-----------+       +-----------+
-
-     Instead, prefer bigger moves, and invalidate moves that would
-     copy from where we copied to.  */
-
-  for (i = 0; i < nruns; ++i)
-    if (runs[i]->nrows > 0)
-      {
-	struct run *r = runs[i];
-
-	/* Copy on the display.  */
-	if (r->current_y != r->desired_y)
-	  {
-	    rif->clear_window_mouse_face (w);
-	    rif->scroll_run_hook (w, r);
-	  }
-
-	/* Truncate runs that copy to where we copied to, and
-	   invalidate runs that copy from where we copied to.  */
-	for (j = nruns - 1; j > i; --j)
-	  {
-	    struct run *p = runs[j];
-	    bool truncated_p = 0;
-
-	    if (p->nrows > 0
-		&& p->desired_y < r->desired_y + r->height
-		&& p->desired_y + p->height > r->desired_y)
-	      {
-		if (p->desired_y < r->desired_y)
-		  {
-		    p->nrows = r->desired_vpos - p->desired_vpos;
-		    p->height = r->desired_y - p->desired_y;
-		    truncated_p = 1;
-		  }
-		else
-		  {
-		    int nrows_copied = (r->desired_vpos + r->nrows
-					- p->desired_vpos);
-
-		    if (p->nrows <= nrows_copied)
-		      p->nrows = 0;
-		    else
-		      {
-			int height_copied = (r->desired_y + r->height
-					     - p->desired_y);
-
-			p->current_vpos += nrows_copied;
-			p->desired_vpos += nrows_copied;
-			p->nrows -= nrows_copied;
-			p->current_y += height_copied;
-			p->desired_y += height_copied;
-			p->height -= height_copied;
-			truncated_p = 1;
-		      }
-		  }
-	      }
-
-	    if (r->current_y != r->desired_y
-		/* The condition below is equivalent to
-		   ((p->current_y >= r->desired_y
-		     && p->current_y < r->desired_y + r->height)
-		    || (p->current_y + p->height > r->desired_y
-			&& (p->current_y + p->height
-			    <= r->desired_y + r->height)))
-		   because we have 0 < p->height <= r->height.  */
-		&& p->current_y < r->desired_y + r->height
-		&& p->current_y + p->height > r->desired_y)
-	      p->nrows = 0;
-
-	    /* Reorder runs by copied pixel lines if truncated.  */
-	    if (truncated_p && p->nrows > 0)
-	      {
-		int k = nruns - 1;
-
-		while (runs[k]->nrows == 0 || runs[k]->height < p->height)
-		  k--;
-		memmove (runs + j, runs + j + 1, (k - j) * sizeof (*runs));
-		runs[k] = p;
-	      }
-	  }
-
-	/* Assign matrix rows.  */
-	for (j = 0; j < r->nrows; ++j)
-	  {
-	    struct glyph_row *from, *to;
-	    bool to_overlapped_p;
-
-	    to = MATRIX_ROW (current_matrix, r->desired_vpos + j);
-	    from = MATRIX_ROW (desired_matrix, r->desired_vpos + j);
-	    to_overlapped_p = to->overlapped_p;
-	    from->redraw_fringe_bitmaps_p = from->fringe_bitmap_periodic_p;
-	    assign_row (to, from);
-	    /* The above `assign_row' actually does swap, so if we had
-	       an overlap in the copy destination of two runs, then
-	       the second run would assign a previously disabled bogus
-	       row.  But thanks to the truncation code in the
-	       preceding for-loop, we no longer have such an overlap,
-	       and thus the assigned row should always be enabled.  */
-	    eassert (to->enabled_p);
-	    from->enabled_p = false;
-	    to->overlapped_p = to_overlapped_p;
-	  }
-      }
-
-  /* Clear the hash table, for the next time.  */
-  for (i = 0; i < row_entry_idx; ++i)
-    row_table[row_entry_pool[i].bucket] = NULL;
-
-  /* Value is 1 to indicate that we scrolled the display.  */
-  return nruns > 0;
-}
-
-
-
-/************************************************************************
-			 Frame-Based Updates
- ************************************************************************/
 
 static void
 tty_set_cursor (struct frame *f)
@@ -5949,15 +4607,10 @@ marginal_area_string (struct window *w, enum window_part part,
       /* Find the glyph under X.  If we find one with a string object,
 	 it's the one we were looking for.  */
       if (area == RIGHT_MARGIN_AREA)
-	x0 = ((WINDOW_HAS_FRINGES_OUTSIDE_MARGINS (w)
-	       ? WINDOW_LEFT_FRINGE_WIDTH (w)
-	       : WINDOW_FRINGES_WIDTH (w))
-	      + window_box_width (w, LEFT_MARGIN_AREA)
+	x0 = (window_box_width (w, LEFT_MARGIN_AREA)
 	      + window_box_width (w, TEXT_AREA));
       else
-	x0 = (WINDOW_HAS_FRINGES_OUTSIDE_MARGINS (w)
-	      ? WINDOW_LEFT_FRINGE_WIDTH (w)
-	      : 0);
+	x0 = 0;
 
       glyph = row->glyphs[area];
       end = glyph + row->used[area];
@@ -6137,21 +4790,7 @@ void
 change_frame_size (struct frame *f, int new_width, int new_height,
 		   bool pretend, bool delay, bool safe)
 {
-  Lisp_Object tail, frame;
-
-  if (FRAME_MSDOS_P (f) && !FRAME_PARENT_FRAME (f))
-    {
-      /* On MS-DOS, all frames use the same screen, so a change in
-         size affects all frames.  Termcap now supports multiple
-         ttys. */
-      FOR_EACH_FRAME (tail, frame)
-	if (!FRAME_WINDOW_P (XFRAME (frame))
-	    && !FRAME_PARENT_FRAME (XFRAME (frame)))
-	  change_frame_size_1 (XFRAME (frame), new_width, new_height,
-			       pretend, delay, safe);
-    }
-  else
-    change_frame_size_1 (f, new_width, new_height, pretend, delay, safe);
+  change_frame_size_1 (f, new_width, new_height, pretend, delay, safe);
 }
 
 /* Return non-zero if we delayed size-changes of frame F and haven't
@@ -6219,7 +4858,7 @@ when TERMINAL is nil.  */)
 
   if (t->type == output_initial)
     out = stdout;
-  else if (t->type != output_termcap && t->type != output_msdos_raw)
+  else if (t->type != output_termcap)
     error ("Device %d is not a termcap terminal device", t->id);
   else
     {

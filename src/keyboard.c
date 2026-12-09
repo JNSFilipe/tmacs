@@ -5011,7 +5011,6 @@ make_lispy_position (struct frame *f, Lisp_Object x, Lisp_Object y,
 							    false, true, true)
 				 : Qnil);
   if (f
-      && !FRAME_WINDOW_P (f)
       && FRAME_TAB_BAR_LINES (f) > 0
       && my >= FRAME_MENU_BAR_LINES (f)
       && my < FRAME_MENU_BAR_LINES (f) + FRAME_TAB_BAR_LINES (f))
@@ -5038,8 +5037,8 @@ make_lispy_position (struct frame *f, Lisp_Object x, Lisp_Object y,
       Lisp_Object object = Qnil;
 
       /* Pixel coordinates relative to the window corner.  */
-      int wx = mx - WINDOW_LEFT_EDGE_X (w);
-      int wy = my - WINDOW_TOP_EDGE_Y (w);
+      int wx = mx - WINDOW_LEFT_PIXEL_EDGE (w);
+      int wy = my - WINDOW_TOP_PIXEL_EDGE (w);
 
       /* For text area clicks, return X, Y relative to the corner of
 	 this text area.  Note that dX, dY etc are set below, by
@@ -5083,8 +5082,7 @@ make_lispy_position (struct frame *f, Lisp_Object x, Lisp_Object y,
 	  ptrdiff_t charpos;
 
 	  posn = (part == ON_LEFT_MARGIN) ? Qleft_margin : Qright_margin;
-	  /* Skip any scroll bar on the left (Bug#79846).  */
-	  col = wx - WINDOW_LEFT_SCROLL_BAR_AREA_WIDTH (w);
+	  col = wx;
 	  row = wy;
 	  string = marginal_area_string (w, part, &col, &row, &charpos,
 					 &object, &dx, &dy, &width, &height);
@@ -5098,9 +5096,7 @@ make_lispy_position (struct frame *f, Lisp_Object x, Lisp_Object y,
 	  posn = Qleft_fringe;
 	  col = 0;
 	  xret = wx;
-	  dx = wx
-	    - (WINDOW_HAS_FRINGES_OUTSIDE_MARGINS (w)
-	       ? 0 : window_box_width (w, LEFT_MARGIN_AREA));
+	  dx = wx - window_box_width (w, LEFT_MARGIN_AREA);
 	  dy = yret = wy - WINDOW_TAB_LINE_HEIGHT (w) - WINDOW_HEADER_LINE_HEIGHT (w);
 	}
       else if (part == ON_RIGHT_FRINGE)
@@ -5108,12 +5104,9 @@ make_lispy_position (struct frame *f, Lisp_Object x, Lisp_Object y,
 	  posn = Qright_fringe;
 	  col = 0;
 	  xret = wx;
-	  dx = wx
-	    - window_box_width (w, LEFT_MARGIN_AREA)
-	    - window_box_width (w, TEXT_AREA)
-	    - (WINDOW_HAS_FRINGES_OUTSIDE_MARGINS (w)
-	       ? window_box_width (w, RIGHT_MARGIN_AREA)
-	       : 0);
+	  dx = (wx
+		- window_box_width (w, LEFT_MARGIN_AREA)
+		- window_box_width (w, TEXT_AREA));
 	  dy = yret = wy - WINDOW_TAB_LINE_HEIGHT (w) - WINDOW_HEADER_LINE_HEIGHT (w);
 	}
       else if (part == ON_VERTICAL_BORDER)
@@ -5127,17 +5120,11 @@ make_lispy_position (struct frame *f, Lisp_Object x, Lisp_Object y,
       else if (part == ON_VERTICAL_SCROLL_BAR)
 	{
 	  posn = Qvertical_scroll_bar;
-	  width = WINDOW_SCROLL_BAR_AREA_WIDTH (w);
+	  width = 0;
 	  dx = xret = wx;
 	  dy = yret = wy;
 	}
-      else if (part == ON_HORIZONTAL_SCROLL_BAR)
-	{
-	  posn = Qhorizontal_scroll_bar;
-	  width = WINDOW_SCROLL_BAR_AREA_HEIGHT (w);
-	  dx = xret = wx;
-	  dy = yret = wy;
-	}
+
       else if (part == ON_RIGHT_DIVIDER)
 	{
 	  posn = Qright_divider;
@@ -5168,9 +5155,7 @@ make_lispy_position (struct frame *f, Lisp_Object x, Lisp_Object y,
 	     scroll bar, zero otherwise.  */
 	  int x2
 	    = (part == ON_TEXT) ? xret
-	    : (part == ON_RIGHT_FRINGE || part == ON_RIGHT_MARGIN
-	       || (part == ON_VERTICAL_SCROLL_BAR
-		   && WINDOW_HAS_VERTICAL_SCROLL_BAR_ON_RIGHT (w)))
+	    : (part == ON_RIGHT_FRINGE || part == ON_RIGHT_MARGIN)
 	    ? (mx - window_box_left (w, TEXT_AREA))
 	    : 0;
 	  int y2 = wy;
@@ -5595,23 +5580,9 @@ make_lispy_event (struct input_event *event)
 	*start_pos_ptr = Qnil;
 
 	{
-	  /* On window-system frames, use the value of
-	     double-click-fuzz as is.  On other frames, interpret it
-	     as a multiple of 1/8 characters.  */
-	  struct frame *f;
-	  intmax_t fuzz;
-
-	  if (WINDOWP (event->frame_or_window))
-	    f = XFRAME (XWINDOW (event->frame_or_window)->frame);
-	  else if (FRAMEP (event->frame_or_window))
-	    f = XFRAME (event->frame_or_window);
-	  else
-	    emacs_abort ();
-
-	  if (FRAME_WINDOW_P (f))
-	    fuzz = double_click_fuzz;
-	  else
-	    fuzz = double_click_fuzz / 8;
+	  /* Interpret double-click-fuzz as a multiple of 1/8
+	     characters.  */
+	  intmax_t fuzz = double_click_fuzz / 8;
 
 	  is_double = (button == last_mouse_button
 		       && (eabs (XFIXNUM (event->x) - last_mouse_x) <= fuzz)
@@ -5794,23 +5765,11 @@ make_lispy_event (struct input_event *event)
 
 	/* Set double or triple modifiers to indicate the wheel speed.  */
 	{
-	  /* On window-system frames, use the value of
-	     double-click-fuzz as is.  On other frames, interpret it
-	     as a multiple of 1/8 characters.  */
-	  struct frame *fr;
-	  intmax_t fuzz;
+	  /* Interpret double-click-fuzz as a multiple of 1/8
+	     characters.  */
+	  intmax_t fuzz = double_click_fuzz / 8;
 	  int symbol_num;
 	  bool is_double;
-
-	  if (WINDOWP (event->frame_or_window))
-	    fr = XFRAME (XWINDOW (event->frame_or_window)->frame);
-	  else if (FRAMEP (event->frame_or_window))
-	    fr = XFRAME (event->frame_or_window);
-	  else
-	    emacs_abort ();
-
-	  fuzz = FRAME_WINDOW_P (fr)
-	    ? double_click_fuzz : double_click_fuzz / 8;
 
 	  if (event->modifiers & up_modifier)
 	    {
@@ -6899,19 +6858,6 @@ gobble_input (void)
 	      }
             }
 
-	  /* If there was no error, make sure the pointer
-	     is visible for all frames on this terminal.  */
-	  if (nr >= 0)
-	    {
-	      Lisp_Object tail, frame;
-
-	      FOR_EACH_FRAME (tail, frame)
-		{
-		  struct frame *f = XFRAME (frame);
-		  if (FRAME_TERMINAL (f) == t)
-		    frame_make_pointer_visible (f);
-		}
-	    }
 
           if (hold_quit.kind != NO_EVENT)
             kbd_buffer_store_event (&hold_quit);
@@ -7495,8 +7441,7 @@ tty_read_avail_input (struct terminal *terminal,
   if (!terminal->name)		/* Don't read from a dead terminal.  */
     return 0;
 
-  if (terminal->type != output_termcap
-      && terminal->type != output_msdos_raw)
+  if (terminal->type != output_termcap)
     emacs_abort ();
 
   /* XXX I think the following code should be moved to separate hook
@@ -12121,7 +12066,7 @@ The `posn-' functions access elements of such lists.  */)
       struct window *w = decode_live_window (frame_or_window);
 
       XSETINT (x, (XFIXNUM (x)
-		   + WINDOW_LEFT_EDGE_X (w)
+		   + WINDOW_LEFT_PIXEL_EDGE (w)
 		   + (NILP (whole)
 		      ? window_box_left_offset (w, TEXT_AREA)
 		      : 0)));

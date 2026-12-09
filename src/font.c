@@ -3480,80 +3480,6 @@ font_filter_properties (Lisp_Object font,
 }
 
 
-/* Return the font used to draw character C by FACE at buffer position
-   POS in window W.  If STRING is non-nil, it is a string containing C
-   at index POS.  If C is negative, get C from the current buffer or
-   STRING.  */
-
-static Lisp_Object
-font_at (int c, ptrdiff_t pos, struct face *face, struct window *w,
-	 Lisp_Object string)
-{
-  struct frame *f;
-  bool multibyte;
-  Lisp_Object font_object;
-
-  multibyte = (NILP (string)
-	       ? ! NILP (BVAR (current_buffer, enable_multibyte_characters))
-	       : STRING_MULTIBYTE (string));
-  if (c < 0)
-    {
-      if (NILP (string))
-	{
-	  if (multibyte)
-	    {
-	      ptrdiff_t pos_byte = CHAR_TO_BYTE (pos);
-
-	      c = FETCH_CHAR (pos_byte);
-	    }
-	  else
-	    c = FETCH_BYTE (pos);
-	}
-      else
-	{
-	  unsigned char *str;
-
-	  multibyte = STRING_MULTIBYTE (string);
-	  if (multibyte)
-	    {
-	      ptrdiff_t pos_byte = string_char_to_byte (string, pos);
-
-	      str = SDATA (string) + pos_byte;
-	      c = STRING_CHAR (str);
-	    }
-	  else
-	    c = SDATA (string)[pos];
-	}
-    }
-
-  f = XFRAME (w->frame);
-  if (! FRAME_WINDOW_P (f))
-    return Qnil;
-  if (! face)
-    {
-      int face_id;
-      ptrdiff_t endptr;
-
-      if (STRINGP (string))
-	face_id = face_at_string_position (w, string, pos, 0, &endptr,
-	                                   DEFAULT_FACE_ID, false, 0);
-      else
-	face_id = face_at_buffer_position (w, pos, &endptr,
-	                                   pos + 100, false, -1, 0);
-      face = FACE_FROM_ID (f, face_id);
-    }
-  if (multibyte)
-    {
-      int face_id = FACE_FOR_CHAR (f, face, c, pos, string);
-      face = FACE_FROM_ID (f, face_id);
-    }
-  if (! face->font)
-    return Qnil;
-
-  XSETFONT (font_object, face->font);
-  return font_object;
-}
-
 /* Lisp API.  */
 
 DEFUN ("fontp", Ffontp, Sfontp, 1, 2, 0,
@@ -4260,8 +4186,6 @@ DEFUN ("internal-char-font", Finternal_char_font, Sinternal_char_font, 1, 2, 0,
        doc: /* For internal use only.  */)
   (Lisp_Object position, Lisp_Object ch)
 {
-  ptrdiff_t pos, pos_byte, dummy;
-  int face_id;
   int c;
   struct frame *f;
 
@@ -4270,55 +4194,28 @@ DEFUN ("internal-char-font", Finternal_char_font, Sinternal_char_font, 1, 2, 0,
       CHECK_CHARACTER (ch);
       c = XFIXNUM (ch);
       f = XFRAME (selected_frame);
-      face_id = lookup_basic_face (NULL, f, DEFAULT_FACE_ID);
-      pos = -1;
     }
   else
     {
-      Lisp_Object window;
-      struct window *w;
-
-      EMACS_INT fixed_pos = fix_position (position);
-      if (! (BEGV <= fixed_pos && fixed_pos < ZV))
+      EMACS_INT pos = fix_position (position);
+      if (! (BEGV <= pos && pos < ZV))
 	args_out_of_range_3 (position, make_fixnum (BEGV), make_fixnum (ZV));
-      pos = fixed_pos;
-      pos_byte = CHAR_TO_BYTE (pos);
       if (NILP (ch))
-	c = FETCH_CHAR (pos_byte);
+	c = FETCH_CHAR (CHAR_TO_BYTE (pos));
       else
 	{
 	  CHECK_FIXNAT (ch);
 	  c = XFIXNUM (ch);
 	}
-      window = Fget_buffer_window (Fcurrent_buffer (), Qnil);
+      Lisp_Object window = Fget_buffer_window (Fcurrent_buffer (), Qnil);
       if (NILP (window))
 	return Qnil;
-      w = XWINDOW (window);
-      f = XFRAME (w->frame);
-      face_id = face_at_buffer_position (w, pos, &dummy,
-                                         pos + 100, false, -1, 0);
+      f = XFRAME (XWINDOW (window)->frame);
     }
   if (! CHAR_VALID_P (c))
     return Qnil;
 
-  if (! FRAME_WINDOW_P (f))
-    return terminal_glyph_code (FRAME_TERMINAL (f), c);
-
-  /* We need the basic faces to be valid below, so recompute them if
-     some code just happened to clear the face cache.  */
-  if (FRAME_FACE_CACHE (f)->used == 0)
-    recompute_basic_faces (f);
-
-  face_id = FACE_FOR_CHAR (f, FACE_FROM_ID (f, face_id), c, pos, Qnil);
-  struct face *face = FACE_FROM_ID (f, face_id);
-  if (! face->font)
-    return Qnil;
-  unsigned code = face->font->driver->encode_char (face->font, c);
-  if (code == FONT_INVALID_CODE)
-    return Qnil;
-  Lisp_Object font_object;
-  XSETFONT (font_object, face->font);
-  return Fcons (font_object, INT_TO_INTEGER (code));
+  return terminal_glyph_code (FRAME_TERMINAL (f), c);
 }
 
 
@@ -4831,7 +4728,8 @@ character at index specified by POSITION.  */)
 	args_out_of_range (string, position);
     }
 
-  return font_at (-1, pos, NULL, w, string);
+  /* Text terminals don't use fonts.  */
+  return Qnil;
 }
 
 #if 0

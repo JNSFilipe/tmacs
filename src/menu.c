@@ -717,14 +717,14 @@ x_popup_menu_1 (Lisp_Object position, Lisp_Object menu)
 	       position, are relative to the top-left edge of the text
 	       area, see keyboard.c:make_lispy_position.  */
 	    xpos = window_box_left (win, TEXT_AREA);
-	    ypos = (WINDOW_TOP_EDGE_Y (win)
+	    ypos = (WINDOW_TOP_PIXEL_EDGE (win)
 		    + WINDOW_TAB_LINE_HEIGHT (win)
 		    + WINDOW_HEADER_LINE_HEIGHT (win));
 	  }
 	else
 	  {
-	    xpos = WINDOW_LEFT_EDGE_X (win);
-	    ypos = WINDOW_TOP_EDGE_Y (win);
+	    xpos = WINDOW_LEFT_PIXEL_EDGE (win);
+	    ypos = WINDOW_TOP_PIXEL_EDGE (win);
 	  }
       }
     else
@@ -902,22 +902,12 @@ static Lisp_Object
 emulate_dialog_with_menu (struct frame *f, Lisp_Object contents)
 {
   Lisp_Object x, y, frame, newpos, prompt = Fcar (contents);
-  int x_coord, y_coord;
-
-  if (FRAME_WINDOW_P (f))
-    {
-      x_coord = FRAME_PIXEL_WIDTH (f);
-      y_coord = FRAME_PIXEL_HEIGHT (f);
-    }
-  else
-    {
-      x_coord = FRAME_COLS (f);
-      /* Center the title at frame middle.  (TTY menus have
-	 their upper-left corner at the given position.)  */
-      if (STRINGP (prompt))
-	x_coord -= SCHARS (prompt);
-      y_coord = FRAME_TOTAL_LINES (f);
-    }
+  int x_coord = FRAME_COLS (f);
+  /* Center the title at frame middle.  (TTY menus have their
+     upper-left corner at the given position.)  */
+  if (STRINGP (prompt))
+    x_coord -= SCHARS (prompt);
+  int y_coord = FRAME_TOTAL_LINES (f);
 
   XSETFRAME (frame, f);
   XSETINT (x, x_coord / 2);
@@ -1007,14 +997,7 @@ for instance using the window manager, then this produces a quit and
      string contents, because Fredisplay may GC and relocate them.  */
   Fredisplay (Qt);
 
-  /* Display the popup dialog by a terminal-specific hook ... */
-  if (FRAME_TERMINAL (f)->popup_dialog_hook)
-    {
-      Lisp_Object selection
-	= FRAME_TERMINAL (f)->popup_dialog_hook (f, header, contents);
-	return selection;
-    }
-  /* ... or emulate it with a menu.  */
+  /* Emulate the popup dialog with a menu.  */
   return emulate_dialog_with_menu (f, contents);
 }
 

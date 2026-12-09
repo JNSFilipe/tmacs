@@ -58,13 +58,6 @@ enum output_method
 {
   output_initial,
   output_termcap,
-  output_x_window,
-  output_msdos_raw,
-  output_w32,
-  output_ns,
-  output_pgtk,
-  output_haiku,
-  output_android,
 };
 
 /* Input queue declarations and hooks.  */
@@ -483,12 +476,6 @@ struct terminal
   union display_info
   {
     struct tty_display_info *tty;		/* termchar.h */
-    struct x_display_info *x;			/* xterm.h */
-    struct w32_display_info *w32;		/* w32term.h */
-    struct ns_display_info *ns;			/* nsterm.h */
-    struct pgtk_display_info *pgtk;		/* pgtkterm.h */
-    struct haiku_display_info *haiku;		/* haikuterm.h */
-    struct android_display_info *android;	/* androidterm.h */
   } display_info;
 
 
@@ -503,9 +490,6 @@ struct terminal
      the function `set-keyboard-coding-system'.  */
   struct coding_system *keyboard_coding;
 
-  /* Window-based redisplay interface for this device (0 for tty
-     devices). */
-  struct redisplay_interface *rif;
 
   /* Frame-based redisplay interface. */
 
@@ -525,12 +509,9 @@ struct terminal
   void (*delete_glyphs_hook) (struct frame *, int);
 
   void (*ring_bell_hook) (struct frame *f);
-  void (*toggle_invisible_pointer_hook) (struct frame *f, bool invisible);
 
   void (*reset_terminal_modes_hook) (struct terminal *);
   void (*set_terminal_modes_hook) (struct terminal *);
-
-  void (*update_begin_hook) (struct frame *);
   void (*update_end_hook) (struct frame *);
   void (*set_terminal_window_hook) (struct frame *, int);
 
@@ -546,21 +527,6 @@ struct terminal
                               bool makeIndex);
 
   /* Multi-frame and mouse support hooks.  */
-
-  /* Graphical window systems are expected to define all of the
-     following hooks with the possible exception of:
-
-   * query_colors
-   * activate_menubar_hook
-   * change_tool_bar_height_hook
-   * set_bitmap_icon_hook
-   * buffer_flipping_unblocked_hook
-
-   */
-
-  /* This hook is called to store the frame's background color into
-     BGCOLOR.  */
-  void (*query_frame_background_color) (struct frame *f, Emacs_Color *bgcolor);
 
   /* Return the current position of the mouse.
 
@@ -584,17 +550,6 @@ struct terminal
                                Lisp_Object *y,
                                Time *);
 
-  /* This hook is called to get the focus frame.  */
-  Lisp_Object (*get_focus_frame) (struct frame *f);
-
-  /* This hook is called to shift frame focus.  */
-  void (*focus_frame_hook) (struct frame *f, bool noactivate);
-
-  /* When a frame's focus redirection is changed, this hook tells the
-     window system code to re-decide where to put the highlight.  Under
-     X, this means that Emacs lies about where the focus is.  */
-  void (*frame_rehighlight_hook) (struct frame *);
-
   /* If we're displaying frames using a window system that can stack
      frames on top of each other, this hook allows you to bring a frame
      to the front, or bury it behind all the other windows.  If this
@@ -607,155 +562,10 @@ struct terminal
      windows.  */
   void (*frame_raise_lower_hook) (struct frame *f, bool raise_flag);
 
-  /* This hook is called to make the frame F visible if VISIBLE is
-     true, or invisible otherwise. */
-  void (*frame_visible_invisible_hook) (struct frame *f, bool visible);
-
-  /* If the value of the frame parameter changed, this hook is called.
-     For example, if going from fullscreen to not fullscreen this hook
-     may do something OS dependent, like extended window manager hints on X11.  */
-  void (*fullscreen_hook) (struct frame *f);
-
-  /* This hook is called to iconify the frame.  */
-  void (*iconify_frame_hook) (struct frame *f);
-
-  /* This hook is called to change the size of frame F's native
-   (underlying) window.  If CHANGE_GRAVITY, change to top-left-corner
-   window gravity for this size change and subsequent size changes.
-   Otherwise we leave the window gravity unchanged.  */
-  void (*set_window_size_hook) (struct frame *f, bool change_gravity,
-                                int width, int height);
-
-  /* This hook is called to change the size and position of frame F's
-     native (underlying) window.  */
-  void (*set_window_size_and_position_hook) (struct frame *f, int width,
-					     int height);
-
-  /* CHANGE_GRAVITY is 1 when calling from Fset_frame_position,
-   to really change the position, and 0 when calling from
-   *_make_frame_visible (in that case, XOFF and YOFF are the current
-   position values).  It is -1 when calling from gui_set_frame_parameters,
-   which means, do adjust for borders but don't change the gravity.  */
-
-  void (*set_frame_offset_hook) (struct frame *f, register int xoff,
-                                 register int yoff, int change_gravity);
-
-  /* This hook is called to set the frame's transparency.  */
-  void (*set_frame_alpha_hook) (struct frame *f);
-
-  /* This hook is called to set a new font for the frame.  */
-  Lisp_Object (*set_new_font_hook) (struct frame *f, Lisp_Object font_object,
-                                    int fontset);
-
-  /* This hook is called to set the GUI window icon of F using FILE.  */
-  bool (*set_bitmap_icon_hook) (struct frame *f, Lisp_Object file);
-
-  /* This hook is called to set the name of the GUI window of F by
-     redisplay unless another name was explicitly requested.  */
-  void (*implicit_set_name_hook) (struct frame *f, Lisp_Object arg,
-                                  Lisp_Object oldval);
-
   /* This hook is called to display menus.  */
   Lisp_Object (*menu_show_hook) (struct frame *f, int x, int y, int menuflags,
 				 Lisp_Object title, const char **error_name);
 
-  /* This hook is called to display popup dialog.  */
-  Lisp_Object (*popup_dialog_hook) (struct frame *f, Lisp_Object header,
-				    Lisp_Object contents);
-
-  /* This hook is called to change the frame's (internal) tab-bar.  */
-  void (*change_tab_bar_height_hook) (struct frame *f, int height);
-
-  /* This hook is called to change the frame's (internal) tool-bar.  */
-  void (*change_tool_bar_height_hook) (struct frame *f, int height);
-
-  /* Scroll bar hooks.  */
-
-  /* The representation of scroll bars is determined by the code which
-     implements them, except for one thing: they must be represented by
-     lisp objects.  This allows us to place references to them in
-     Lisp_Windows without worrying about those references becoming
-     dangling references when the scroll bar is destroyed.
-
-     The window-system-independent portion of Emacs just refers to
-     scroll bars via their windows, and never looks inside the scroll bar
-     representation; it always uses hook functions to do all the
-     scroll bar manipulation it needs.
-
-     The `vertical_scroll_bar' field of a Lisp_Window refers to that
-     window's scroll bar, or is nil if the window doesn't have a
-     scroll bar.
-
-     The `scroll_bars' and `condemned_scroll_bars' fields of a Lisp_Frame
-     are free for use by the scroll bar implementation in any way it sees
-     fit.  They are marked by the garbage collector.  */
-
-
-  /* Set the vertical scroll bar for WINDOW to have its upper left corner
-     at (TOP, LEFT), and be LENGTH rows high.  Set its handle to
-     indicate that we are displaying PORTION characters out of a total
-     of WHOLE characters, starting at POSITION.  If WINDOW doesn't yet
-     have a scroll bar, create one for it.  */
-  void (*set_vertical_scroll_bar_hook) (struct window *window,
-                                        int portion, int whole,
-                                        int position);
-
-
-  /* Set the horizontal scroll bar for WINDOW to have its upper left
-     corner at (TOP, LEFT), and be LENGTH rows high.  Set its handle to
-     indicate that we are displaying PORTION characters out of a total
-     of WHOLE characters, starting at POSITION.  If WINDOW doesn't yet
-     have a scroll bar, create one for it.  */
-  void (*set_horizontal_scroll_bar_hook) (struct window *window,
-					  int portion, int whole,
-					  int position);
-
-  /* Set the default scroll bar width on FRAME.  */
-  void (*set_scroll_bar_default_width_hook) (struct frame *frame);
-
-  /* Set the default scroll bar height on FRAME.  */
-  void (*set_scroll_bar_default_height_hook) (struct frame *frame);
-
-  /* The following three hooks are used when we're doing a thorough
-     redisplay of the frame.  We don't explicitly know which scroll bars
-     are going to be deleted, because keeping track of when windows go
-     away is a real pain - can you say set-window-configuration?
-     Instead, we just assert at the beginning of redisplay that *all*
-     scroll bars are to be removed, and then save scroll bars from the
-     fiery pit when we actually redisplay their window.  */
-
-  /* Arrange for all scroll bars on FRAME to be removed at the next call
-     to `*judge_scroll_bars_hook'.  A scroll bar may be spared if
-     `*redeem_scroll_bar_hook' is applied to its window before the judgment.
-
-     This should be applied to each frame each time its window tree is
-     redisplayed, even if it is not displaying scroll bars at the moment;
-     if the HAS_SCROLL_BARS flag has just been turned off, only calling
-     this and the judge_scroll_bars_hook will get rid of them.
-
-     If non-zero, this hook should be safe to apply to any frame,
-     whether or not it can support scroll bars, and whether or not it is
-     currently displaying them.  */
-  void (*condemn_scroll_bars_hook) (struct frame *frame);
-
-  /* Unmark WINDOW's scroll bar for deletion in this judgment cycle.
-     Note that it's okay to redeem a scroll bar that is not condemned.  */
-  void (*redeem_scroll_bar_hook) (struct window *window);
-
-  /* Remove all scroll bars on FRAME that haven't been saved since the
-     last call to `*condemn_scroll_bars_hook'.
-
-     This should be applied to each frame after each time its window
-     tree is redisplayed, even if it is not displaying scroll bars at the
-     moment; if the HAS_SCROLL_BARS flag has just been turned off, only
-     calling this and condemn_scroll_bars_hook will get rid of them.
-
-     If non-zero, this hook should be safe to apply to any frame,
-     whether or not it can support scroll bars, and whether or not it is
-     currently displaying them.  */
-  void (*judge_scroll_bars_hook) (struct frame *FRAME);
-
-
   /* Called to read input events.
 
      TERMINAL indicates which terminal device to read from.  Input
@@ -768,22 +578,6 @@ struct terminal
      that the device was closed (hangup), and it should be deleted.  */
   int (*read_socket_hook) (struct terminal *terminal,
                            struct input_event *hold_quit);
-
-  /* Called when a frame's display becomes entirely up to date.  */
-  void (*frame_up_to_date_hook) (struct frame *);
-
-  /* Called when buffer flipping becomes unblocked after having
-     previously been blocked.  Redisplay always blocks buffer flips
-     while it runs.  */
-  void (*buffer_flipping_unblocked_hook) (struct frame *);
-
-  /* Retrieve the string resource specified by NAME with CLASS from
-     database RDB. */
-  const char * (*get_string_resource_hook) (void *rdb,
-                                            const char *name,
-                                            const char *class);
-
-  /* Image hooks */
 
   /* Deletion hooks */
 
@@ -802,14 +596,6 @@ struct terminal
      frames on the terminal when it calls this hook, so infinite
      recursion is prevented.  */
   void (*delete_terminal_hook) (struct terminal *);
-
-  /* Called to determine whether a position is on the toolkit tool bar
-     or menu bar.  May be NULL.  It should accept five arguments
-     FRAME, X, Y, MENU_BAR_P, TOOL_BAR_P, and store true into
-     MENU_BAR_P if X and Y are in FRAME's toolkit menu bar, and true
-     into TOOL_BAR_P if X and Y are in FRAME's toolkit tool bar.  */
-  void (*toolkit_position_hook) (struct frame *, int, int, bool *, bool *);
-
 } GCALIGNED_STRUCT;
 
 INLINE bool
@@ -854,14 +640,12 @@ extern struct terminal *terminal_list;
 #define TERMINAL_TERMINAL_CODING(d) ((d)->terminal_coding)
 #define TERMINAL_KEYBOARD_CODING(d) ((d)->keyboard_coding)
 
-#define FRAME_RIF(f) ((f)->terminal->rif)
 
 #define FRAME_TERMINAL(f) ((f)->terminal)
 
 /* Return true if the terminal device is not suspended.  */
 #define TERMINAL_ACTIVE_P(d)						\
-  (((d)->type != output_termcap && (d)->type != output_msdos_raw)	\
-   || (d)->display_info.tty->input)
+  ((d)->type != output_termcap || (d)->display_info.tty->input)
 
 /* Return font cache data for the specified terminal.  The historical
    name is grossly misleading, actually it is (NAME . FONT-LIST-CACHE).  */
@@ -869,8 +653,7 @@ extern struct terminal *terminal_list;
 extern struct terminal *decode_live_terminal (Lisp_Object);
 extern struct terminal *decode_tty_terminal (Lisp_Object);
 extern struct terminal *get_named_terminal (const char *);
-extern struct terminal *create_terminal (enum output_method,
-					 struct redisplay_interface *);
+extern struct terminal *create_terminal (enum output_method);
 extern void delete_terminal (struct terminal *);
 extern void delete_terminal_internal (struct terminal *);
 extern Lisp_Object terminal_glyph_code (struct terminal *, int);

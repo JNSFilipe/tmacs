@@ -1257,16 +1257,11 @@ static struct position val_compute_motion;
 
    When displaying in window w, a typical formula for WIDTH is:
 
-	window_width - 1
-	 - (has_vertical_scroll_bars
-	    ? WINDOW_CONFIG_SCROLL_BAR_COLS (window)
-	    : (window_width + window_left != frame_cols))
+	window_width - 1 - (window_width + window_left != frame_cols)
 
 	where
 	  window_width is w->total_cols,
 	  window_left is w->left_col,
-	  has_vertical_scroll_bars is
-	    WINDOW_HAS_VERTICAL_SCROLL_BAR (window)
 	  and frame_cols = FRAME_COLS (XFRAME (window->frame))
 
    Or you can let window_body_cols do this all for you, and write:

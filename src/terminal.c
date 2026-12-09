@@ -79,13 +79,6 @@ ring_bell (struct frame *f)
 }
 
 void
-update_begin (struct frame *f)
-{
-  if (FRAME_TERMINAL (f)->update_begin_hook)
-    (*FRAME_TERMINAL (f)->update_begin_hook) (f);
-}
-
-void
 update_end (struct frame *f)
 {
   if (FRAME_TERMINAL (f)->update_end_hook)
@@ -95,7 +88,7 @@ update_end (struct frame *f)
 /* Specify how many text lines, from the top of the window,
    should be affected by insert-lines and delete-lines operations.
    This, and those operations, are used only within an update
-   that is bounded by calls to update_begin and update_end.  */
+   that is bounded by a call to update_end.  */
 
 void
 set_terminal_window (struct frame *f, int size)
@@ -244,7 +237,7 @@ decode_tty_terminal (Lisp_Object terminal)
 {
   struct terminal *t = decode_live_terminal (terminal);
 
-  return (t->type == output_termcap || t->type == output_msdos_raw) ? t : NULL;
+  return t->type == output_termcap ? t : NULL;
 }
 
 /* Return an active (not suspended) text-based terminal device that uses
@@ -260,7 +253,7 @@ get_named_terminal (const char *name)
 
   for (t = terminal_list; t; t = t->next_terminal)
     {
-      if ((t->type == output_termcap || t->type == output_msdos_raw)
+      if (t->type == output_termcap
           && !strcmp (t->display_info.tty->name, name)
           && TERMINAL_ACTIVE_P (t))
         return t;
@@ -277,11 +270,10 @@ allocate_terminal (void)
 				       PVEC_TERMINAL);
 }
 
-/* Create a new terminal object of TYPE and add it to the terminal list.  RIF
-   may be NULL if this terminal type doesn't support window-based redisplay.  */
+/* Create a new terminal object of TYPE and add it to the terminal list.  */
 
 struct terminal *
-create_terminal (enum output_method type, struct redisplay_interface *rif)
+create_terminal (enum output_method type)
 {
   struct terminal *terminal = allocate_terminal ();
   Lisp_Object terminal_coding, keyboard_coding;
@@ -289,7 +281,6 @@ create_terminal (enum output_method type, struct redisplay_interface *rif)
   terminal->next_terminal = terminal_list;
   terminal_list = terminal;
   terminal->type = type;
-  terminal->rif = rif;
   terminal->id = next_terminal_id++;
 
   terminal->keyboard_coding = xmalloc (sizeof (struct coding_system));
@@ -452,20 +443,6 @@ return values.  */)
     case output_initial: /* The initial frame is like a termcap frame. */
     case output_termcap:
       return Qt;
-    case output_x_window:
-      return Qx;
-    case output_w32:
-      return Qw32;
-    case output_msdos_raw:
-      return Qpc;
-    case output_ns:
-      return Qns;
-    case output_pgtk:
-      return Qpgtk;
-    case output_haiku:
-      return Qhaiku;
-    case output_android:
-      return Qandroid;
     default:
       emacs_abort ();
     }
@@ -657,7 +634,7 @@ init_initial_terminal (void)
   if (initialized || terminal_list || tty_list)
     emacs_abort ();
 
-  initial_terminal = create_terminal (output_initial, NULL);
+  initial_terminal = create_terminal (output_initial);
   initial_terminal->name = xstrdup ("initial_terminal");
   initial_terminal->kboard = initial_kboard;
   initial_terminal->delete_terminal_hook = &delete_initial_terminal;

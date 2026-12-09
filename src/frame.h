@@ -263,9 +263,6 @@ struct frame
      since the last time we checked.  */
   bool_bf mouse_moved : 1;
 
-  /* True means that the pointer is invisible.  */
-  bool_bf pointer_invisible : 1;
-
   /* True means that all windows except mini-window and
      selected window on this frame have frozen window starts.  */
   bool_bf frozen_window_starts : 1;
@@ -663,19 +660,6 @@ default_pixels_per_inch_y (void)
 /* Test a frame for particular kinds of display methods.  */
 #define FRAME_INITIAL_P(f) ((f)->output_method == output_initial)
 #define FRAME_TERMCAP_P(f) ((f)->output_method == output_termcap)
-#define FRAME_X_P(f) ((f)->output_method == output_x_window)
-#define FRAME_W32_P(f) false
-#define FRAME_MSDOS_P(f) false
-#define FRAME_NS_P(f) false
-#define FRAME_PGTK_P(f) false
-#define FRAME_HAIKU_P(f) false
-#define FRAME_ANDROID_P(f) false
-
-/* FRAME_WINDOW_P tests whether the frame is a graphical window system
-   frame.  */
-#ifndef FRAME_WINDOW_P
-#define FRAME_WINDOW_P(f) ((void) (f), false)
-#endif
 
 /* Dots per inch of the screen the frame F is on.  */
 
@@ -1082,8 +1066,7 @@ window_system_available (struct frame *f)
 
 extern WINDOW_SYSTEM_RETURN void check_window_system (struct frame *);
 struct frame *decode_tty_frame (Lisp_Object frame);
-extern void frame_make_pointer_invisible (struct frame *);
-extern void frame_make_pointer_visible (struct frame *);
+
 extern struct frame *root_frame (struct frame *f);
 extern Lisp_Object delete_frame (Lisp_Object, Lisp_Object);
 extern bool frame_inhibit_resize (struct frame *, bool, Lisp_Object);
@@ -1406,14 +1389,6 @@ extern enum internal_border_part frame_internal_border_part (struct frame *f,
 							     int x, int y);
 extern bool frame_ancestor_p (struct frame *af, struct frame *df);
 
-INLINE void
-flush_frame (struct frame *f)
-{
-  struct redisplay_interface *rif = FRAME_RIF (f);
-
-  if (rif && rif->flush_display)
-    rif->flush_display (f);
-}
 
 /***********************************************************************
 			Multimonitor data

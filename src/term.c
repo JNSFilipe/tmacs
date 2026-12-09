@@ -2796,9 +2796,9 @@ tty_draw_row_with_mouse_face (struct window *w, struct glyph_row *window_row,
   window_end_x += window_row->used[LEFT_MARGIN_AREA];
 
   /* Translate from window to window's frame.  */
-  int frame_start_x = WINDOW_LEFT_EDGE_X (w) + window_start_x;
-  int frame_end_x = WINDOW_LEFT_EDGE_X (w) + window_end_x;
-  int frame_y = window_row->y + WINDOW_TOP_EDGE_Y (w);
+  int frame_start_x = WINDOW_LEFT_PIXEL_EDGE (w) + window_start_x;
+  int frame_end_x = WINDOW_LEFT_PIXEL_EDGE (w) + window_end_x;
+  int frame_y = window_row->y + WINDOW_TOP_PIXEL_EDGE (w);
 
   /* Translate from (possible) child frame to root frame.  */
   int root_start_x, root_end_x, root_y;
@@ -4576,7 +4576,6 @@ tty_free_frame_resources (struct frame *f)
 static void
 clear_tty_hooks (struct terminal *terminal)
 {
-  terminal->rif = 0;
   terminal->cursor_to_hook = 0;
   terminal->raw_cursor_to_hook = 0;
   terminal->clear_to_end_hook = 0;
@@ -4589,24 +4588,15 @@ clear_tty_hooks (struct terminal *terminal)
   terminal->ring_bell_hook = 0;
   terminal->reset_terminal_modes_hook = 0;
   terminal->set_terminal_modes_hook = 0;
-  terminal->update_begin_hook = 0;
   terminal->update_end_hook = 0;
   terminal->set_terminal_window_hook = 0;
   /* Don't clear the defined_color_hook, as that makes it impossible
      to unload or load a theme when some TTY frame is suspended.  */
   /* terminal->defined_color_hook = 0; */
   terminal->mouse_position_hook = 0;
-  terminal->frame_rehighlight_hook = 0;
   terminal->frame_raise_lower_hook = 0;
-  terminal->fullscreen_hook = 0;
   terminal->menu_show_hook = 0;
-  terminal->set_vertical_scroll_bar_hook = 0;
-  terminal->set_horizontal_scroll_bar_hook = 0;
-  terminal->condemn_scroll_bars_hook = 0;
-  terminal->redeem_scroll_bar_hook = 0;
-  terminal->judge_scroll_bars_hook = 0;
   terminal->read_socket_hook = 0;
-  terminal->frame_up_to_date_hook = 0;
 
   /* Leave these two set, or suspended frames are not deleted
      correctly.  */
@@ -4707,7 +4697,7 @@ init_tty (const char *name, const char *terminal_type, bool must_succeed)
   if (terminal)
     return terminal;
 
-  terminal = create_terminal (output_termcap, NULL);
+  terminal = create_terminal (output_termcap);
   tty = xzalloc (sizeof *tty);
   tty->top_frame = Qnil;
   tty->next = tty_list;
@@ -5382,13 +5372,6 @@ tty_display_dimension (Lisp_Object frame, int *width, int *height)
       *width = FrameCols (FRAME_TTY (f));
       *height = FrameRows (FRAME_TTY (f));
       break;
-    case output_x_window:
-    case output_msdos_raw:
-    case output_w32:
-    case output_ns:
-    case output_pgtk:
-    case output_haiku:
-    case output_android:
     default:
       emacs_abort ();
       break;

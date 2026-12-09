@@ -44,7 +44,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 static ptrdiff_t count_windows (struct window *);
 static ptrdiff_t get_leaf_windows (struct window *, struct window **,
 				   ptrdiff_t);
-static void window_scroll_pixel_based (Lisp_Object, int, bool, bool);
 static void window_scroll_line_based (Lisp_Object, int, bool, bool);
 static void window_scroll_for_long_lines (struct window *, int, bool);
 static void foreach_window (struct frame *,
@@ -58,14 +57,8 @@ static void window_resize_apply (struct window *, bool);
 static void select_window_1 (Lisp_Object, bool);
 static void run_window_configuration_change_hook (struct frame *);
 
-static struct window *set_window_fringes (struct window *, Lisp_Object,
-					  Lisp_Object, Lisp_Object,
-					  Lisp_Object);
 static struct window *set_window_margins (struct window *, Lisp_Object,
 					  Lisp_Object);
-static struct window *set_window_scroll_bars (struct window *, Lisp_Object,
-					      Lisp_Object, Lisp_Object,
-					      Lisp_Object, Lisp_Object);
 static void apply_window_adjustment (struct window *);
 
 /* This is the window in which the terminal's cursor should
@@ -106,9 +99,7 @@ Lisp_Object last_mouse_window;
 /* Incremented for each window created.  */
 static EMACS_INT sequence_number;
 
-/* Used by the function window_scroll_pixel_based.  */
-static int window_scroll_pixel_based_preserve_x;
-static int window_scroll_pixel_based_preserve_y;
+
 
 /* Same for window_scroll_line_based.  */
 static EMACS_INT window_scroll_preserve_hpos;
@@ -194,11 +185,6 @@ wset_temslot (struct window *w, Lisp_Object val)
   w->temslot = val;
 }
 
-static void
-wset_vertical_scroll_bar_type (struct window *w, Lisp_Object val)
-{
-  w->vertical_scroll_bar_type = val;
-}
 
 static void
 wset_window_parameters (struct window *w, Lisp_Object val)
@@ -520,9 +506,6 @@ select_window (Lisp_Object window, Lisp_Object norecord,
   frame = WINDOW_FRAME (w);
   f = XFRAME (frame);
 
-  if (FRAME_TOOLTIP_P (f))
-    /* Do not select a tooltip window (Bug#47207).  */
-    error ("Cannot select a tooltip window");
 
   /* We definitely want to select WINDOW, not the mini-window.  */
   f->select_mini_window_flag = false;
@@ -1053,9 +1036,6 @@ window_body_height (struct window *w, enum window_body_unit pixelwise)
   int height = (w->pixel_height
 		- WINDOW_TAB_LINE_HEIGHT (w)
 		- WINDOW_HEADER_LINE_HEIGHT (w)
-		- (WINDOW_HAS_HORIZONTAL_SCROLL_BAR (w)
-		   ? WINDOW_SCROLL_BAR_AREA_HEIGHT (w)
-		   : 0)
 		- WINDOW_MODE_LINE_HEIGHT (w)
 		- WINDOW_BOTTOM_DIVIDER_WIDTH (w));
 
@@ -1094,16 +1074,9 @@ window_body_width (struct window *w, enum window_body_unit pixelwise)
 
   int width = (w->pixel_width
 	       - WINDOW_RIGHT_DIVIDER_WIDTH (w)
-	       - (WINDOW_HAS_VERTICAL_SCROLL_BAR (w)
-		  ? WINDOW_SCROLL_BAR_AREA_WIDTH (w)
-		  : (/* A vertical bar is either 1 or 0.  */
-		     !FRAME_WINDOW_P (f)
-		     && !WINDOW_RIGHTMOST_P (w)
-		     && !WINDOW_RIGHT_DIVIDER_WIDTH (w)))
-		- WINDOW_MARGINS_WIDTH (w)
-		- (FRAME_WINDOW_P (f)
-		   ? WINDOW_FRINGES_WIDTH (w)
-		   : 0));
+	       /* A vertical bar is either 1 or 0.  */
+	       - (!WINDOW_RIGHTMOST_P (w) && !WINDOW_RIGHT_DIVIDER_WIDTH (w))
+	       - WINDOW_MARGINS_WIDTH (w));
 
   int denom = 1;
   if (pixelwise == WINDOW_BODY_IN_REMAPPED_CHARS)
@@ -1258,7 +1231,9 @@ DEFUN ("window-scroll-bar-width", Fwindow_scroll_bar_width,
 WINDOW must be a live window and defaults to the selected one.  */)
   (Lisp_Object window)
 {
-  return make_fixnum (WINDOW_SCROLL_BAR_AREA_WIDTH (decode_live_window (window)));
+  /* Text terminals have no scroll bars.  */
+  decode_live_window (window);
+  return make_fixnum (0);
 }
 
 DEFUN ("window-scroll-bar-height", Fwindow_scroll_bar_height,
@@ -1267,7 +1242,8 @@ DEFUN ("window-scroll-bar-height", Fwindow_scroll_bar_height,
 WINDOW must be a live window and defaults to the selected one.  */)
   (Lisp_Object window)
 {
-  return make_fixnum (WINDOW_SCROLL_BAR_AREA_HEIGHT (decode_live_window (window)));
+  decode_live_window (window);
+  return make_fixnum (0);
 }
 
 DEFUN ("window-hscroll", Fwindow_hscroll, Swindow_hscroll, 0, 1, 0,
@@ -1345,10 +1321,10 @@ coordinates_in_window (register struct window *w, int x, int y)
   struct frame *f = XFRAME (WINDOW_FRAME (w));
   enum window_part part;
   int ux = FRAME_COLUMN_WIDTH (f);
-  int left_x = WINDOW_LEFT_EDGE_X (w);
-  int right_x = WINDOW_RIGHT_EDGE_X (w);
-  int top_y = WINDOW_TOP_EDGE_Y (w);
-  int bottom_y = WINDOW_BOTTOM_EDGE_Y (w);
+  int left_x = WINDOW_LEFT_PIXEL_EDGE (w);
+  int right_x = WINDOW_RIGHT_PIXEL_EDGE (w);
+  int top_y = WINDOW_TOP_PIXEL_EDGE (w);
+  int bottom_y = WINDOW_BOTTOM_PIXEL_EDGE (w);
   /* The width of the area where the vertical line can be dragged.
      (Between mode lines for instance.  */
   int grabbable_width = ux;
@@ -1370,17 +1346,6 @@ coordinates_in_window (register struct window *w, int x, int y)
 	   && x >= right_x - WINDOW_RIGHT_DIVIDER_WIDTH (w)
 	   && x <= right_x)
     return ON_RIGHT_DIVIDER;
-  /* On the horizontal scroll bar?  (Including the empty space at its
-     right!)  */
-  else if ((WINDOW_HAS_HORIZONTAL_SCROLL_BAR (w)
-	    && y >= (bottom_y
-		     - WINDOW_SCROLL_BAR_AREA_HEIGHT (w)
-		     - CURRENT_MODE_LINE_HEIGHT (w)
-		     - WINDOW_BOTTOM_DIVIDER_WIDTH (w))
-	    && y <= (bottom_y
-		     - CURRENT_MODE_LINE_HEIGHT (w)
-		     - WINDOW_BOTTOM_DIVIDER_WIDTH (w))))
-    return ON_HORIZONTAL_SCROLL_BAR;
   /* On the mode or header/tab line?   */
   else if ((window_wants_mode_line (w)
 	    && y >= (bottom_y
@@ -1398,18 +1363,12 @@ coordinates_in_window (register struct window *w, int x, int y)
 		  : 0)
 	       && (part = ON_HEADER_LINE)))
     {
-      /* If it's under/over the scroll bar portion of the mode/header
-	 line, say it's on the vertical line.  That's to be able to
-	 resize windows horizontally in case we're using toolkit scroll
-	 bars.  Note: If scrollbars are on the left, the window that
-	 must be eventually resized is that on the left of WINDOW.  */
-      if ((WINDOW_RIGHT_DIVIDER_WIDTH (w) == 0)
-	  && ((WINDOW_HAS_VERTICAL_SCROLL_BAR_ON_LEFT (w)
-	       && !WINDOW_LEFTMOST_P (w)
-	       && eabs (x - left_x) < grabbable_width)
-	      || (!WINDOW_HAS_VERTICAL_SCROLL_BAR_ON_LEFT (w)
-		  && !WINDOW_RIGHTMOST_P (w)
-		  && eabs (x - right_x) < grabbable_width)))
+      /* If it's at the right end of the mode/header line, say it's on
+	 the vertical line, to be able to resize windows
+	 horizontally.  */
+      if (WINDOW_RIGHT_DIVIDER_WIDTH (w) == 0
+	  && !WINDOW_RIGHTMOST_P (w)
+	  && eabs (x - right_x) < grabbable_width)
 	return ON_VERTICAL_BORDER;
       else
 	return part;
@@ -1424,8 +1383,8 @@ coordinates_in_window (register struct window *w, int x, int y)
     }
   else
     {
-      left_x = WINDOW_BOX_LEFT_EDGE_X (w);
-      right_x = WINDOW_BOX_RIGHT_EDGE_X (w) - 1;
+      left_x = WINDOW_LEFT_PIXEL_EDGE (w);
+      right_x = WINDOW_BOX_RIGHT_PIXEL_EDGE (w) - 1;
     }
 
   /* Outside any interesting column?  */
@@ -1438,18 +1397,9 @@ coordinates_in_window (register struct window *w, int x, int y)
   text_left = window_box_left (w, TEXT_AREA);
   text_right = text_left + window_box_width (w, TEXT_AREA);
 
-  if (FRAME_WINDOW_P (f))
-    {
-      if (!w->pseudo_window_p
-	  && WINDOW_RIGHT_DIVIDER_WIDTH (w) == 0
-	  && !WINDOW_HAS_VERTICAL_SCROLL_BAR (w)
-	  && !WINDOW_RIGHTMOST_P (w)
-	  && (eabs (x - right_x) < grabbable_width))
-	return ON_VERTICAL_BORDER;
-    }
   /* Need to say "x > right_x" rather than >=, since on character
      terminals, the vertical line's x coordinate is right_x.  */
-  else if (!w->pseudo_window_p
+  if (!w->pseudo_window_p
 	   && WINDOW_RIGHT_DIVIDER_WIDTH (w) == 0
 	   && !WINDOW_RIGHTMOST_P (w)
 	   /* Why check ux if we are not the rightmost window?  Also
@@ -1459,10 +1409,7 @@ coordinates_in_window (register struct window *w, int x, int y)
 
   if (x < text_left)
     {
-      if (lmargin_width > 0
-	  && (WINDOW_HAS_FRINGES_OUTSIDE_MARGINS (w)
-	      ? (x >= left_x + WINDOW_LEFT_FRINGE_WIDTH (w))
-	      : (x < left_x + lmargin_width)))
+      if (lmargin_width > 0 && x < left_x + lmargin_width)
 	return ON_LEFT_MARGIN;
       else
 	return ON_LEFT_FRINGE;
@@ -1470,10 +1417,7 @@ coordinates_in_window (register struct window *w, int x, int y)
 
   if (x >= text_right)
     {
-      if (rmargin_width > 0
-	  && (WINDOW_HAS_FRINGES_OUTSIDE_MARGINS (w)
-	      ? (x < right_x - WINDOW_RIGHT_FRINGE_WIDTH (w))
-	      : (x >= right_x - rmargin_width)))
+      if (rmargin_width > 0 && x >= right_x - rmargin_width)
 	return ON_RIGHT_MARGIN;
       else
 	return ON_RIGHT_FRINGE;
@@ -1488,7 +1432,7 @@ coordinates_in_window (register struct window *w, int x, int y)
 int
 window_relative_x_coord (struct window *w, enum window_part part, int x)
 {
-  int left_x = (w->pseudo_window_p) ? 0 : WINDOW_BOX_LEFT_EDGE_X (w);
+  int left_x = (w->pseudo_window_p) ? 0 : WINDOW_LEFT_PIXEL_EDGE (w);
 
   switch (part)
     {
@@ -1499,29 +1443,20 @@ window_relative_x_coord (struct window *w, enum window_part part, int x)
     case ON_HEADER_LINE:
     case ON_MODE_LINE:
     case ON_LEFT_FRINGE:
-      return x - left_x;
-
     case ON_RIGHT_FRINGE:
-      return x - left_x - WINDOW_LEFT_FRINGE_WIDTH (w);
-
     case ON_LEFT_MARGIN:
-      return (x - left_x
-	      - ((WINDOW_HAS_FRINGES_OUTSIDE_MARGINS (w))
-		 ? WINDOW_LEFT_FRINGE_WIDTH (w) : 0));
+      return x - left_x;
 
     case ON_RIGHT_MARGIN:
       return (x + 1
 	      - ((w->pseudo_window_p)
 		 ? WINDOW_PIXEL_WIDTH (w)
-		 : WINDOW_BOX_RIGHT_EDGE_X (w))
-	      + window_box_width (w, RIGHT_MARGIN_AREA)
-	      + ((WINDOW_HAS_FRINGES_OUTSIDE_MARGINS (w))
-		 ? WINDOW_RIGHT_FRINGE_WIDTH (w) : 0));
+		 : WINDOW_BOX_RIGHT_PIXEL_EDGE (w))
+	      + window_box_width (w, RIGHT_MARGIN_AREA));
 
     case ON_NOTHING:
     case ON_VERTICAL_BORDER:
     case ON_VERTICAL_SCROLL_BAR:
-    case ON_HORIZONTAL_SCROLL_BAR:
     case ON_RIGHT_DIVIDER:
     case ON_BOTTOM_DIVIDER:
       return 0;
@@ -1579,7 +1514,7 @@ If they are in the windows's left or right marginal areas, `left-margin'\n\
       /* Convert X and Y to window relative pixel coordinates, and
 	 return the canonical char units.  */
       x -= window_box_left (w, TEXT_AREA);
-      y -= WINDOW_TOP_EDGE_Y (w);
+      y -= WINDOW_TOP_PIXEL_EDGE (w);
       return Fcons (FRAME_CANON_X_FROM_PIXEL_X (f, x),
 		    FRAME_CANON_Y_FROM_PIXEL_Y (f, y));
 
@@ -1609,9 +1544,6 @@ If they are in the windows's left or right marginal areas, `left-margin'\n\
 
     case ON_VERTICAL_SCROLL_BAR:
       /* Historically we are supposed to return nil in this case.  */
-      return Qnil;
-
-    case ON_HORIZONTAL_SCROLL_BAR:
       return Qnil;
 
     case ON_RIGHT_DIVIDER:
@@ -2359,40 +2291,8 @@ Return VALUE.  */)
 {
   register struct window *w = decode_any_window (window);
   Lisp_Object old_alist_elt;
-  struct frame* f;
 
   old_alist_elt = Fassq (parameter, w->window_parameters);
-
-  /* If this window parameter has been used in a face remapping filter
-     expression anywhere at any time and we changed its value, force a
-     from-scratch redisplay to make sure that everything that depends on
-     a face filtered on the window parameter value is up-to-date.
-
-     We compare with Qt here instead of using !NILP so that users can
-     set this property to a non-nil, non-t value to inhibit this
-     mechanism for a specific window parameter.
-
-     FIXME: instead of taking a sledgehammer to redisplay, we could be
-     more precise in tracking which display bits depend on which
-     remapped faces.  In particular, 1) if a window parameter named in a
-     face filter affects only faces used in drawing fringes, we don't
-     need to redraw TTY frames, but if the filter is ever used in a
-     non-fringe context (e.g. the 'face' text property), we need to
-     redraw TTY frames too.  2) In the fringe case, we should limit the
-     redraw damage to the fringes of the affected window and not the
-     whole frame containing the window.  Today, we seldom change window
-     parameters named in face filters.  We should implement the
-     optimizations above when this assumption no longer holds.  */
-  if (SYMBOLP (parameter)
-      && WINDOW_LIVE_P (window)
-      && EQ (Fget (parameter, QCfiltered), Qt)
-      && FRAME_WINDOW_P ((f = WINDOW_XFRAME (w)))
-      && !EQ (CDR_SAFE (old_alist_elt), value)
-      && window_auto_redraw_on_parameter_change)
-    {
-      f->face_change = 1;
-      fset_redisplay (f);
-    }
 
   if (NILP (old_alist_elt))
     wset_window_parameters
@@ -4076,7 +3976,6 @@ run_window_change_functions (void)
       if (!FRAME_LIVE_P (f)
 	  || !f->can_set_window_size
 	  || !f->after_make_frame
-	  || FRAME_TOOLTIP_P (f)
 	  || !(frame_window_change
 	       || frame_selected_change
 	       || frame_selected_window_change
@@ -4293,7 +4192,7 @@ set_window_buffer (Lisp_Object window, Lisp_Object buffer,
 	 and vscroll.  Resetting hscroll and vscroll here is problematic
 	 for things like image-mode and doc-view-mode since it resets
 	 the image's position whenever we resize the frame.  */
-      w->hscroll = w->min_hscroll = w->hscroll_whole = 0;
+      w->hscroll = w->min_hscroll = 0;
       w->suspend_auto_hscroll = false;
       w->vscroll = 0;
       set_marker_both (w->pointm, buffer, BUF_PT (b), BUF_PT_BYTE (b));
@@ -4320,17 +4219,6 @@ set_window_buffer (Lisp_Object window, Lisp_Object buffer,
 
   if (!keep_margins_p)
     {
-      /* Set fringes and scroll bars from buffer unless they have been
-	 declared as persistent.  */
-      if (!w->fringes_persistent)
-	set_window_fringes (w, BVAR (b, left_fringe_width),
-			    BVAR (b, right_fringe_width),
-			    BVAR (b, fringes_outside_margins), Qnil);
-      if (!w->scroll_bars_persistent)
-	set_window_scroll_bars (w, BVAR (b, scroll_bar_width),
-				BVAR (b, vertical_scroll_bar_type),
-				BVAR (b, scroll_bar_height),
-				BVAR (b, horizontal_scroll_bar_type), Qnil);
       /* Set left and right marginal area width from buffer.  */
       set_window_margins (w, BVAR (b, left_margin_cols),
 			  BVAR (b, right_margin_cols));
@@ -4481,7 +4369,7 @@ temp_output_buffer_show (register Lisp_Object buf)
 	Fmake_frame_visible (WINDOW_FRAME (XWINDOW (window)));
       Vminibuf_scroll_window = window;
       w = XWINDOW (window);
-      w->hscroll = w->min_hscroll = w->hscroll_whole = 0;
+      w->hscroll = w->min_hscroll = 0;
       w->suspend_auto_hscroll = false;
       set_marker_restricted_both (w->start, buf, BEG, BEG);
       set_marker_restricted_both (w->pointm, buf, BEG, BEG);
@@ -4536,18 +4424,15 @@ make_window (void)
   wset_start (w, Fmake_marker ());
   wset_pointm (w, Fmake_marker ());
   wset_old_pointm (w, Fmake_marker ());
-  wset_vertical_scroll_bar_type (w, Qt);
-  wset_horizontal_scroll_bar_type (w, Qt);
   wset_cursor_type (w, Qt);
 
   /* Initialize non-Lisp data.  Note that allocate_window zeroes out all
      non-Lisp data, so do it only for slots which should not be zero.  */
   w->nrows_scale_factor = w->ncols_scale_factor = 1;
-  w->left_fringe_width = w->right_fringe_width = -1;
+
   w->mode_line_height = w->tab_line_height = w->header_line_height = -1;
   w->sequence_number = ++sequence_number;
-  w->scroll_bar_width = -1;
-  w->scroll_bar_height = -1;
+
   w->column_number_displayed = -1;
   /* Reset window_list.  */
   Vwindow_list = Qnil;
@@ -5530,13 +5415,6 @@ set correctly.  See the code of `split-window' for how this is done.  */)
       /* Get special geometry settings from reference window.  */
       n->left_margin_cols = r->left_margin_cols;
       n->right_margin_cols = r->right_margin_cols;
-      n->left_fringe_width = r->left_fringe_width;
-      n->right_fringe_width = r->right_fringe_width;
-      n->fringes_outside_margins = r->fringes_outside_margins;
-      n->scroll_bar_width = r->scroll_bar_width;
-      n->scroll_bar_height = r->scroll_bar_height;
-      wset_vertical_scroll_bar_type (n, r->vertical_scroll_bar_type);
-      wset_horizontal_scroll_bar_type (n, r->horizontal_scroll_bar_type);
     }
 
   /* Directly assign orthogonal coordinates and sizes.  */
@@ -6107,16 +5985,6 @@ window_scroll (Lisp_Object window, EMACS_INT n, bool whole, bool noerror)
 
   if (whole && long_lines_truncated)
     window_scroll_for_long_lines (w, n, noerror);
-  else if (FRAME_WINDOW_P (XFRAME (XWINDOW (window)->frame)))
-    {
-
-      /* On GUI frames, use the pixel-based version which is much
-	 slower than the line-based one, but can handle varying
-	 line heights.  */
-      record_unwind_protect_void (unwind_display_working_on_window);
-      display_working_on_window_p = true;
-      window_scroll_pixel_based (window, n, whole, noerror);
-    }
   else
     window_scroll_line_based (window, n, whole, noerror);
 
@@ -6231,483 +6099,6 @@ window_scroll_for_long_lines (struct window *w, int n, bool noerror)
 	xsignal0 (Qend_of_buffer);
     }
 }
-
-/* Implementation of window_scroll that works based on pixel line
-   heights.  See the comment of window_scroll for parameter
-   descriptions.  */
-
-static void
-window_scroll_pixel_based (Lisp_Object window, int n, bool whole, bool noerror)
-{
-  struct it it;
-  struct window *w = XWINDOW (window);
-  struct text_pos start;
-  int this_scroll_margin;
-  /* True if we fiddled the window vscroll field without really scrolling.  */
-  bool vscrolled = false;
-  int x, y, rtop, rbot, rowh, vpos;
-  void *itdata = NULL;
-  int frame_line_height = default_line_pixel_height (w);
-  bool adjust_old_pointm = !NILP (Fequal (Fwindow_point (window),
-					  Fwindow_old_point (window)));
-
-  SET_TEXT_POS_FROM_MARKER (start, w->start);
-  /* Scrolling a minibuffer window via scroll bar when the echo area
-     shows long text sometimes resets the minibuffer contents behind
-     our backs.  Also, someone might narrow-to-region and immediately
-     call a scroll function.  */
-  if (CHARPOS (start) > ZV || CHARPOS (start) < BEGV)
-    SET_TEXT_POS (start, BEGV, BEGV_BYTE);
-
-  /* If PT is not visible in WINDOW, move back one half of
-     the screen.  Allow PT to be partially visible, otherwise
-     something like (scroll-down 1) with PT in the line before
-     the partially visible one would recenter.  */
-
-  if (!pos_visible_p (w, PT, &x, &y, &rtop, &rbot, &rowh, &vpos))
-    {
-      itdata = bidi_shelve_cache ();
-      /* Move backward half the height of the window.  Performance note:
-	 vmotion used here is about 10% faster, but would give wrong
-	 results for variable height lines.  */
-      init_iterator (&it, w, PT, PT_BYTE, NULL, DEFAULT_FACE_ID);
-      it.current_y = it.last_visible_y;
-      move_it_vertically_backward (&it, window_box_height (w) / 2);
-
-      /* The function move_iterator_vertically may move over more than
-	 the specified y-distance.  If it->w is small, e.g. a
-	 mini-buffer window, we may end up in front of the window's
-	 display area.  Start displaying at the start of the line
-	 containing PT in this case.  */
-      if (it.current_y <= 0)
-	{
-	  init_iterator (&it, w, PT, PT_BYTE, NULL, DEFAULT_FACE_ID);
-	  move_it_vertically_backward (&it, 0);
-	  it.current_y = 0;
-	}
-
-      start = it.current.pos;
-      bidi_unshelve_cache (itdata, false);
-    }
-  else if (auto_window_vscroll_p)
-    {
-      if (rtop || rbot)		/* Partially visible.  */
-	{
-	  int px;
-	  int dy = frame_line_height;
-	  /* In the below we divide the window box height by the
-	     frame's line height to make the result predictable when
-	     the window box is not an integral multiple of the line
-	     height.  This is important to ensure we get back to the
-	     same position when scrolling up, then down.  */
-	  if (whole)
-	    {
-	      int ht = window_box_height (w);
-	      int nscls = sanitize_next_screen_context_lines ();
-	      dy = max (dy, (ht / dy - nscls) * dy);
-	    }
-	  dy *= n;
-
-	  if (n < 0)
-	    {
-	      /* Only vscroll backwards if already vscrolled forwards.  */
-	      if (w->vscroll < 0 && rtop > 0)
-		{
-		  px = max (0, -w->vscroll - min (rtop, -dy));
-		  Fset_window_vscroll (window, make_fixnum (px), Qt,
-				       Qnil);
-		  return;
-		}
-	    }
-	  if (n > 0)
-	    {
-	      /* Do vscroll if already vscrolled or only display line.  */
-	      if (rbot > 0 && (w->vscroll < 0 || vpos == 0))
-		{
-		  px = max (0, -w->vscroll + min (rbot, dy));
-		  Fset_window_vscroll (window, make_fixnum (px), Qt,
-				       Qnil);
-		  return;
-		}
-
-	      /* Maybe modify window start instead of scrolling.  */
-	      if (rbot > 0 || w->vscroll < 0)
-		{
-		  ptrdiff_t spos;
-
-		  Fset_window_vscroll (window, make_fixnum (0), Qt,
-				       Qnil);
-		  /* If there are other text lines above the current row,
-		     move window start to current row.  Else to next row. */
-		  if (rbot > 0)
-		    spos = XFIXNUM (Fline_beginning_position (Qnil));
-		  else
-		    spos = min (XFIXNUM (Fline_end_position (Qnil)) + 1, ZV);
-		  set_marker_restricted (w->start, make_fixnum (spos),
-					 w->contents);
-		  w->start_at_line_beg = true;
-		  wset_update_mode_line (w);
-		  /* Set force_start so that redisplay_window will run the
-		     window-scroll-functions.  */
-		  w->force_start = true;
-		  return;
-		}
-	    }
-	}
-      /* Cancel previous vscroll.  */
-      Fset_window_vscroll (window, make_fixnum (0), Qt, Qnil);
-    }
-
-  itdata = bidi_shelve_cache ();
-  /* If scroll_preserve_screen_position is non-nil, we try to set
-     point in the same window line as it is now, so get that line.  */
-  if (!NILP (Vscroll_preserve_screen_position))
-    {
-      /* We preserve the goal pixel coordinate across consecutive
-	 calls to scroll-up, scroll-down and other commands that
-	 have the `scroll-command' property.  This avoids the
-	 possibility of point becoming "stuck" on a tall line when
-	 scrolling by one line.  */
-      if (window_scroll_pixel_based_preserve_y < 0
-	  || !SYMBOLP (KVAR (current_kboard, Vlast_command))
-	  || NILP (Fget (KVAR (current_kboard, Vlast_command), Qscroll_command)))
-	{
-	  start_display (&it, w, start);
-	  move_it_to (&it, PT, -1, -1, -1, MOVE_TO_POS);
-	  window_scroll_pixel_based_preserve_y = it.current_y;
-	  window_scroll_pixel_based_preserve_x = it.current_x;
-	}
-    }
-  else
-    window_scroll_pixel_based_preserve_y
-      = window_scroll_pixel_based_preserve_x = -1;
-
-  /* Move iterator it from start the specified distance forward or
-     backward.  The result is the new window start.  */
-  start_display (&it, w, start);
-  if (whole)
-    {
-      ptrdiff_t start_pos = IT_CHARPOS (it);
-      int flh = frame_line_height;
-      int ht = window_box_height (w);
-      int nscls = sanitize_next_screen_context_lines ();
-      /* In the below we divide the window box height by the frame's
-	 line height to make the result predictable when the window
-	 box is not an integral multiple of the line height.  This is
-	 important to ensure we get back to the same position when
-	 scrolling up, then down.  */
-      int dy = n * max (flh, (ht / flh - nscls) * flh);
-      int goal_y;
-      void *it_data;
-
-      /* Note that move_it_vertically always moves the iterator to the
-         start of a line.  So, if the last line doesn't have a newline,
-	 we would end up at the start of the line ending at ZV.  */
-      if (dy <= 0)
-	{
-	  goal_y = it.current_y + dy;
-	  move_it_vertically_backward (&it, -dy);
-	  /* move_it_vertically_backward above always overshoots if DY
-	     cannot be reached exactly, i.e. if it falls in the middle
-	     of a screen line.  But if that screen line is large
-	     (e.g., a tall image), it might make more sense to
-	     undershoot instead.  */
-	  if (goal_y - it.current_y > 0.5 * flh)
-	    {
-	      it_data = bidi_shelve_cache ();
-	      struct it it1 = it;
-	      if (line_bottom_y (&it1) - goal_y < goal_y - it.current_y)
-		move_it_by_lines (&it, 1);
-	      bidi_unshelve_cache (it_data, true);
-	    }
-	  /* Ensure we actually do move, e.g. in case we are currently
-	     looking at an image that is taller that the window height.  */
-	  while (start_pos == IT_CHARPOS (it)
-		 && start_pos > BEGV)
-	    move_it_by_lines (&it, -1);
-	}
-      else if (dy > 0)
-	{
-	  goal_y = it.current_y + dy;
-	  move_it_to (&it, ZV, -1, goal_y, -1, MOVE_TO_POS | MOVE_TO_Y);
-	  /* Extra precision for people who want us to preserve the
-	     screen position of the cursor: effectively round DY to the
-	     nearest screen line, instead of rounding to zero; the latter
-	     causes point to move by one line after C-v followed by M-v,
-	     if the buffer has lines of different height.  */
-	  if (!NILP (Vscroll_preserve_screen_position)
-	      && goal_y - it.current_y  > 0.5 * flh)
-	    {
-	      it_data = bidi_shelve_cache ();
-	      struct it it2 = it;
-
-	      move_it_by_lines (&it, 1);
-	      if (it.current_y > goal_y + 0.5 * flh)
-		{
-		  it = it2;
-		  bidi_unshelve_cache (it_data, false);
-		}
-	      else
-		bidi_unshelve_cache (it_data, true);
-	    }
-	  /* Ensure we actually do move, e.g. in case we are currently
-	     looking at an image that is taller that the window height.  */
-	  while (start_pos == IT_CHARPOS (it)
-		 && start_pos < ZV)
-	    move_it_by_lines (&it, 1);
-	}
-    }
-  else
-    move_it_by_lines (&it, n);
-
-  /* We failed if we find ZV is already on the screen (scrolling up,
-     means there's nothing past the end), or if we can't start any
-     earlier (scrolling down, means there's nothing past the top).  */
-  if ((n > 0 && IT_CHARPOS (it) == ZV)
-      || (n < 0 && IT_CHARPOS (it) == CHARPOS (start)))
-    {
-      if (IT_CHARPOS (it) == ZV)
-	{
-	  if (it.current_y < it.last_visible_y
-	      && (it.current_y + it.max_ascent + it.max_descent
-		  > it.last_visible_y))
-	    {
-	      /* The last line was only partially visible, make it fully
-		 visible.  */
-	      w->vscroll = (it.last_visible_y
-			    - (it.current_y + it.max_ascent + it.max_descent));
-	      adjust_frame_glyphs (it.f);
-	    }
-	  else
-	    {
-	      bidi_unshelve_cache (itdata, false);
-	      if (noerror)
-		return;
-	      else if (n < 0)	/* could happen with empty buffers */
-		xsignal0 (Qbeginning_of_buffer);
-	      else
-		xsignal0 (Qend_of_buffer);
-	    }
-	}
-      else
-	{
-	  if (w->vscroll != 0)
-	    /* The first line was only partially visible, make it fully
-	       visible. */
-	    w->vscroll = 0;
-	  else
-	    {
-	      bidi_unshelve_cache (itdata, false);
-	      if (noerror)
-		return;
-	      else
-		xsignal0 (Qbeginning_of_buffer);
-	    }
-	}
-
-      /* If control gets here, then we vscrolled.  */
-
-      XBUFFER (w->contents)->prevent_redisplay_optimizations_p = true;
-
-      /* Don't try to change the window start below.  */
-      vscrolled = true;
-    }
-
-  if (! vscrolled)
-    {
-      ptrdiff_t pos = IT_CHARPOS (it);
-      ptrdiff_t bytepos;
-
-      /* If in the middle of a multi-glyph character move forward to
-	 the next character.  */
-      if (in_display_vector_p (&it))
-	{
-	  ++pos;
-	  move_it_to (&it, pos, -1, -1, -1, MOVE_TO_POS);
-	}
-
-      /* Set the window start, and set up the window for redisplay.  */
-      set_marker_restricted_both (w->start, w->contents, IT_CHARPOS (it),
-				  IT_BYTEPOS (it));
-      bytepos = marker_byte_position (w->start);
-      w->start_at_line_beg = (pos == BEGV || FETCH_BYTE (bytepos - 1) == '\n');
-      wset_update_mode_line (w);
-      /* Set force_start so that redisplay_window will run the
-	 window-scroll-functions.  */
-      w->force_start = true;
-    }
-
-  /* The rest of this function uses current_y in a nonstandard way,
-     not including the height of the header line if any.  */
-  it.current_y = it.vpos = 0;
-
-  /* Move PT out of scroll margins.
-     This code wants current_y to be zero at the window start position
-     even if there is a header line.  */
-  this_scroll_margin = window_scroll_margin (w, MARGIN_IN_PIXELS);
-
-  if (n > 0)
-    {
-      int last_y = it.last_visible_y - this_scroll_margin - 1;
-
-      /* We moved the window start towards ZV, so PT may be now
-	 in the scroll margin at the top.  */
-      if (IT_CHARPOS (it) < PT)
-	move_it_to (&it, PT, -1, -1, -1, MOVE_TO_POS);
-      if (IT_CHARPOS (it) == PT
-	  && it.current_y >= this_scroll_margin
-	  && it.current_y <= last_y - WINDOW_TAB_LINE_HEIGHT (w)
-				    - WINDOW_HEADER_LINE_HEIGHT (w)
-	  && (NILP (Vscroll_preserve_screen_position)
-	      || EQ (Vscroll_preserve_screen_position, Qt)))
-	/* We found PT at a legitimate height.  Leave it alone.  */
-	;
-      else
-	{
-	  if (window_scroll_pixel_based_preserve_y >= 0)
-	    {
-	      /* Don't enter the scroll margin at the end of the window.  */
-	      int goal_y = min (last_y, window_scroll_pixel_based_preserve_y);
-
-	      /* If we have a header line, take account of it.  This
-		 is necessary because we set it.current_y to 0, above.  */
-	      move_it_to (&it, -1,
-			  window_scroll_pixel_based_preserve_x,
-			  goal_y - WINDOW_TAB_LINE_HEIGHT (w)
-				 - WINDOW_HEADER_LINE_HEIGHT (w),
-			  -1, MOVE_TO_Y | MOVE_TO_X);
-	    }
-
-	  /* Get out of the scroll margin at the top of the window.  */
-	  while (it.current_y < this_scroll_margin)
-	    {
-	      int prev = it.current_y;
-	      move_it_by_lines (&it, 1);
-	      if (prev == it.current_y)
-		break;
-	    }
-	  SET_PT_BOTH (IT_CHARPOS (it), IT_BYTEPOS (it));
-	  /* Fix up the Y position to preserve, if it is inside the
-	     scroll margin at the window top.  */
-	  if (window_scroll_pixel_based_preserve_y >= 0
-	      && window_scroll_pixel_based_preserve_y < this_scroll_margin)
-	    window_scroll_pixel_based_preserve_y = this_scroll_margin;
-	}
-    }
-  else if (n < 0)
-    {
-      ptrdiff_t charpos, bytepos;
-      bool partial_p;
-
-      /* Save our position, for the
-	 window_scroll_pixel_based_preserve_y case.  */
-      charpos = IT_CHARPOS (it);
-      bytepos = IT_BYTEPOS (it);
-
-      /* We moved the window start towards BEGV, so PT may be now
-	 in the scroll margin at the bottom.  */
-      move_it_to (&it, PT, -1,
-		  /* We subtract WINDOW_HEADER_LINE_HEIGHT because
-		     it.y is relative to the bottom of the header
-		     line, see above.  */
-		  (it.last_visible_y - WINDOW_TAB_LINE_HEIGHT (w)
-				     - WINDOW_HEADER_LINE_HEIGHT (w)
-		   - partial_line_height (&it) - this_scroll_margin - 1),
-		  -1,
-		  MOVE_TO_POS | MOVE_TO_Y);
-
-      /* Save our position, in case it's correct.  */
-      charpos = IT_CHARPOS (it);
-      bytepos = IT_BYTEPOS (it);
-
-      /* If PT is in the screen line at the last fully visible line,
-	 move_it_to will stop at X = 0 in that line, because the
-	 required Y coordinate is reached there.  See if we can get to
-	 PT without descending lower in Y, and if we can, it means we
-	 reached PT before the scroll margin.  */
-      if (charpos != PT)
-	{
-	  struct it it2;
-	  void *it_data;
-
-	  it2 = it;
-	  it_data = bidi_shelve_cache ();
-	  move_it_to (&it, PT, -1, -1, -1, MOVE_TO_POS);
-	  if (IT_CHARPOS (it) == PT && it.current_y == it2.current_y)
-	    {
-	      charpos = IT_CHARPOS (it);
-	      bytepos = IT_BYTEPOS (it);
-	      bidi_unshelve_cache (it_data, true);
-	    }
-	  else
-	    {
-	      it = it2;
-	      bidi_unshelve_cache (it_data, false);
-	    }
-	}
-
-      /* See if point is on a partially visible line at the end.  */
-      if (it.what == IT_EOB)
-	partial_p =
-	  it.current_y + it.ascent + it.descent
-	  > it.last_visible_y - this_scroll_margin
-	  - WINDOW_TAB_LINE_HEIGHT (w) - WINDOW_HEADER_LINE_HEIGHT (w);
-      else
-	{
-	  move_it_by_lines (&it, 1);
-	  partial_p =
-	    it.current_y
-	    > it.last_visible_y - this_scroll_margin
-	      - WINDOW_TAB_LINE_HEIGHT (w) - WINDOW_HEADER_LINE_HEIGHT (w);
-	}
-
-      if (charpos == PT && !partial_p
-          && (NILP (Vscroll_preserve_screen_position)
-	      || EQ (Vscroll_preserve_screen_position, Qt)))
-	/* We found PT before we found the display margin, so PT is ok.  */
-	;
-      else if (window_scroll_pixel_based_preserve_y >= 0)
-	{
-	  int goal_y = min (it.last_visible_y - this_scroll_margin - 1,
-			    window_scroll_pixel_based_preserve_y);
-
-	  /* Don't let the preserved screen Y coordinate put us inside
-	     any of the two margins.  */
-	  if (goal_y < this_scroll_margin)
-	    goal_y = this_scroll_margin;
-	  SET_TEXT_POS_FROM_MARKER (start, w->start);
-	  start_display (&it, w, start);
-	  /* It would be wrong to subtract WINDOW_HEADER_LINE_HEIGHT
-	     here because we called start_display again and did not
-	     alter it.current_y this time.  */
-	  move_it_to (&it, -1, window_scroll_pixel_based_preserve_x,
-		      goal_y, -1, MOVE_TO_Y | MOVE_TO_X);
-	  SET_PT_BOTH (IT_CHARPOS (it), IT_BYTEPOS (it));
-	}
-      else
-	{
-	  if (partial_p)
-	    /* The last line was only partially visible, so back up two
-	       lines to make sure we're on a fully visible line.  */
-	    {
-	      move_it_by_lines (&it, -2);
-	      SET_PT_BOTH (IT_CHARPOS (it), IT_BYTEPOS (it));
-	    }
-	  else
-	    /* No, the position we saved is OK, so use it.  */
-	    SET_PT_BOTH (charpos, bytepos);
-	}
-    }
-  bidi_unshelve_cache (itdata, false);
-
-  if (adjust_old_pointm)
-    Fset_marker (w->old_pointm,
-		 ((w == XWINDOW (selected_window))
-		  ? make_fixnum (BUF_PT (XBUFFER (w->contents)))
-		  : Fmarker_position (w->pointm)),
-		 w->contents);
-}
-
 
 /* Implementation of window_scroll that works based on screen lines.
    See the comment of window_scroll for parameter descriptions.  */
@@ -7559,17 +6950,13 @@ struct saved_window
   Lisp_Object pixel_left, pixel_top, pixel_height, pixel_width;
   Lisp_Object left_col, top_line, total_cols, total_lines;
   Lisp_Object normal_cols, normal_lines;
-  Lisp_Object hscroll, min_hscroll, hscroll_whole, suspend_auto_hscroll;
+  Lisp_Object hscroll, min_hscroll, suspend_auto_hscroll;
   Lisp_Object vscroll;
   Lisp_Object parent, prev;
   Lisp_Object start_at_line_beg;
   Lisp_Object display_table;
   Lisp_Object left_margin_cols, right_margin_cols;
-  Lisp_Object left_fringe_width, right_fringe_width;
-  Lisp_Object fringes_outside_margins, fringes_persistent;
-  Lisp_Object scroll_bar_width, vertical_scroll_bar_type;
-  Lisp_Object scroll_bar_height, horizontal_scroll_bar_type;
-  Lisp_Object scroll_bars_persistent, dedicated;
+  Lisp_Object dedicated;
   Lisp_Object combination_limit, window_parameters;
 } GCALIGNED_STRUCT;
 
@@ -7811,20 +7198,12 @@ the return value is nil.  Otherwise the value is t.  */)
 	  w->hscroll = XFIXNAT (p->hscroll);
 	  w->suspend_auto_hscroll = !NILP (p->suspend_auto_hscroll);
 	  w->min_hscroll = XFIXNAT (p->min_hscroll);
-	  w->hscroll_whole = XFIXNAT (p->hscroll_whole);
+
 	  w->vscroll = -XFIXNAT (p->vscroll);
 	  wset_display_table (w, p->display_table);
 	  w->left_margin_cols = XFIXNUM (p->left_margin_cols);
 	  w->right_margin_cols = XFIXNUM (p->right_margin_cols);
-	  w->left_fringe_width = XFIXNUM (p->left_fringe_width);
-	  w->right_fringe_width = XFIXNUM (p->right_fringe_width);
-	  w->fringes_outside_margins = !NILP (p->fringes_outside_margins);
-	  w->fringes_persistent = !NILP (p->fringes_persistent);
-	  w->scroll_bar_width = XFIXNUM (p->scroll_bar_width);
-	  w->scroll_bar_height = XFIXNUM (p->scroll_bar_height);
-	  w->scroll_bars_persistent = !NILP (p->scroll_bars_persistent);
-	  wset_vertical_scroll_bar_type (w, p->vertical_scroll_bar_type);
-	  wset_horizontal_scroll_bar_type (w, p->horizontal_scroll_bar_type);
+
 	  wset_dedicated (w, p->dedicated);
 	  wset_combination_limit (w, p->combination_limit);
 	  /* Restore any window parameters that have been saved.
@@ -8227,20 +7606,12 @@ save_window_save (Lisp_Object window, struct Lisp_Vector *vector, ptrdiff_t i)
       XSETFASTINT (p->hscroll, w->hscroll);
       p->suspend_auto_hscroll = w->suspend_auto_hscroll ? Qt : Qnil;
       XSETFASTINT (p->min_hscroll, w->min_hscroll);
-      XSETFASTINT (p->hscroll_whole, w->hscroll_whole);
+
       XSETFASTINT (p->vscroll, -w->vscroll);
       p->display_table = w->display_table;
       p->left_margin_cols = make_fixnum (w->left_margin_cols);
       p->right_margin_cols = make_fixnum (w->right_margin_cols);
-      p->left_fringe_width = make_fixnum (w->left_fringe_width);
-      p->right_fringe_width = make_fixnum (w->right_fringe_width);
-      p->fringes_outside_margins = w->fringes_outside_margins ? Qt : Qnil;
-      p->fringes_persistent = w->fringes_persistent ? Qt : Qnil;
-      p->scroll_bar_width = make_fixnum (w->scroll_bar_width);
-      p->scroll_bar_height = make_fixnum (w->scroll_bar_height);
-      p->scroll_bars_persistent = w->scroll_bars_persistent ? Qt : Qnil;
-      p->vertical_scroll_bar_type = w->vertical_scroll_bar_type;
-      p->horizontal_scroll_bar_type = w->horizontal_scroll_bar_type;
+
       p->dedicated = w->dedicated;
       p->combination_limit = w->combination_limit;
       p->window_parameters = Qnil;
@@ -8413,10 +7784,7 @@ set_window_margins (struct window *w, Lisp_Object left_width,
   if (w->left_margin_cols != left || w->right_margin_cols != right)
     {
       /* Don't change anything if new margins won't fit.  */
-      if ((WINDOW_PIXEL_WIDTH (w)
-	   - WINDOW_FRINGES_WIDTH (w)
-	   - WINDOW_SCROLL_BAR_AREA_WIDTH (w)
-	   - (left + right) * unit)
+      if (WINDOW_PIXEL_WIDTH (w) - (left + right) * unit
 	  >= MIN_SAFE_WINDOW_PIXEL_WIDTH (w))
 	{
 	  w->left_margin_cols = left;
@@ -8479,68 +7847,6 @@ as nil.  */)
 			    Fringes
  ***********************************************************************/
 
-static struct window *
-set_window_fringes (struct window *w,
-		    Lisp_Object left_width, Lisp_Object right_width,
-		    Lisp_Object outside_margins, Lisp_Object persistent)
-{
-  /* Do nothing on a tty.  */
-  if (!FRAME_WINDOW_P (WINDOW_XFRAME (w)))
-    return NULL;
-  else
-    {
-      struct frame *f = XFRAME (WINDOW_FRAME (w));
-      int old_left = WINDOW_LEFT_FRINGE_WIDTH (w);
-      int old_right = WINDOW_RIGHT_FRINGE_WIDTH (w);
-      int new_left = extract_dimension (left_width);
-      int new_right = extract_dimension (right_width);
-      bool outside = !NILP (outside_margins);
-      bool changed = false;
-      bool failed = false;
-
-      /* Check dimensions of new fringes.  Make changes only if they
-	 fit the window's dimensions.  */
-      if ((WINDOW_PIXEL_WIDTH (w)
-	   - WINDOW_MARGINS_WIDTH (w)
-	   - WINDOW_SCROLL_BAR_AREA_WIDTH (w)
-	   - WINDOW_RIGHT_DIVIDER_WIDTH (w)
-	   - (new_left == -1 ? FRAME_LEFT_FRINGE_WIDTH (f) : new_left)
-	   - (new_right == -1 ? FRAME_RIGHT_FRINGE_WIDTH (f) : new_right))
-	  >= MIN_SAFE_WINDOW_PIXEL_WIDTH (w))
-	{
-	  w->left_fringe_width = new_left;
-	  w->right_fringe_width = new_right;
-	  changed = new_left != old_left || new_right != old_right;
-	}
-      else
-	failed = true;
-
-      /* Placing fringes outside margins.  */
-      if (outside != w->fringes_outside_margins)
-	{
-	  w->fringes_outside_margins = outside;
-	  changed = true;
-	}
-
-      /* Make settings persistent unless we failed to apply some
-	 changes.  */
-      if (!failed)
-	w->fringes_persistent = !NILP (persistent);
-
-      /* This is needed to trigger immediate redisplay of the window
-	 when its fringes are changed, because fringes are redrawn
-	 only if update_window is called, so we must trigger that even
-	 if the window's glyph matrices did not change at all.  */
-      if (changed)
-	{
-	  windows_or_buffers_changed = 35;
-	  return w;
-	}
-      else
-	return NULL;
-    }
-}
-
 DEFUN ("set-window-fringes", Fset_window_fringes, Sset_window_fringes,
        2, 5, 0,
        doc: /* Set fringes of specified WINDOW.
@@ -8568,10 +7874,9 @@ changed and nil otherwise.  */)
   (Lisp_Object window, Lisp_Object left_width, Lisp_Object right_width,
    Lisp_Object outside_margins, Lisp_Object persistent)
 {
-  struct window *w
-    = set_window_fringes (decode_live_window (window), left_width,
-			  right_width, outside_margins, persistent);
-  return w ? (apply_window_adjustment (w), Qt) : Qnil;
+  /* Text terminals have no fringes.  */
+  decode_live_window (window);
+  return Qnil;
 }
 
 
@@ -8584,12 +7889,10 @@ Value is a list of the form (LEFT-WIDTH RIGHT-WIDTH OUTSIDE-MARGINS
 PERSISTENT), see `set-window-fringes'.  */)
   (Lisp_Object window)
 {
-  struct window *w = decode_live_window (window);
+  decode_live_window (window);
 
-  return list4 (make_fixnum (WINDOW_LEFT_FRINGE_WIDTH (w)),
-		make_fixnum (WINDOW_RIGHT_FRINGE_WIDTH (w)),
-		WINDOW_HAS_FRINGES_OUTSIDE_MARGINS (w) ? Qt : Qnil,
-		w->fringes_persistent ? Qt : Qnil);
+  /* Text terminals have no fringes.  */
+  return list4 (make_fixnum (0), make_fixnum (0), Qnil, Qnil);
 }
 
 DEFUN ("set-window-cursor-type", Fset_window_cursor_type,
@@ -8682,94 +7985,6 @@ Note that any element except the first one in the returned vector may be
 			    Scroll bars
  ***********************************************************************/
 
-static struct window *
-set_window_scroll_bars (struct window *w, Lisp_Object width,
-			Lisp_Object vertical_type, Lisp_Object height,
-			Lisp_Object horizontal_type, Lisp_Object persistent)
-{
-  /* Do nothing on a tty.  */
-  if (!FRAME_WINDOW_P (WINDOW_XFRAME (w)))
-    return NULL;
-  else
-    {
-      struct frame *f = XFRAME (WINDOW_FRAME (w));
-      int new_width = extract_dimension (width);
-      bool changed = false;
-      bool failed = false;
-
-      if (new_width == 0)
-	vertical_type = Qnil;
-      else if (!(NILP (vertical_type)
-		 || EQ (vertical_type, Qleft)
-		 || EQ (vertical_type, Qright)
-		 || EQ (vertical_type, Qt)))
-	error ("Invalid type of vertical scroll bar");
-
-      /* Check dimension of new scroll bar.  Make changes only if it
-	 fit the window's dimensions.  */
-      if ((WINDOW_PIXEL_WIDTH (w)
-	   - WINDOW_MARGINS_WIDTH (w)
-	   - WINDOW_FRINGES_WIDTH (w)
-	   - WINDOW_RIGHT_DIVIDER_WIDTH (w)
-	   - (new_width == -1 ? FRAME_SCROLL_BAR_AREA_WIDTH (f) : new_width))
-	  >= MIN_SAFE_WINDOW_PIXEL_WIDTH (w))
-	{
-	  changed = (!EQ (vertical_type, w->vertical_scroll_bar_type)
-		     || new_width != WINDOW_SCROLL_BAR_AREA_WIDTH (w));
-	  wset_vertical_scroll_bar_type (w, vertical_type);
-	  w->scroll_bar_width = new_width;
-	}
-      else
-	failed = true;
-
-#if USE_HORIZONTAL_SCROLL_BARS
-      int new_height = extract_dimension (height);
-
-      if ((MINI_WINDOW_P (w) && !EQ (horizontal_type, Qbottom))
-	  || new_height == 0)
-	horizontal_type = Qnil;
-
-      if (!(NILP (horizontal_type)
-	    || EQ (horizontal_type, Qbottom)
-	    || EQ (horizontal_type, Qt)))
-	error ("Invalid type of horizontal scroll bar");
-
-      /* Don't change anything if new scroll bar won't fit.  */
-      if ((WINDOW_PIXEL_HEIGHT (w)
-	   - WINDOW_TAB_LINE_HEIGHT (w)
-	   - WINDOW_HEADER_LINE_HEIGHT (w)
-	   - WINDOW_MODE_LINE_HEIGHT (w)
-	   - (new_height == -1 ? FRAME_SCROLL_BAR_AREA_HEIGHT (f) : new_height))
-	  >= MIN_SAFE_WINDOW_PIXEL_HEIGHT (w))
-	{
-	  changed = (changed
-		     || !EQ (horizontal_type, w->horizontal_scroll_bar_type)
-		     || new_height != WINDOW_SCROLL_BAR_AREA_HEIGHT (w));
-	  wset_horizontal_scroll_bar_type (w, horizontal_type);
-	  w->scroll_bar_height = new_height;
-	}
-      else
-	failed = true;
-#else
-      wset_horizontal_scroll_bar_type (w, Qnil);
-#endif
-
-      /* Make settings persistent unless we failed to apply some
-	 changes.  */
-      if (!failed)
-	w->scroll_bars_persistent = !NILP (persistent);
-
-      /* This is needed to trigger immediate redisplay of the window when
-	 scroll bars are changed, because scroll bars are redisplayed only
-	 if more than a single window needs to be considered, see
-	 redisplay_internal.  */
-      if (changed)
-	wset_redisplay (w);
-
-      return changed ? w : NULL;
-    }
-}
-
 DEFUN ("set-window-scroll-bars", Fset_window_scroll_bars,
        Sset_window_scroll_bars, 1, 6, 0,
        doc: /* Set width and type of scroll bars of specified WINDOW.
@@ -8803,11 +8018,9 @@ Return t if scroll bars were actually changed and nil otherwise.  */)
   (Lisp_Object window, Lisp_Object width, Lisp_Object vertical_type,
    Lisp_Object height, Lisp_Object horizontal_type, Lisp_Object persistent)
 {
-  struct window *w
-    = set_window_scroll_bars (decode_live_window (window),
-			      width, vertical_type, height,
-			      horizontal_type, persistent);
-  return w ? (apply_window_adjustment (w), Qt) : Qnil;
+  /* Text terminals have no scroll bars.  */
+  decode_live_window (window);
+  return Qnil;
 }
 
 
@@ -8831,19 +8044,12 @@ If WIDTH or HEIGHT is nil or VERTICAL-TYPE or HORIZONTAL-TYPE is t,
 WINDOW is using the corresponding value specified for the frame.  */)
   (Lisp_Object window)
 {
-  struct window *w = decode_live_window (window);
+  decode_live_window (window);
 
-  return Fcons (((w->scroll_bar_width >= 0)
-		 ? make_fixnum (w->scroll_bar_width)
-		 : Qnil),
-		Fcons (make_fixnum (WINDOW_SCROLL_BAR_COLS (w)),
-		       list5 (w->vertical_scroll_bar_type,
-			      ((w->scroll_bar_height >= 0)
-			       ? make_fixnum (w->scroll_bar_height)
-			       : Qnil),
-			      make_fixnum (WINDOW_SCROLL_BAR_LINES (w)),
-			      w->horizontal_scroll_bar_type,
-			      w->scroll_bars_persistent ? Qt : Qnil)));
+  /* Text terminals have no scroll bars, so WINDOW always uses the
+     frame's settings.  */
+  return Fcons (Qnil, Fcons (make_fixnum (0),
+			     list5 (Qt, Qnil, make_fixnum (0), Qt, Qnil)));
 }
 
 /***********************************************************************
@@ -8859,17 +8065,9 @@ Normally, value is a multiple of the canonical character height of WINDOW;
 optional second arg PIXELS-P means value is measured in pixels.  */)
   (Lisp_Object window, Lisp_Object pixels_p)
 {
-  Lisp_Object result;
-  struct window *w = decode_live_window (window);
-  struct frame *f = XFRAME (w->frame);
-
-  if (FRAME_WINDOW_P (f))
-    result = (NILP (pixels_p)
-	      ? FRAME_CANON_Y_FROM_PIXEL_Y (f, -w->vscroll)
-	      : make_fixnum (-w->vscroll));
-  else
-    result = make_fixnum (0);
-  return result;
+  /* Text terminals can't scroll by pixels.  */
+  decode_live_window (window);
+  return make_fixnum (0);
 }
 
 
@@ -8891,36 +8089,8 @@ vscroll if its start is "frozen" due to a resized mini-window.  */)
   (Lisp_Object window, Lisp_Object vscroll, Lisp_Object pixels_p,
    Lisp_Object preserve_vscroll_p)
 {
-  struct window *w = decode_live_window (window);
-  struct frame *f = XFRAME (w->frame);
-
+  decode_live_window (window);
   CHECK_NUMBER (vscroll);
-
-  if (FRAME_WINDOW_P (f))
-    {
-      int old_dy = w->vscroll;
-
-      w->vscroll = - (NILP (pixels_p)
-		      ? FRAME_LINE_HEIGHT (f) * XFLOATINT (vscroll)
-		      : XFLOATINT (vscroll));
-      w->vscroll = min (w->vscroll, 0);
-
-      if (w->vscroll != old_dy)
-	{
-	  /* Adjust glyph matrix of the frame if the virtual display
-	     area becomes larger than before.  */
-	  if (w->vscroll < 0 && w->vscroll < old_dy)
-	    adjust_frame_glyphs (f);
-
-	  /* Prevent redisplay shortcuts.  */
-	  XBUFFER (w->contents)->prevent_redisplay_optimizations_p = true;
-
-	  /* Mark W for redisplay.  (bug#55299) */
-	  wset_redisplay (w);
-	}
-
-      w->preserve_vscroll_p = !NILP (preserve_vscroll_p);
-    }
 
   return Fwindow_vscroll (window, pixels_p);
 }
@@ -9032,16 +8202,7 @@ compare_window_configurations (Lisp_Object configuration1,
 	  || !EQ (sw1->parent, sw2->parent)
 	  || !EQ (sw1->prev, sw2->prev)
 	  || !EQ (sw1->left_margin_cols, sw2->left_margin_cols)
-	  || !EQ (sw1->right_margin_cols, sw2->right_margin_cols)
-	  || !EQ (sw1->left_fringe_width, sw2->left_fringe_width)
-	  || !EQ (sw1->right_fringe_width, sw2->right_fringe_width)
-	  || !EQ (sw1->fringes_outside_margins, sw2->fringes_outside_margins)
-	  || !EQ (sw1->fringes_persistent, sw2->fringes_persistent)
-	  || !EQ (sw1->scroll_bar_width, sw2->scroll_bar_width)
-	  || !EQ (sw1->scroll_bar_height, sw2->scroll_bar_height)
-	  || !EQ (sw1->vertical_scroll_bar_type, sw2->vertical_scroll_bar_type)
-	  || !EQ (sw1->horizontal_scroll_bar_type, sw2->horizontal_scroll_bar_type)
-	  || !EQ (sw1->scroll_bars_persistent, sw2->scroll_bars_persistent))
+	  || !EQ (sw1->right_margin_cols, sw2->right_margin_cols))
 	return false;
     }
 
@@ -9087,8 +8248,7 @@ init_window_once (void)
 
 static void init_window_once_for_pdumper (void)
 {
-  window_scroll_pixel_based_preserve_x = -1;
-  window_scroll_pixel_based_preserve_y = -1;
+
   window_scroll_preserve_hpos = -1;
   window_scroll_preserve_vpos = -1;
   window_scroll_preserve_hscroll = -1;

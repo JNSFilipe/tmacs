@@ -357,7 +357,6 @@ lisp_string_width (Lisp_Object string, ptrdiff_t from, ptrdiff_t to,
     (FRAMEP (selected_frame) && FRAME_LIVE_P (XFRAME (selected_frame)))
     ? XFRAME (selected_frame)
     : NULL;
-  int font_width = -1;
 
   eassert (precision <= 0 || (nchars && nbytes));
 
@@ -390,9 +389,7 @@ lisp_string_width (Lisp_Object string, ptrdiff_t from, ptrdiff_t to,
 
 	  int pixelwidth = composition_gstring_width (val, 0, j, NULL);
 
-	  thiswidth = FRAME_WINDOW_P (f)
-	    ? ((double) pixelwidth / font_width + 0.5)
-	    : pixelwidth;
+	  thiswidth = pixelwidth;
 	  /* A glyph whose pixel-width is non-zero must yield at least
 	     one column.  */
 	  if (pixelwidth > 0 && thiswidth == 0)

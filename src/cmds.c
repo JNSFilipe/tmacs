@@ -297,7 +297,6 @@ a non-nil value for the inserted character.  At the end, it runs
       int val = internal_self_insert (character, XFIXNAT (n));
       if (val == 2)
 	Fset (Qundo_auto__this_command_amalgamating, Qnil);
-      frame_make_pointer_invisible (SELECTED_FRAME ());
     }
 
   return Qnil;

@@ -264,20 +264,6 @@ See also `frame-live-p'.  */)
     case output_initial: /* The initial frame is like a termcap frame. */
     case output_termcap:
       return Qt;
-    case output_x_window:
-      return Qx;
-    case output_w32:
-      return Qw32;
-    case output_msdos_raw:
-      return Qpc;
-    case output_ns:
-      return Qns;
-    case output_pgtk:
-      return Qpgtk;
-    case output_haiku:
-      return Qhaiku;
-    case output_android:
-      return Qandroid;
     default:
       emacs_abort ();
     }
@@ -618,9 +604,6 @@ keep_ratio (struct frame *f, struct frame *p, int old_width, int old_height,
 
 	      f->top_pos = pos_y;
 	    }
-
-          if (FRAME_TERMINAL (f)->set_frame_offset_hook)
-            FRAME_TERMINAL (f)->set_frame_offset_hook (f, pos_x, pos_y, -1);
 	}
 
       if (!CONSP (keep_ratio) || !NILP (Fcar (keep_ratio)))
@@ -803,7 +786,7 @@ adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
   int old_text_width = FRAME_TEXT_WIDTH (f);
   int old_text_height = FRAME_TEXT_HEIGHT (f);
   bool inhibit_horizontal, inhibit_vertical;
-  bool size_and_position = EQ (parameter, Qsize_and_position);
+
   Lisp_Object frame;
 
   XSETFRAME (frame, f);
@@ -877,75 +860,6 @@ adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
   new_text_height = FRAME_PIXEL_TO_TEXT_HEIGHT (f, new_native_height);
   new_text_lines = new_text_height / unit_height;
 
-  if (FRAME_WINDOW_P (f)
-      && f->can_set_window_size
-      /* For inhibit == 1 call the window_size_hook only if a native
-	 size changes.  For inhibit == 0 or inhibit == 2 always call
-	 it.  */
-      && (size_and_position
-	  || (!inhibit_horizontal
-	   && (new_native_width != old_native_width
-	       || inhibit == 0 || inhibit == 2))
-	  || (!inhibit_vertical
-	      && (new_native_height != old_native_height
-		  || inhibit == 0 || inhibit == 2))))
-    {
-      if (inhibit == 2
-	  && (f->new_width >= 0 || f->new_height >= 0))
-	/* For implied resizes with inhibit 2 (external menu and tool
-	   bar) pick up any new sizes the display engine has not
-	   processed yet.  Otherwise, we would request the old sizes
-	   which will make this request appear as a request to set new
-	   sizes and have the WM react accordingly which is not TRT.
-
-	   We don't that for the external menu bar on Motif.
-	   Otherwise, switching off the menu bar will shrink the frame
-	   and switching it on will not enlarge it.  */
-	{
-	  if (f->new_width >= 0)
-	    new_native_width = f->new_width;
-	  if (f->new_height >= 0)
-	    new_native_height = f->new_height;
-	}
-
-      if (CONSP (frame_size_history))
-	frame_size_history_adjust (f, inhibit, parameter,
-				   old_text_width, old_text_height,
-				   new_text_width, new_text_height,
-				   old_text_cols, old_text_lines,
-				   new_text_cols, new_text_lines,
-				   old_native_width, old_native_height,
-				   new_native_width, new_native_height,
-				   old_inner_width, old_inner_height,
-				   new_inner_width, new_inner_height,
-				   min_inner_width, min_inner_height,
-				   inhibit_horizontal, inhibit_vertical);
-
-      if (inhibit == 0 || inhibit == 1)
-	{
-	  f->new_width = new_native_width;
-	  f->new_height = new_native_height;
-	  /* Resetting f->new_size_p is controversial: It might cause
-	     do_pending_window_change drop a previous request and we are
-	     in troubles when the window manager does not honor the
-	     request we issue here.  */
-	  f->new_size_p = false;
-	}
-
-      if (size_and_position)
-	/* The caller must have set the new position and gravity and
-	   made sure that set_window_size_and_position_hook has been
-	   defined.  */
-	FRAME_TERMINAL (f)->set_window_size_and_position_hook
-	  (f, new_native_width, new_native_height);
-      else if (FRAME_TERMINAL (f)->set_window_size_hook)
-        FRAME_TERMINAL (f)->set_window_size_hook
-	  (f, 0, new_native_width, new_native_height);
-      f->resized_p = true;
-
-      return;
-    }
-
   if (CONSP (frame_size_history))
     frame_size_history_adjust (f, inhibit, parameter,
 			       old_text_width, old_text_height,
@@ -979,12 +893,8 @@ adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
     {
       resize_frame_windows (f, new_inner_width, true);
 
-      /* MSDOS frames cannot PRETEND, as they change frame size by
-	 manipulating video hardware.  */
-      if (is_tty_root_frame (f))
-	if ((FRAME_TERMCAP_P (f) && !pretend) || FRAME_MSDOS_P (f))
-	  FrameCols (FRAME_TTY (f)) = new_text_cols;
-
+      if (is_tty_root_frame (f) && FRAME_TERMCAP_P (f) && !pretend)
+	FrameCols (FRAME_TTY (f)) = new_text_cols;
     }
   else if (new_text_cols != old_text_cols)
     calln (Qwindow__pixel_to_total, frame, Qt);
@@ -997,11 +907,8 @@ adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
     {
       resize_frame_windows (f, new_inner_height, false);
 
-      /* MSDOS frames cannot PRETEND, as they change frame size by
-	 manipulating video hardware. */
-      if (is_tty_root_frame (f))
-	if ((FRAME_TERMCAP_P (f) && !pretend) || FRAME_MSDOS_P (f))
-	  FrameRows (FRAME_TTY (f)) = new_text_lines + FRAME_TOP_MARGIN (f);
+      if (is_tty_root_frame (f) && FRAME_TERMCAP_P (f) && !pretend)
+	FrameRows (FRAME_TTY (f)) = new_text_lines + FRAME_TOP_MARGIN (f);
     }
   else if (new_text_lines != old_text_lines)
     calln (Qwindow__pixel_to_total, frame, Qnil);
@@ -1095,8 +1002,8 @@ make_frame (bool mini_p)
   f->tab_bar_resized = false;
   f->tool_bar_redisplayed = false;
   f->tool_bar_resized = false;
-  f->column_width = 1;  /* !FRAME_WINDOW_P value.  */
-  f->line_height = 1;  /* !FRAME_WINDOW_P value.  */
+  f->column_width = 1;
+  f->line_height = 1;
   f->new_width = -1;
   f->new_height = -1;
   f->no_special_glyphs = false;
@@ -1763,8 +1670,8 @@ do_switch_frame (Lisp_Object frame, int track, int for_deletion, Lisp_Object nor
   struct frame *f = XFRAME (frame);
   struct frame *sf = SELECTED_FRAME ();
 
-  /* Silently ignore dead and tooltip frames (Bug#47207).  */
-  if (!FRAME_LIVE_P (f) || FRAME_TOOLTIP_P (f))
+  /* Silently ignore dead frames.  */
+  if (!FRAME_LIVE_P (f))
     return Qnil;
   else if (f == sf)
     return frame;
@@ -1911,16 +1818,8 @@ redisplay will display FRAME.
 This function returns FRAME, or nil if FRAME has been deleted.  */)
   (Lisp_Object frame, Lisp_Object norecord)
 {
-  struct frame *f;
-
   CHECK_LIVE_FRAME (frame);
-  f = XFRAME (frame);
-
-  if (FRAME_TOOLTIP_P (f))
-    /* Do not select a tooltip frame (Bug#47207).  */
-    error ("Cannot select a tooltip frame");
-  else
-    return do_switch_frame (frame, 1, 0, norecord);
+  return do_switch_frame (frame, 1, 0, norecord);
 }
 
 DEFUN ("handle-switch-frame", Fhandle_switch_frame,
@@ -2278,20 +2177,11 @@ DEFUN ("last-nonminibuffer-frame", Flast_nonminibuf_frame,
  * such a frame must be visible or iconified.  INVISIBLE nil means we
  * are called from delete_frame.  In that case FORCE true means that the
  * visibility status of such a frame can be ignored.
- *
- * If F is the terminal frame and we are using X, return true if at
- * least one X frame exists.
  */
 static bool
 other_frames (struct frame *f, bool invisible, bool force)
 {
-  Lisp_Object frames, frame, frame1;
-  Lisp_Object minibuffer_window = FRAME_MINIBUF_WINDOW (f);
-
-  XSETFRAME (frame, f);
-  if (WINDOWP (minibuffer_window)
-      && !EQ (frame, WINDOW_FRAME (XWINDOW (minibuffer_window))))
-    minibuffer_window = Qnil;
+  Lisp_Object frames, frame1;
 
   FOR_EACH_FRAME (frames, frame1)
     {
@@ -2299,61 +2189,9 @@ other_frames (struct frame *f, bool invisible, bool force)
 
       if (f != f1)
 	{
-	  /* The following code is defined out because it is
-	     responsible for a performance drop under X connections
-	     over a network, and its purpose is unclear.  XSync does
-	     not handle events (or call any callbacks defined by
-	     Emacs), and as such it should not note any "recent change
-	     in visibility".
-
-	     When writing new code, please try as hard as possible to
-	     avoid calls that require a roundtrip to the X server.
-	     When such calls are inevitable, use the XCB library to
-	     handle multiple consecutive requests with a data reply in
-	     a more asynchronous fashion.  The following code
-	     demonstrates why:
-
-	       rc = XGetWindowProperty (dpyinfo->display, window, ...
-	       status = XGrabKeyboard (dpyinfo->display, ...
-
-	     here, `XGetWindowProperty' will wait for a reply from the
-	     X server before returning, and thus allowing Emacs to
-	     make the XGrabKeyboard request, which in itself also
-	     requires waiting a reply.  When XCB is available, this
-	     code could be written:
-
-#ifdef HAVE_XCB
-	       xcb_get_property_cookie_t cookie1;
-	       xcb_get_property_reply_t *reply1;
-	       xcb_grab_keyboard_cookie_t cookie2;
-	       xcb_grab_keyboard_reply_t *reply2;
-
-	       cookie1 = xcb_get_property (dpyinfo->xcb_connection, window, ...
-	       cookie2 = xcb_grab_keyboard (dpyinfo->xcb_connection, ...
-	       reply1 = xcb_get_property_reply (dpyinfo->xcb_connection,
-						cookie1);
-	       reply2 = xcb_grab_keyboard_reply (dpyinfo->xcb_connection,
-						cookie2);
-#endif
-
-	     In this code, the GetProperty and GrabKeyboard requests
-	     are made simultaneously, and replies are then obtained
-	     from the server at once, avoiding the extraneous
-	     roundtrip to the X server after the call to
-	     `XGetWindowProperty'.
-
-	     However, please keep an alternative implementation
-	     available for use when Emacs is built without XCB.  */
-
-#if 0
-	  /* Verify that we can still talk to the frame's X window, and
-	     note any recent change in visibility.  */
-#endif
-
-	  if (!FRAME_TOOLTIP_P (f1)
-	      /* Tooltips and child frames count neither for
-		 invisibility nor for deletions.  */
-	      && !FRAME_PARENT_FRAME (f1)
+	  /* Child frames count neither for invisibility nor for
+	     deletions.  */
+	  if (!FRAME_PARENT_FRAME (f1)
 	      /* Frames with a non-nil `delete-before' parameter don't
 		 count for deletions.  */
 	      && (invisible || NILP (get_frame_param (f1, Qdelete_before)))
@@ -2361,11 +2199,7 @@ other_frames (struct frame *f, bool invisible, bool force)
 		 visible or iconified frame must remain (Bug#26682).  */
 	      && (FRAME_VISIBLE_P (f1)
 		  || FRAME_ICONIFIED_P (f1)
-		  || (!invisible
-		      && (force
-			  /* Allow deleting the terminal frame when at
-			     least one X frame exists.  */
-			  || (FRAME_WINDOW_P (f1) && !FRAME_WINDOW_P (f))))))
+		  || (!invisible && force)))
 	    return true;
 	}
     }
@@ -2387,7 +2221,7 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
   struct frame *sf;
   struct kboard *kb;
   Lisp_Object frames, frame1 UNINIT;
-  int is_tooltip_frame;
+
   bool nochild = !FRAME_PARENT_FRAME (f);
   Lisp_Object minibuffer_child_frame = Qnil;
 
@@ -2423,7 +2257,7 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
     {
       struct frame *f1 = XFRAME (frame1);
 
-      if (EQ (frame1, frame) || FRAME_TOOLTIP_P (f1))
+      if (EQ (frame1, frame))
 	continue;
       else if (FRAME_PARENT_FRAME (f1) == f)
 	{
@@ -2473,23 +2307,17 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
 	}
     }
 
-  is_tooltip_frame = FRAME_TOOLTIP_P (f);
-
-  /* Run `delete-frame-functions' unless FORCE is `noelisp' or
-     frame is a tooltip.  FORCE is set to `noelisp' when handling
-     a disconnect from the terminal, so we don't dare call Lisp
-     code.  */
-  if (NILP (Vrun_hooks) || is_tooltip_frame)
+  /* Run `delete-frame-functions' unless FORCE is `noelisp'.  FORCE is
+     set to `noelisp' when handling a disconnect from the terminal, so
+     we don't dare call Lisp code.  */
+  if (NILP (Vrun_hooks))
     ;
   else if (EQ (force, Qnoelisp))
     pending_funcalls
       = Fcons (list3 (Qrun_hook_with_args, Qdelete_frame_functions, frame),
 	       pending_funcalls);
   else
-    {
-
-      safe_calln (Qrun_hook_with_args, Qdelete_frame_functions, frame);
-    }
+    safe_calln (Qrun_hook_with_args, Qdelete_frame_functions, frame);
 
   /* delete_frame_functions may have deleted any frame, including this
      one.  */
@@ -2526,8 +2354,7 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
 		{
 		  struct frame *f1 = XFRAME (frame1);
 
-		  if (FRAME_TOOLTIP_P (f1)
-		      || FRAME_TERMINAL (f) != FRAME_TERMINAL (f1)
+		  if (FRAME_TERMINAL (f) != FRAME_TERMINAL (f1)
 		      || !FRAME_VISIBLE_P (f1)
 		      || EQ (frame1, frame))
 		    frame1 = Qnil;
@@ -2549,7 +2376,6 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
 		  struct frame *f1 = XFRAME (frame1);
 
 		  if (!EQ (frame, frame1)
-		      && !FRAME_TOOLTIP_P (f1)
 		      && FRAME_TERMINAL (f) == FRAME_TERMINAL (f1)
 		      && FRAME_VISIBLE_P (f1))
 		    break;
@@ -2564,8 +2390,7 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
 		      struct frame *f1 = XFRAME (frame1);
 
 		      if (!EQ (frame, frame1)
-			  && FRAME_LIVE_P (f1)
-			  && !FRAME_TOOLTIP_P (f1))
+			  && FRAME_LIVE_P (f1))
 			{
 			  if (is_tty_frame (f1))
 			    {
@@ -2646,9 +2471,6 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
      promise that the terminal of the frame must be valid until we
      have called the window-system-dependent frame destruction
      routine.  */
-  /* Remember if this was a GUI child frame, so we can
-     process pending window system events after destruction.  */
-  bool was_gui_child_frame = FRAME_WINDOW_P (f) && FRAME_PARENT_FRAME (f);
   {
     struct terminal *terminal;
     block_input ();
@@ -2657,16 +2479,6 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
     terminal = FRAME_TERMINAL (f);
     f->terminal = 0;             /* Now the frame is dead.  */
     unblock_input ();
-
-    /* When a GUI child frame is deleted, the window system may
-       generate events that affect the parent frame (e.g.
-       ConfigureNotify, Expose, etc.).  We need to sync with the
-       X server to ensure all events from the frame destruction
-       have been received, then process them to ensure subsequent
-       operations like `recenter' see up-to-date window state.
-       (Bug#76186)  */
-    if (was_gui_child_frame)
-      swallow_events (false);
 
     /* Clear markers and overlays set by F on behalf of an input
        method.  */
@@ -2752,8 +2564,7 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
 	     never noticed since make_frame_without_minibuffer created a
 	     new minibuffer frame in that case (which can be a minor
 	     annoyance though).  */
-	  if (!FRAME_TOOLTIP_P (f1)
-	      && kb == FRAME_KBOARD (f1))
+	  if (kb == FRAME_KBOARD (f1))
 	    {
 	      frame_on_same_kboard = frame1;
 	      if (FRAME_HAS_MINIBUF_P (f1))
@@ -2785,11 +2596,10 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
 
   /* Cause frame titles to update--necessary if we now have just one
      frame.  */
-  if (!is_tooltip_frame)
-    update_mode_lines = 15;
+  update_mode_lines = 15;
 
   /* Now run the post-deletion hooks.  */
-  if (NILP (Vrun_hooks) || is_tooltip_frame)
+  if (NILP (Vrun_hooks))
     ;
   else if (EQ (force, Qnoelisp))
     pending_funcalls
@@ -2814,7 +2624,7 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
 	    {
 	      struct frame *f2 = XFRAME (frame2);
 
-	      if (EQ (frame2, minibuffer_child_frame) || FRAME_TOOLTIP_P (f2))
+	      if (EQ (frame2, minibuffer_child_frame))
 		continue;
 	      else if (EQ (FRAME_MINIBUF_WINDOW (f2), window1))
 		{
@@ -3082,20 +2892,13 @@ before calling this function on it, like this.
   int xval = check_integer_range (x, INT_MIN, INT_MAX);
   int yval = check_integer_range (y, INT_MIN, INT_MAX);
 
-  /* I think this should be done with a hook.  */
-  if (FRAME_WINDOW_P (XFRAME (frame)))
-    {
-    }
-  else
-    {
-      Fselect_frame (frame, Qnil);
+  Fselect_frame (frame, Qnil);
 #ifdef HAVE_GPM
-      term_mouse_moveto (xval, yval);
+  term_mouse_moveto (xval, yval);
 #else
-      (void) xval;
-      (void) yval;
+  (void) xval;
+  (void) yval;
 #endif /* HAVE_GPM */
-    }
 
   return Qnil;
 }
@@ -3116,22 +2919,13 @@ before calling this function on it, like this.
   int xval = check_integer_range (x, INT_MIN, INT_MAX);
   int yval = check_integer_range (y, INT_MIN, INT_MAX);
 
-  /* I think this should be done with a hook.  */
-  if (FRAME_WINDOW_P (XFRAME (frame)))
-    {
-      /* Warping the mouse will cause enternotify and focus events.  */
-    }
-  else
-    {
-      Fselect_frame (frame, Qnil);
+  Fselect_frame (frame, Qnil);
 #ifdef HAVE_GPM
-      term_mouse_moveto (xval, yval);
+  term_mouse_moveto (xval, yval);
 #else
-      (void) xval;
-      (void) yval;
+  (void) xval;
+  (void) yval;
 #endif /* HAVE_GPM */
-
-    }
 
   return Qnil;
 }
@@ -3146,8 +2940,6 @@ If omitted, FRAME defaults to the currently selected frame.  */)
 {
   struct frame *f = decode_live_frame (frame);
 
-  if (FRAME_WINDOW_P (f) && FRAME_TERMINAL (f)->frame_visible_invisible_hook)
-    FRAME_TERMINAL (f)->frame_visible_invisible_hook (f, true);
 
   if (is_tty_child_frame (f))
     {
@@ -3205,8 +2997,6 @@ visible ancestor of FRAME instead.  */)
   if (NILP (force) && !other_frames (f, true, false))
     error ("Attempt to make invisible the sole visible or iconified frame");
 
-  if (FRAME_WINDOW_P (f) && FRAME_TERMINAL (f)->frame_visible_invisible_hook)
-    FRAME_TERMINAL (f)->frame_visible_invisible_hook (f, false);
 
   if (is_tty_child_frame (f))
     {
@@ -3240,17 +3030,6 @@ for how to proceed.  */)
       if (NILP (iconify_child_frame))
 	/* Do nothing.  */
 	return Qnil;
-      else if (FRAME_WINDOW_P (f)
-	       && EQ (iconify_child_frame, Qiconify_top_level))
-	{
-	  /* Iconify root frame (the default).  */
-	  Lisp_Object root;
-
-	  XSETFRAME (root, root_frame (f));
-	  Ficonify_frame (root);
-
-	  return Qnil;
-	}
       else if (EQ (iconify_child_frame, Qmake_invisible))
 	{
 	  /* Make frame invisible.  */
@@ -3259,9 +3038,6 @@ for how to proceed.  */)
 	  return Qnil;
 	}
     }
-
-  if (FRAME_WINDOW_P (f) && FRAME_TERMINAL (f)->iconify_frame_hook)
-    FRAME_TERMINAL (f)->iconify_frame_hook (f);
 
   return Qnil;
 }
@@ -3372,9 +3148,6 @@ The redirection lasts until `redirect-frame-focus' is called to change it.  */)
     CHECK_LIVE_FRAME (focus_frame);
 
   fset_focus_frame (f, focus_frame);
-
-  if (FRAME_TERMINAL (f)->frame_rehighlight_hook)
-    (*FRAME_TERMINAL (f)->frame_rehighlight_hook) (f);
 
   return Qnil;
 }
@@ -3689,15 +3462,12 @@ store_frame_param (struct frame *f, Lisp_Object prop, Lisp_Object val)
   if (EQ (prop, Qbuffer_predicate))
     fset_buffer_predicate (f, val);
 
-  if (! FRAME_WINDOW_P (f))
-    {
-      if (EQ (prop, Qmenu_bar_lines))
-	set_menu_bar_lines (f, val, make_fixnum (FRAME_MENU_BAR_LINES (f)));
-      else if (EQ (prop, Qtab_bar_lines))
-	set_tab_bar_lines (f, val, make_fixnum (FRAME_TAB_BAR_LINES (f)));
-      else if (EQ (prop, Qname))
-	set_term_frame_name (f, val);
-    }
+  if (EQ (prop, Qmenu_bar_lines))
+    set_menu_bar_lines (f, val, make_fixnum (FRAME_MENU_BAR_LINES (f)));
+  else if (EQ (prop, Qtab_bar_lines))
+    set_tab_bar_lines (f, val, make_fixnum (FRAME_TAB_BAR_LINES (f)));
+  else if (EQ (prop, Qname))
+    set_term_frame_name (f, val);
 }
 
 /* Return color matching UNSPEC on frame F or UNSPEC if UNSPEC
@@ -3729,8 +3499,8 @@ struct frame_parm_table
    If it does, add it to `frame--special-parameters' in frame.el, in order
    to provide completion in the Customize UI for the new parameter.  */
 
-/* This list provides the order of x_frame_parm_handlers in xfns.c,
-   and both lists must have the same number of elements.  */
+/* The index of each parameter in this list is its `x-frame-parameter'
+   property, see frame_get_param_value.  */
 static const struct frame_parm_table frame_parms[] =
 {
   {"auto-raise",		SYMBOL_INDEX (Qauto_raise)},
@@ -3907,48 +3677,30 @@ frame_get_param_value (struct frame *f, Lisp_Object parameter)
 
 	  /* Convert non-graphic frame parameters.  */
 	case BACKGROUND_COLOR:
-	  if (!FRAME_WINDOW_P (f))
-	    {
-	      /* If the frame's parameter alist says the colors are
-		 unspecified and reversed, take the frame's background
-		 pixel for foreground and vice versa.  */
-	      Lisp_Object elt = Fassq (Qbackground_color, f->param_alist);
-	      return ((CONSP (elt) && STRINGP (XCDR (elt)))
-		      ? frame_unspecified_color (f, XCDR (elt))
-		      : tty_color_name (f, FRAME_BACKGROUND_PIXEL (f)));
-	    }
-	  break;
+	  {
+	    /* If the frame's parameter alist says the colors are
+	       unspecified and reversed, take the frame's background
+	       pixel for foreground and vice versa.  */
+	    Lisp_Object elt = Fassq (Qbackground_color, f->param_alist);
+	    return ((CONSP (elt) && STRINGP (XCDR (elt)))
+		    ? frame_unspecified_color (f, XCDR (elt))
+		    : tty_color_name (f, FRAME_BACKGROUND_PIXEL (f)));
+	  }
 	case FOREGROUND_COLOR:
-	  if (!FRAME_WINDOW_P (f))
-	    {
-	      /* If the frame's parameter alist says the colors are
-		 unspecified and reversed, take the frame's background
-		 pixel for foreground and vice versa.  */
-	      Lisp_Object elt = Fassq (Qforeground_color, f->param_alist);
-	      return ((CONSP (elt) && STRINGP (XCDR (elt)))
-		      ? frame_unspecified_color (f, XCDR (elt))
-		      : tty_color_name (f, FRAME_FOREGROUND_PIXEL (f)));
-	    }
-	  break;
+	  {
+	    Lisp_Object elt = Fassq (Qforeground_color, f->param_alist);
+	    return ((CONSP (elt) && STRINGP (XCDR (elt)))
+		    ? frame_unspecified_color (f, XCDR (elt))
+		    : tty_color_name (f, FRAME_FOREGROUND_PIXEL (f)));
+	  }
 	case FONT:
-	  if (!FRAME_WINDOW_P (f))
-	    return build_string (FRAME_MSDOS_P (f)
-				 ? "ms-dos"
-				 : FRAME_W32_P (f) ? "w32term"
-				 : "tty");
-	  break;
+	  return build_string ("tty");
 	case MENU_BAR_LINES:
-	  if (!FRAME_WINDOW_P (f))
-	    return make_fixnum (FRAME_MENU_BAR_LINES (f));
-	  break;
+	  return make_fixnum (FRAME_MENU_BAR_LINES (f));
 	case TAB_BAR_LINES:
-	  if (!FRAME_WINDOW_P (f))
-	    return make_fixnum (FRAME_TAB_BAR_LINES (f));
-	  break;
+	  return make_fixnum (FRAME_TAB_BAR_LINES (f));
 	case NO_ACCEPT_FOCUS:
-	  if (!FRAME_WINDOW_P (f))
-	    return (FRAME_NO_ACCEPT_FOCUS (f) ? Qt : Qnil);
-	  break;
+	  return Qnil;
 	}
     }
 
@@ -4173,12 +3925,7 @@ or right side of FRAME.  If FRAME is omitted or nil, the selected frame
 is used.  */)
   (Lisp_Object frame)
 {
-#ifdef FRAME_TOOLBAR_WIDTH
-  struct frame *f = decode_any_frame (frame);
-
-  if (FRAME_WINDOW_P (f))
-    return make_fixnum (FRAME_TOOLBAR_WIDTH (f));
-#endif
+  decode_any_frame (frame);
   return make_fixnum (0);
 }
 
@@ -4320,10 +4067,9 @@ currently selected frame will be set to this height.  */)
   int text_height
     = check_frame_pixels (height, pixelwise, FRAME_LINE_HEIGHT (f));
 
-  if (FRAME_WINDOW_P (f)
-      || (is_tty_frame (f)
-	  && (FRAME_PARENT_FRAME (f)
-	      || (!NILP (pretend) && text_height <= FRAME_TEXT_HEIGHT (f)))))
+  if (is_tty_frame (f)
+      && (FRAME_PARENT_FRAME (f)
+	  || (!NILP (pretend) && text_height <= FRAME_TEXT_HEIGHT (f))))
     adjust_frame_size
       (f, FRAME_TEXT_WIDTH (f), text_height, 1, !NILP (pretend), Qheight);
   else
@@ -4354,10 +4100,9 @@ currently selected frame will be set to this width.  */)
   int text_width
     = check_frame_pixels (width, pixelwise, FRAME_COLUMN_WIDTH (f));
 
-  if (FRAME_WINDOW_P (f)
-      || (is_tty_frame (f)
-	  && (FRAME_PARENT_FRAME (f)
-	      || (!NILP (pretend) && text_width <= FRAME_TEXT_WIDTH (f)))))
+  if (is_tty_frame (f)
+      && (FRAME_PARENT_FRAME (f)
+	  || (!NILP (pretend) && text_width <= FRAME_TEXT_WIDTH (f))))
     adjust_frame_size
       (f, text_width, FRAME_TEXT_HEIGHT (f), 1, !NILP (pretend), Qwidth);
   else
@@ -4379,7 +4124,7 @@ font height.  */)
 {
   struct frame *f = decode_live_frame (frame);
 
-  if (FRAME_WINDOW_P (f) || is_tty_child_frame (f))
+  if (is_tty_child_frame (f))
     {
       int text_width
 	= check_frame_pixels (width, pixelwise, FRAME_COLUMN_WIDTH (f));
@@ -4429,12 +4174,7 @@ display or parent frame.  */)
   int xval = check_integer_range (x, INT_MIN, INT_MAX);
   int yval = check_integer_range (y, INT_MIN, INT_MAX);
 
-  if (FRAME_WINDOW_P (f))
-    {
-      (void) xval;
-      (void) yval;
-    }
-  else if (is_tty_child_frame (f))
+  if (is_tty_child_frame (f))
     {
       f->left_pos = xval;
       f->top_pos = yval;
@@ -4476,32 +4216,15 @@ instead.  See 'set-frame-size-and-position'.  */)
   else
     f->win_gravity = check_integer_range (gravity, 0, 10);
 
-  if (FRAME_WINDOW_P (f)
-      && FRAME_TERMINAL (f)->set_window_size_and_position_hook)
-    {
-      int text_width = check_integer_range (width, 1, INT_MAX);
-      int text_height = check_integer_range (height, 1, INT_MAX);
+  Fset_frame_size (frame, width, height, Qt);
 
-      f->left_pos = check_integer_range (x, INT_MIN, INT_MAX);
-      f->top_pos = check_integer_range (y, INT_MIN, INT_MAX);
+  int left_pos = check_integer_range (x, INT_MIN, INT_MAX);
+  int top_pos = check_integer_range (y, INT_MIN, INT_MAX);
 
-      adjust_frame_size (f, text_width, text_height, 1, false,
-			 Qsize_and_position);
-    }
-  else
-    {
-      Fset_frame_size (frame, width, height, Qt);
+  Lisp_Object left = Fcons (Qleft, left_pos < 0 ? list2 (Qplus, x) : x);
+  Lisp_Object top = Fcons (Qtop, top_pos < 0 ? list2 (Qplus, y) : y);
 
-      int left_pos = check_integer_range (x, INT_MIN, INT_MAX);
-      int top_pos = check_integer_range (y, INT_MIN, INT_MAX);
-
-      Lisp_Object left
-	= Fcons (Qleft, left_pos < 0 ? list2 (Qplus, x) : x);
-      Lisp_Object top
-	= Fcons (Qtop, top_pos < 0 ? list2 (Qplus, y) : y);
-
-      Fmodify_frame_parameters (frame, list2 (left, top));
-    }
+  Fmodify_frame_parameters (frame, list2 (left, top));
 
   return Qnil;
 }
@@ -4556,34 +4279,6 @@ multiplied to find the real number of pixels.  */)
 				Frame Parameters
  ***********************************************************************/
 
-void
-frame_make_pointer_invisible (struct frame *f)
-{
-  if (! NILP (Vmake_pointer_invisible))
-    {
-      if (f && FRAME_LIVE_P (f) && !f->pointer_invisible
-          && FRAME_TERMINAL (f)->toggle_invisible_pointer_hook)
-        {
-          f->mouse_moved = 0;
-          FRAME_TERMINAL (f)->toggle_invisible_pointer_hook (f, 1);
-          f->pointer_invisible = 1;
-        }
-    }
-}
-
-void
-frame_make_pointer_visible (struct frame *f)
-{
-  /* We don't check Vmake_pointer_invisible here in case the
-     pointer was invisible when Vmake_pointer_invisible was set to nil.  */
-  if (f && FRAME_LIVE_P (f) && f->pointer_invisible && f->mouse_moved
-      && FRAME_TERMINAL (f)->toggle_invisible_pointer_hook)
-    {
-      FRAME_TERMINAL (f)->toggle_invisible_pointer_hook (f, 0);
-      f->pointer_invisible = 0;
-    }
-}
-
 DEFUN ("frame-pointer-visible-p", Fframe_pointer_visible_p,
        Sframe_pointer_visible_p, 0, 1, 0,
        doc: /* Return t if the mouse pointer displayed on FRAME is visible.
@@ -4591,7 +4286,9 @@ Otherwise it returns nil.  FRAME omitted or nil means the
 selected frame.  This is useful when `make-pointer-invisible' is set.  */)
   (Lisp_Object frame)
 {
-  return decode_any_frame (frame)->pointer_invisible ? Qnil : Qt;
+  /* Text terminals never hide the mouse pointer.  */
+  decode_any_frame (frame);
+  return Qt;
 }
 
 DEFUN ("mouse-position-in-root-frame", Fmouse_position_in_root_frame,

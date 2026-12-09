@@ -209,12 +209,11 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
    Some functions of the display engine save copies of 'struct it' in
    local variables, and restore them later.  For examples, see
-   pos_visible_p and move_it_in_display_line_to in xdisp.c, and
-   window_scroll_pixel_based in window.c.  When this happens, we need
-   to save and restore the bidi cache as well, because conceptually
-   the cache is part of the 'struct it' state, and needs to be in
-   perfect sync with the portion of the buffer/string that is being
-   processed.  This saving and restoring of the cache state is handled
+   pos_visible_p and move_it_in_display_line_to in xdisp.c.  When this
+   happens, we need to save and restore the bidi cache as well, because
+   conceptually the cache is part of the 'struct it' state, and needs to
+   be in perfect sync with the portion of the buffer/string that is
+   being processed.  This saving and restoring of the cache state is handled
    by bidi_shelve_cache and bidi_unshelve_cache, and the helper macros
    SAVE_IT and RESTORE_IT defined on xdisp.c.
 
