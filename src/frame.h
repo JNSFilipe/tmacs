@@ -57,10 +57,6 @@ struct frame
      as well as for the title in some cases.  */
   Lisp_Object name;
 
-  /* The name to use for the icon, the last time
-     it was refreshed.  nil means not explicitly specified.  */
-  Lisp_Object icon_name;
-
   /* This is the frame title specified explicitly, if any.
      Usually it is nil.  */
   Lisp_Object title;
@@ -112,16 +108,6 @@ struct frame
      or modified with modify-frame-parameters.  */
   Lisp_Object param_alist;
 
-  /* List of scroll bars on this frame.
-     Actually, we don't specify exactly what is stored here at all; the
-     scroll bar implementation code can use it to store anything it likes.
-     This field is marked by the garbage collector.  It is here
-     instead of in the `device' structure so that the garbage
-     collector doesn't need to look inside the window-system-dependent
-     structure.  */
-  Lisp_Object scroll_bars;
-  Lisp_Object condemned_scroll_bars;
-
   /* Vector describing the items to display in the menu bar.
      Each item has four elements in this vector.
      They are KEY, STRING, SUBMAP, and HPOS.
@@ -131,11 +117,6 @@ struct frame
 
   /* Hash table of FACE-NAME keys and FACE-VECTOR-DATA values.  */
   Lisp_Object face_hash_table;
-
-  /* A vector that records the entire structure of this frame's menu bar.
-     For the format of the data, see extensive comments in xmenu.c.
-     Only the X toolkit version uses this.  */
-  Lisp_Object menu_bar_vector;
 
   /* Predicate for selecting buffers for other-buffer.  */
   Lisp_Object buffer_predicate;
@@ -147,16 +128,9 @@ struct frame
      most recently buried buffer is first.  For last-buffer.  */
   Lisp_Object buried_buffer_list;
 
-  /* Where tool bar is, can be left, right, top or bottom.
-     Except with GTK, the only supported position is `top'.  */
-  Lisp_Object tool_bar_position;
-
   /* Desired and current tab-bar items.  */
   Lisp_Object tab_bar_items;
-
-  /* Desired and current tool-bar items.  */
-  Lisp_Object tool_bar_items;
-  /* tool_bar_items should be the last Lisp_Object member.  */
+  /* tab_bar_items should be the last Lisp_Object member.  */
 
   /* Cache of realized faces.  */
   struct face_cache *face_cache;
@@ -167,12 +141,6 @@ struct frame
 
   /* Unique frame id.  */
   EMACS_UINT id;
-
-  /* Tab-bar item index of the item on which a mouse button was pressed.  */
-  int last_tab_bar_item;
-
-  /* Number of elements in `menu_bar_vector' that have meaningful data.  */
-  int menu_bar_items_used;
 
   /* Glyph pool and matrix.  */
   struct glyph_pool *current_pool;
@@ -275,10 +243,6 @@ struct frame
   /* True if this is an undecorated frame.  */
   bool_bf undecorated : 1;
 
-  /* Nonzero if this frame's window does not want to receive input focus
-     via mouse clicks or by moving the mouse into it.  */
-  bool_bf no_accept_focus : 1;
-
   /* Non-zero if display of truncation and continuation glyphs outside
      the fringes is suppressed.  */
   bool_bf no_special_glyphs : 1;
@@ -289,26 +253,6 @@ struct frame
 
   /* Set to true after this frame was made by `make-frame'.  */
   bool_bf after_make_frame : 1;
-
-  /* Two sticky flags, that are both false when a frame is created.
-     'display_tab_bar' sets the former to true the first time it
-     displays the tab bar.  When the former is true, the next call of
-     'x_change_tab_bar_height' and associates sets the latter true and
-     tries to adjust the frame height in a way that the now valid pixel
-     height of the tab bar is taken into account by the frame's native
-     height.  */
-  bool_bf tab_bar_redisplayed : 1;
-  bool_bf tab_bar_resized : 1;
-
-  /* Two sticky flags, that are both false when a frame is created.
-     'redisplay_tool_bar' sets the former to true the first time it
-     displays the tool bar.  When the former is true, the next call of
-     'x_change_tool_bar_height' and associates sets the latter true and
-     tries to adjust the frame height in a way that the now valid pixel
-     height of the tool bar is taken into account by the frame's native
-     height.  */
-  bool_bf tool_bar_redisplayed : 1;
-  bool_bf tool_bar_resized : 1;
 
   /* Non-zero if this frame's faces need to be recomputed.  */
   bool_bf face_change : 1;
@@ -322,19 +266,11 @@ struct frame
      set.  */
   bool_bf new_size_p : 1;
 
-  /* True when frame was invisible before first MapNotify event.  Used
-     in X builds only.  */
-  bool_bf was_invisible : 1;
-
   /* True when the frame isn't selected, and selecting it in the
      future should select the mini-window rather than the currently
      selected window in the frame, assuming there is still an active
      minibuffer in that mini-window.  */
   bool_bf select_mini_window_flag : 1;
-
-  /* Set to true when borders' transparencies should match the
-     background opacity.  */
-  bool_bf borders_respect_alpha_background : 1;
   /* Bitfield area ends here.  */
 
   /* This frame's change stamp, set the last time window change
@@ -359,15 +295,6 @@ struct frame
 
   int n_tab_bar_rows;
   int n_tab_bar_items;
-
-  /* Number of frame lines (rounded up) of tool bar.  */
-  int tool_bar_lines;
-
-  /* Height of frame internal tool bar in pixels.  */
-  int tool_bar_height;
-
-  int n_tool_bar_rows;
-  int n_tool_bar_items;
 
   /* A buffer for decode_mode_line.  */
   char *decode_mode_spec_buffer;
@@ -400,34 +327,6 @@ struct frame
   /* Pixel position of the frame window (x and y offsets in root window).  */
   int left_pos, top_pos;
 
-  /* This is the gravity value for the specified window position.  */
-  int win_gravity;
-
-  /* The geometry flags for this window.  */
-  int size_hint_flags;
-
-  /* Border width of the frame window as known by the (X) window system.  */
-  int border_width;
-
-  /* Width of child frames' internal border.  Acts as
-     internal_border_width for child frames.  */
-  int child_frame_border_width;
-
-  /* Width of the internal border.  This is a line of background color
-     just inside the window's border.  When the frame is selected,
-     a highlighting is displayed inside the internal border.  */
-  int internal_border_width;
-
-  /* Widths of dividers between this frame's windows in pixels.  */
-  int right_divider_width, bottom_divider_width;
-
-  /* Widths of fringes in pixels.  */
-  int left_fringe_width, right_fringe_width;
-
-  /* Total width of fringes reserved for drawing truncation bitmaps,
-     continuation bitmaps and alike - REMOVE THIS !!!!.    */
-  int fringe_cols;
-
   /* Number of lines of menu bar.  */
   int menu_bar_lines;
 
@@ -450,72 +349,12 @@ struct frame
   union output_data
   {
     struct tty_output *tty;		/* From termchar.h.  */
-    struct x_output *x;			/* From xterm.h.  */
-    struct w32_output *w32;		/* From w32term.h.  */
-    struct ns_output *ns;		/* From nsterm.h.  */
-    struct pgtk_output *pgtk;		/* From pgtkterm.h. */
-    struct haiku_output *haiku;		/* From haikuterm.h. */
-    struct android_output *android;	/* From androidterm.h.  */
   }
   output_data;
 
 
-  /* What kind of text cursor should we draw in the future?
-     This should always be filled_box_cursor or bar_cursor.  */
-  enum text_cursor_kinds desired_cursor;
-
-  /* Width of bar cursor (if we are using that).  */
-  int cursor_width;
-
-  /* What kind of text cursor should we draw when the cursor blinks off?
-     This can be filled_box_cursor or bar_cursor or no_cursor.  */
-  enum text_cursor_kinds blink_off_cursor;
-
-  /* Width of bar cursor (if we are using that) for blink-off state.  */
-  int blink_off_cursor_width;
-
-  /* Configured width of the scroll bar, in pixels and in characters.
-     config_scroll_bar_cols tracks config_scroll_bar_width if the
-     latter is positive; a zero value in config_scroll_bar_width means
-     to compute the actual width on the fly, using config_scroll_bar_cols
-     and the current font width.  */
-  int config_scroll_bar_width;
-  int config_scroll_bar_cols;
-
-  /* Configured height of the scroll bar, in pixels and in characters.
-     config_scroll_bar_lines tracks config_scroll_bar_height if the
-     latter is positive; a zero value in config_scroll_bar_height means
-     to compute the actual width on the fly, using
-     config_scroll_bar_lines and the current font width.  */
-  int config_scroll_bar_height;
-  int config_scroll_bar_lines;
-
   /* The baud rate that was used to calculate costs for this frame.  */
   intmax_t cost_calculation_baud_rate;
-
-  /* Frame opacity
-     alpha[0]: alpha transparency of the active frame
-     alpha[1]: alpha transparency of inactive frames
-     Negative values mean not to change alpha.  */
-  double alpha[2];
-
-  /* Background opacity */
-  double alpha_background;
-
-  /* Exponent for gamma correction of colors.  1/(VIEWING_GAMMA *
-     SCREEN_GAMMA) where viewing_gamma is 0.4545 and SCREEN_GAMMA is a
-     frame parameter.  0 means don't do gamma correction.  */
-  double gamma;
-
-  /* Additional space to put below text lines on this frame.
-     Also takes part in line height calculation.  */
-  int extra_line_spacing;
-
-  /* Amount of space (included in extra_line_spacing) that goes ABOVE
-     line line.
-     IMPORTANT: Don't use this for line height calculations.
-                (5 . 20) means that extra_line_spacing is 25 with 5 above.  */
-  int extra_line_spacing_above;
 
   /* All display backends seem to need these two pixel values.  */
   unsigned long background_pixel;
@@ -538,11 +377,6 @@ fset_buried_buffer_list (struct frame *f, Lisp_Object val)
   f->buried_buffer_list = val;
 }
 INLINE void
-fset_condemned_scroll_bars (struct frame *f, Lisp_Object val)
-{
-  f->condemned_scroll_bars = val;
-}
-INLINE void
 fset_face_hash_table (struct frame *f, Lisp_Object val)
 {
   f->face_hash_table = val;
@@ -553,19 +387,9 @@ fset_focus_frame (struct frame *f, Lisp_Object val)
   f->focus_frame = val;
 }
 INLINE void
-fset_icon_name (struct frame *f, Lisp_Object val)
-{
-  f->icon_name = val;
-}
-INLINE void
 fset_menu_bar_items (struct frame *f, Lisp_Object val)
 {
   f->menu_bar_items = val;
-}
-INLINE void
-fset_menu_bar_vector (struct frame *f, Lisp_Object val)
-{
-  f->menu_bar_vector = val;
 }
 INLINE void
 fset_name (struct frame *f, Lisp_Object val)
@@ -581,11 +405,6 @@ INLINE void
 fset_root_window (struct frame *f, Lisp_Object val)
 {
   f->root_window = val;
-}
-INLINE void
-fset_scroll_bars (struct frame *f, Lisp_Object val)
-{
-  f->scroll_bars = val;
 }
 INLINE void
 fset_selected_window (struct frame *f, Lisp_Object val)
@@ -607,18 +426,6 @@ fset_tab_bar_items (struct frame *f, Lisp_Object val)
 {
   f->tab_bar_items = val;
 }
-INLINE void
-fset_tool_bar_items (struct frame *f, Lisp_Object val)
-{
-  f->tool_bar_items = val;
-}
-
-INLINE void
-fset_tool_bar_position (struct frame *f, Lisp_Object val)
-{
-  f->tool_bar_position = val;
-}
-
 INLINE double
 NUMVAL (Lisp_Object x)
 {
@@ -704,9 +511,6 @@ default_pixels_per_inch_y (void)
 #define FRAME_COLS(f) ((f)->text_cols)
 #define FRAME_LINES(f) ((f)->text_lines)
 
-/* True if this frame should display an external menu bar.  */
-#define FRAME_EXTERNAL_MENU_BAR(f) false
-
 /* Size of frame F's internal menu bar in frame lines and pixels.  */
 #define FRAME_MENU_BAR_LINES(f) (f)->menu_bar_lines
 #define FRAME_MENU_BAR_HEIGHT(f) (f)->menu_bar_height
@@ -715,74 +519,20 @@ default_pixels_per_inch_y (void)
 #define FRAME_TAB_BAR_LINES(f) (f)->tab_bar_lines
 #define FRAME_TAB_BAR_HEIGHT(f) (f)->tab_bar_height
 
-/* True if this frame should display an external tool bar.  */
-#define FRAME_EXTERNAL_TOOL_BAR(f) false
-
-/* Position of F's tool bar; one of Qtop, Qleft, Qright, or
-   Qbottom.
-
-   Qleft and Qright are not supported outside GTK+.  */
-#define FRAME_TOOL_BAR_POSITION(f) (f)->tool_bar_position
-
-/* Size of frame F's internal tool bar in frame lines and pixels.  */
-#define FRAME_TOOL_BAR_LINES(f) (f)->tool_bar_lines
-#define FRAME_TOOL_BAR_HEIGHT(f) (f)->tool_bar_height
-
-/* Size of F's tool bar if it is placed at the top of the
-   frame, else 0.  */
-
-#define FRAME_TOOL_BAR_TOP_HEIGHT(f)			\
-  ((BASE_EQ ((f)->tool_bar_position, Qtop))		\
-   ? (f)->tool_bar_height : 0)
-
-#define FRAME_TOOL_BAR_TOP_LINES(f)			\
-  ((BASE_EQ ((f)->tool_bar_position, Qtop))		\
-   ? (f)->tool_bar_lines : 0)
-
-/* Size of F's tool bar if it is placed at the bottom of the
-   frame.  */
-#define FRAME_TOOL_BAR_BOTTOM_HEIGHT(f)			\
-  ((BASE_EQ ((f)->tool_bar_position, Qbottom))		\
-   ? (f)->tool_bar_height : 0)
-
-#define FRAME_TOOL_BAR_BOTTOM_LINES(f)			\
-  ((BASE_EQ ((f)->tool_bar_position, Qbottom))		\
-   ? (f)->tool_bar_lines : 0)
-
 /* Height of frame F's top margin in frame lines.  */
 #define FRAME_TOP_MARGIN(F)			\
-  (FRAME_MENU_BAR_LINES (F)			\
-   + FRAME_TAB_BAR_LINES (F)			\
-   + FRAME_TOOL_BAR_TOP_LINES (F))
+  (FRAME_MENU_BAR_LINES (F) + FRAME_TAB_BAR_LINES (F))
 
 /* Pixel height of frame F's top margin.  */
 
 #define FRAME_TOP_MARGIN_HEIGHT(F)		\
-  (FRAME_MENU_BAR_HEIGHT (F)			\
-   + FRAME_TAB_BAR_HEIGHT (F)			\
-   + FRAME_TOOL_BAR_TOP_HEIGHT (F))
-
-/* Height of F's bottom margin in frame lines.  */
-
-#define FRAME_BOTTOM_MARGIN(f)			\
-  FRAME_TOOL_BAR_BOTTOM_LINES (f)
-
-/* Pixel height of frame F's bottom margin.  */
-
-#define FRAME_BOTTOM_MARGIN_HEIGHT(f)		\
-  FRAME_TOOL_BAR_BOTTOM_HEIGHT (f)
+  (FRAME_MENU_BAR_HEIGHT (F) + FRAME_TAB_BAR_HEIGHT (F))
 
 /* Size of both vertical margins combined.  */
 
-#define FRAME_MARGINS(F)			\
-  (FRAME_MENU_BAR_LINES (F)			\
-   + FRAME_TAB_BAR_LINES (F)			\
-   + FRAME_TOOL_BAR_LINES (F))
+#define FRAME_MARGINS(F) FRAME_TOP_MARGIN (F)
 
-#define FRAME_MARGIN_HEIGHT(F)			\
-  (FRAME_MENU_BAR_HEIGHT (F)			\
-   + FRAME_TAB_BAR_HEIGHT (F)			\
-   + FRAME_TOOL_BAR_HEIGHT (F))
+#define FRAME_MARGIN_HEIGHT(F) FRAME_TOP_MARGIN_HEIGHT (F)
 
 /* True if frame F is currently visible.  */
 #define FRAME_VISIBLE_P(f) (f)->visible
@@ -832,13 +582,6 @@ default_pixels_per_inch_y (void)
 #define FRAME_DELETEN_COST(f) (f)->delete_n_lines_cost
 #define FRAME_FOCUS_FRAME(f) f->focus_frame
 
-/* If there is no window system, there are no scroll bars.  */
-#define FRAME_VERTICAL_SCROLL_BAR_TYPE(f) \
-  ((void) (f), vertical_scroll_bar_none)
-#define FRAME_HAS_VERTICAL_SCROLL_BARS(f) ((void) (f), 0)
-#define FRAME_HAS_VERTICAL_SCROLL_BARS_ON_LEFT(f) ((void) (f), 0)
-#define FRAME_HAS_VERTICAL_SCROLL_BARS_ON_RIGHT(f) ((void) (f), 0)
-
 INLINE struct frame *
 FRAME_PARENT_FRAME (struct frame *f)
 {
@@ -847,117 +590,13 @@ FRAME_PARENT_FRAME (struct frame *f)
 
 #define FRAME_UNDECORATED(f) ((f)->undecorated)
 
-#define FRAME_OVERRIDE_REDIRECT(f) ((void) (f), 0)
-#define FRAME_SKIP_TASKBAR(f) ((void) (f), 0)
-#define FRAME_NO_FOCUS_ON_MAP(f) ((void) (f), 0)
-#define FRAME_NO_ACCEPT_FOCUS(f) ((void) (f), 0)
-#define FRAME_Z_GROUP(f) ((void) (f), z_group_none)
-#define FRAME_Z_GROUP_NONE(f) ((void) (f), true)
-#define FRAME_Z_GROUP_ABOVE(f) ((void) (f), false)
-#define FRAME_Z_GROUP_BELOW(f) ((void) (f), false)
-#define FRAME_TOOLTIP_P(f) ((void) f, false)
-
 #define FRAME_NO_SPECIAL_GLYPHS(f) ((f)->no_special_glyphs)
 
-/* Whether horizontal scroll bars are currently enabled for frame F.  */
-#if USE_HORIZONTAL_SCROLL_BARS
-#define FRAME_HAS_HORIZONTAL_SCROLL_BARS(f) \
-  ((f)->horizontal_scroll_bars)
-#else
-#define FRAME_HAS_HORIZONTAL_SCROLL_BARS(f) ((void) (f), 0)
-#endif
-
-/* Width that a scroll bar in frame F should have, if there is one.
-   Measured in pixels.
-   If scroll bars are turned off, this is still nonzero.  */
-#define FRAME_CONFIG_SCROLL_BAR_WIDTH(f) ((f)->config_scroll_bar_width)
-
-/* Height that a scroll bar in frame F should have, if there is one.
-   Measured in pixels.
-   If scroll bars are turned off, this is still nonzero.  */
-#define FRAME_CONFIG_SCROLL_BAR_HEIGHT(f) ((f)->config_scroll_bar_height)
-
-/* Width that a scroll bar in frame F should have, if there is one.
-   Measured in columns (characters).
-   If scroll bars are turned off, this is still nonzero.  */
-#define FRAME_CONFIG_SCROLL_BAR_COLS(f) ((f)->config_scroll_bar_cols)
-
-/* Height that a scroll bar in frame F should have, if there is one.
-   Measured in lines (characters).
-   If scroll bars are turned off, this is still nonzero.  */
-#define FRAME_CONFIG_SCROLL_BAR_LINES(f) ((f)->config_scroll_bar_lines)
-
-/* Width of a left scroll bar in frame F, measured in pixels */
-#define FRAME_LEFT_SCROLL_BAR_AREA_WIDTH(f)				\
-  (FRAME_HAS_VERTICAL_SCROLL_BARS_ON_LEFT (f)				\
-   ? FRAME_CONFIG_SCROLL_BAR_WIDTH (f)					\
-   : 0)
-
-/* Width of a right scroll bar area in frame F, measured in pixels */
-#define FRAME_RIGHT_SCROLL_BAR_AREA_WIDTH(f)				\
-  (FRAME_HAS_VERTICAL_SCROLL_BARS_ON_RIGHT (f)				\
-   ? FRAME_CONFIG_SCROLL_BAR_WIDTH (f)					\
-   : 0)
-
-/* Width of a left scroll bar in frame F, measured in columns
-   (characters), but only if scroll bars are on the left.  If scroll
-   bars are on the right in this frame, or there are no scroll bars,
-   value is 0.  */
-#define FRAME_LEFT_SCROLL_BAR_COLS(f)			\
-  (FRAME_HAS_VERTICAL_SCROLL_BARS_ON_LEFT (f)		\
-   ? FRAME_CONFIG_SCROLL_BAR_COLS (f)			\
-   : 0)
-
-/* Width of a right scroll bar in frame F, measured in columns
-   (characters), but only if scroll bars are on the right.  If scroll
-   bars are on the left in this frame, or there are no scroll bars,
-   value is 0.  */
-#define FRAME_RIGHT_SCROLL_BAR_COLS(f)			\
-  (FRAME_HAS_VERTICAL_SCROLL_BARS_ON_RIGHT (f)		\
-   ? FRAME_CONFIG_SCROLL_BAR_COLS (f)			\
-   : 0)
-
-/* Width of a vertical scroll bar area in frame F, measured in
-   pixels.  */
-#define FRAME_SCROLL_BAR_AREA_WIDTH(f)		\
-  (FRAME_HAS_VERTICAL_SCROLL_BARS (f)		\
-   ? FRAME_CONFIG_SCROLL_BAR_WIDTH (f)		\
-   : 0)
-
-/* Height of horizontal scroll bar area in frame F, measured in
-   pixels.  */
-#define FRAME_SCROLL_BAR_AREA_HEIGHT(f) \
-  (FRAME_HAS_HORIZONTAL_SCROLL_BARS (f) \
-   ? FRAME_CONFIG_SCROLL_BAR_HEIGHT (f) \
-   : 0)
-
-/* Width of vertical scroll bar in frame F, measured in columns.  */
-#define FRAME_SCROLL_BAR_COLS(f)      \
-  (FRAME_HAS_VERTICAL_SCROLL_BARS (f) \
-   ? FRAME_CONFIG_SCROLL_BAR_COLS (f) \
-   : 0)
-
-/* Height of horizontal scroll bar in frame F, measured in lines.  */
-#define FRAME_SCROLL_BAR_LINES(f)	\
-  (FRAME_HAS_HORIZONTAL_SCROLL_BARS (f) \
-   ? FRAME_CONFIG_SCROLL_BAR_LINES (f)	\
-   : 0)
-
 /* Maximum + 1 legitimate value for FRAME_CURSOR_X.  */
-#define FRAME_CURSOR_X_LIMIT(f) \
-  (FRAME_COLS (f) + FRAME_LEFT_SCROLL_BAR_COLS (f))
-
-/* Nonzero if frame F has scroll bars.  */
-#define FRAME_SCROLL_BARS(f) (f->scroll_bars)
-#define FRAME_CONDEMNED_SCROLL_BARS(f) (f->condemned_scroll_bars)
+#define FRAME_CURSOR_X_LIMIT(f) FRAME_COLS (f)
 
 #define FRAME_MENU_BAR_ITEMS(f) (f->menu_bar_items)
 #define FRAME_COST_BAUD_RATE(f) ((f)->cost_calculation_baud_rate)
-
-#define FRAME_DESIRED_CURSOR(f) ((f)->desired_cursor)
-#define FRAME_BLINK_OFF_CURSOR(f) ((f)->blink_off_cursor)
-#define FRAME_CURSOR_WIDTH(f) ((f)->cursor_width)
-#define FRAME_BLINK_OFF_CURSOR_WIDTH(f) ((f)->blink_off_cursor_width)
 
 #define FRAME_FOREGROUND_PIXEL(f) ((f)->foreground_pixel)
 #define FRAME_BACKGROUND_PIXEL(f) ((f)->background_pixel)
@@ -1111,78 +750,6 @@ SET_FRAME_VISIBLE (struct frame *f, bool v)
    This value currently equals the average width of the default font of F.  */
 #define FRAME_COLUMN_WIDTH(F) ((F)->column_width)
 
-/* Get a frame's window system dimension.  If no window system, this is 0.  */
-
-INLINE int
-frame_dimension (int x)
-{
-  return 0;
-}
-
-/* Total width of fringes reserved for drawing truncation bitmaps,
-   continuation bitmaps and alike.  The width is in canonical char
-   units of the frame.  This must currently be the case because window
-   sizes aren't pixel values.  If it weren't the case, we wouldn't be
-   able to split windows horizontally nicely.  */
-INLINE int
-FRAME_FRINGE_COLS (struct frame *f)
-{
-  return frame_dimension (f->fringe_cols);
-}
-
-/* Pixel-width of the left and right fringe.  */
-
-INLINE int
-FRAME_LEFT_FRINGE_WIDTH (struct frame *f)
-{
-  return frame_dimension (f->left_fringe_width);
-}
-INLINE int
-FRAME_RIGHT_FRINGE_WIDTH (struct frame *f)
-{
-  return frame_dimension (f->right_fringe_width);
-}
-
-/* Total width of fringes in pixels.  */
-
-INLINE int
-FRAME_TOTAL_FRINGE_WIDTH (struct frame *f)
-{
-  return FRAME_LEFT_FRINGE_WIDTH (f) + FRAME_RIGHT_FRINGE_WIDTH (f);
-}
-
-INLINE int
-FRAME_CHILD_FRAME_BORDER_WIDTH (struct frame *f)
-{
-  return frame_dimension (f->child_frame_border_width);
-}
-
-/* Pixel-width of internal border.  Uses child_frame_border_width for
-   child frames if possible, and falls back on internal_border_width
-   otherwise.  */
-INLINE int
-FRAME_INTERNAL_BORDER_WIDTH (struct frame *f)
-{
-  return (FRAME_PARENT_FRAME(f)
-	  ? (FRAME_CHILD_FRAME_BORDER_WIDTH(f) >= 0
-	     ? FRAME_CHILD_FRAME_BORDER_WIDTH(f)
-	     : frame_dimension (f->internal_border_width))
-	  : frame_dimension (f->internal_border_width));
-}
-
-/* Pixel-size of window divider lines.  */
-INLINE int
-FRAME_RIGHT_DIVIDER_WIDTH (struct frame *f)
-{
-  return frame_dimension (f->right_divider_width);
-}
-
-INLINE int
-FRAME_BOTTOM_DIVIDER_WIDTH (struct frame *f)
-{
-  return frame_dimension (f->bottom_divider_width);
-}
-
 /* Return a non-null pointer to the cached face with ID on frame F.  */
 
 INLINE struct face *
@@ -1263,112 +830,56 @@ IMAGE_OPT_FROM_ID (struct frame *f, int id)
 
 
 
-/* Manipulating pixel sizes and character sizes.
-   Knowledge of which factors affect the overall size of the window should
-   be hidden in these macros, if that's possible.
+/* Manipulating pixel sizes and character sizes.  Text terminals have
+   no internal borders, fringes or scroll bars, so only the top margin
+   (the menu bar and tab bar) separates pixel sizes from text sizes.
 
    Return the upper/left pixel position of the character cell on frame F
    at ROW/COL.  */
-#define FRAME_LINE_TO_PIXEL_Y(f, row)					\
-  (((row) < FRAME_TOP_MARGIN (f) ? 0 : FRAME_INTERNAL_BORDER_WIDTH (f))	\
-   + (row) * FRAME_LINE_HEIGHT (f))
+#define FRAME_LINE_TO_PIXEL_Y(f, row) ((row) * FRAME_LINE_HEIGHT (f))
 
-#define FRAME_COL_TO_PIXEL_X(f, col)		\
-  (FRAME_INTERNAL_BORDER_WIDTH (f)		\
-   + (col) * FRAME_COLUMN_WIDTH (f))
+#define FRAME_COL_TO_PIXEL_X(f, col) ((col) * FRAME_COLUMN_WIDTH (f))
 
 /* Return the pixel width/height of frame F if it has
    COLS columns/LINES rows.  */
 #define FRAME_TEXT_COLS_TO_PIXEL_WIDTH(f, cols) \
-  ((cols) * FRAME_COLUMN_WIDTH (f)		\
-   + FRAME_SCROLL_BAR_AREA_WIDTH (f)		\
-   + FRAME_TOTAL_FRINGE_WIDTH (f)		\
-   + 2 * FRAME_INTERNAL_BORDER_WIDTH (f))
+  ((cols) * FRAME_COLUMN_WIDTH (f))
 
 #define FRAME_TEXT_LINES_TO_PIXEL_HEIGHT(f, lines) \
-  ((lines) * FRAME_LINE_HEIGHT (f)		   \
-   + FRAME_TOP_MARGIN_HEIGHT (f)		   \
-   + FRAME_SCROLL_BAR_AREA_HEIGHT (f)		   \
-   + 2 * FRAME_INTERNAL_BORDER_WIDTH (f))
+  ((lines) * FRAME_LINE_HEIGHT (f) + FRAME_TOP_MARGIN_HEIGHT (f))
 
 /* Return the row/column (zero-based) of the character cell containing
    the pixel on FRAME at Y/X.  */
-#define FRAME_PIXEL_Y_TO_LINE(f, y)					\
-  (((y) < FRAME_TOP_MARGIN_HEIGHT (f)					\
-    ? (y)								\
-    : ((y) < (FRAME_TOP_MARGIN_HEIGHT (f)				\
-	      + FRAME_INTERNAL_BORDER_WIDTH (f))			\
-       ? (y) - (FRAME_TOP_MARGIN_HEIGHT (f)				\
-		+ FRAME_INTERNAL_BORDER_WIDTH (f)			\
-		/* Arrange for the division to round down.  */		\
-		+ FRAME_LINE_HEIGHT (f) - 1)				\
-       : (y) - FRAME_INTERNAL_BORDER_WIDTH (f)))			\
-   / FRAME_LINE_HEIGHT (f))
+#define FRAME_PIXEL_Y_TO_LINE(f, y) ((y) / FRAME_LINE_HEIGHT (f))
 
-#define FRAME_PIXEL_X_TO_COL(f, x)		\
-  (((x) - FRAME_INTERNAL_BORDER_WIDTH (f))	\
-   / FRAME_COLUMN_WIDTH (f))
+#define FRAME_PIXEL_X_TO_COL(f, x) ((x) / FRAME_COLUMN_WIDTH (f))
 
 /* How many columns/rows of text can we fit in WIDTH/HEIGHT pixels on
    frame F (so we round down)?  */
-#define FRAME_PIXEL_WIDTH_TO_TEXT_COLS(f, width)			\
-  (((width)								\
-    - FRAME_TOTAL_FRINGE_WIDTH (f)					\
-    - FRAME_SCROLL_BAR_AREA_WIDTH (f)					\
-    - 2 * FRAME_INTERNAL_BORDER_WIDTH (f))				\
-   / FRAME_COLUMN_WIDTH (f))
+#define FRAME_PIXEL_WIDTH_TO_TEXT_COLS(f, width) \
+  ((width) / FRAME_COLUMN_WIDTH (f))
 
-#define FRAME_PIXEL_HEIGHT_TO_TEXT_LINES(f, height)			\
-  (((height)								\
-    - FRAME_MARGIN_HEIGHT (f)						\
-    - FRAME_SCROLL_BAR_AREA_HEIGHT (f)					\
-    - 2 * FRAME_INTERNAL_BORDER_WIDTH (f))				\
-   / FRAME_LINE_HEIGHT (f))
+#define FRAME_PIXEL_HEIGHT_TO_TEXT_LINES(f, height)	\
+  (((height) - FRAME_MARGIN_HEIGHT (f)) / FRAME_LINE_HEIGHT (f))
 
 /* Return the pixel width/height of frame F with a text size of
    width/height.  */
-#define FRAME_TEXT_TO_PIXEL_WIDTH(f, width)	  \
-  ((width)					  \
-   + FRAME_SCROLL_BAR_AREA_WIDTH (f)		  \
-   + FRAME_TOTAL_FRINGE_WIDTH (f)		  \
-   + 2 * FRAME_INTERNAL_BORDER_WIDTH (f))
+#define FRAME_TEXT_TO_PIXEL_WIDTH(f, width) (width)
 
-#define FRAME_TEXT_TO_PIXEL_HEIGHT(f, height)	     \
-  ((height)					     \
-   + FRAME_MARGIN_HEIGHT (f)			     \
-   + FRAME_SCROLL_BAR_AREA_HEIGHT (f)		     \
-   + 2 * FRAME_INTERNAL_BORDER_WIDTH (f))
+#define FRAME_TEXT_TO_PIXEL_HEIGHT(f, height) \
+  ((height) + FRAME_MARGIN_HEIGHT (f))
 
 /* Return the text width/height of frame F with a pixel size of
    width/height.  */
-#define FRAME_PIXEL_TO_TEXT_WIDTH(f, width)	  \
-  ((width)					  \
-   - FRAME_SCROLL_BAR_AREA_WIDTH (f)		  \
-   - FRAME_TOTAL_FRINGE_WIDTH (f)		  \
-   - 2 * FRAME_INTERNAL_BORDER_WIDTH (f))
+#define FRAME_PIXEL_TO_TEXT_WIDTH(f, width) (width)
 
-#define FRAME_PIXEL_TO_TEXT_HEIGHT(f, height)		\
-  ((height)						\
-   - FRAME_MARGIN_HEIGHT (f)				\
-   - FRAME_SCROLL_BAR_AREA_HEIGHT (f)			\
-   - 2 * FRAME_INTERNAL_BORDER_WIDTH (f))
+#define FRAME_PIXEL_TO_TEXT_HEIGHT(f, height) \
+  ((height) - FRAME_MARGIN_HEIGHT (f))
 
-#define FRAME_INNER_WIDTH(f)			\
-  (FRAME_PIXEL_WIDTH (f)			\
-   - 2 * FRAME_INTERNAL_BORDER_WIDTH (f))
+#define FRAME_INNER_WIDTH(f) FRAME_PIXEL_WIDTH (f)
 
-#define FRAME_INNER_HEIGHT(f)			\
-  (FRAME_PIXEL_HEIGHT (f)			\
-   - FRAME_MARGIN_HEIGHT (f)			\
-   - 2 * FRAME_INTERNAL_BORDER_WIDTH (f))
-
-/* Value is the smallest width of any character in any font on frame F.  */
-#define FRAME_SMALLEST_CHAR_WIDTH(f)		\
-  FRAME_DISPLAY_INFO (f)->smallest_char_width
-
-/* Value is the smallest height of any font on frame F.  */
-#define FRAME_SMALLEST_FONT_HEIGHT(f)		\
-  FRAME_DISPLAY_INFO (f)->smallest_font_height
+#define FRAME_INNER_HEIGHT(f) \
+  (FRAME_PIXEL_HEIGHT (f) - FRAME_MARGIN_HEIGHT (f))
 
 /***********************************************************************
 				Frame Parameters
@@ -1378,18 +889,6 @@ extern enum internal_border_part frame_internal_border_part (struct frame *f,
 							     int x, int y);
 extern bool frame_ancestor_p (struct frame *af, struct frame *df);
 
-
-/***********************************************************************
-			Multimonitor data
- ***********************************************************************/
-
 INLINE_HEADER_END
-
-/* Suppress -Wsuggest-attribute=const if there are no scroll bars.
-   This is for functions like x_set_horizontal_scroll_bars that have
-   no effect in this case.  */
-#if ! USE_HORIZONTAL_SCROLL_BARS && GNUC_PREREQ (4, 6, 0)
-# pragma GCC diagnostic ignored "-Wsuggest-attribute=const"
-#endif
 
 #endif /* not EMACS_FRAME_H */

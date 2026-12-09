@@ -826,21 +826,16 @@ adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
   new_native_width = ((inhibit_horizontal && inhibit < 5)
 		      ? old_native_width
 		      : max (FRAME_TEXT_TO_PIXEL_WIDTH (f, new_text_width),
-			     min_inner_width
-			     + 2 * FRAME_INTERNAL_BORDER_WIDTH (f)));
-  new_inner_width = new_native_width - 2 * FRAME_INTERNAL_BORDER_WIDTH (f);
+			     min_inner_width));
+  new_inner_width = new_native_width;
   new_text_width = FRAME_PIXEL_TO_TEXT_WIDTH (f, new_native_width);
   new_text_cols = new_text_width / unit_width;
 
   new_native_height = ((inhibit_vertical && inhibit < 5)
 		       ? old_native_height
 		       : max (FRAME_TEXT_TO_PIXEL_HEIGHT (f, new_text_height),
-			      min_inner_height
-			      + FRAME_MARGIN_HEIGHT (f)
-			      + 2 * FRAME_INTERNAL_BORDER_WIDTH (f)));
-  new_inner_height = (new_native_height
-		      - FRAME_MARGIN_HEIGHT (f)
-		      - 2 * FRAME_INTERNAL_BORDER_WIDTH (f));
+			      min_inner_height + FRAME_MARGIN_HEIGHT (f)));
+  new_inner_height = new_native_height - FRAME_MARGIN_HEIGHT (f);
   new_text_height = FRAME_PIXEL_TO_TEXT_HEIGHT (f, new_native_height);
   new_text_lines = new_text_height / unit_height;
 
@@ -953,7 +948,7 @@ adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
 static struct frame *
 allocate_frame (void)
 {
-  return ALLOCATE_ZEROED_PSEUDOVECTOR (struct frame, tool_bar_items,
+  return ALLOCATE_ZEROED_PSEUDOVECTOR (struct frame, tab_bar_items,
 				       PVEC_FRAME);
 }
 
@@ -969,10 +964,6 @@ make_frame (bool mini_p)
   f = allocate_frame ();
   XSETFRAME (frame, f);
 
-  /* Initialize Lisp data.  Note that allocate_frame initializes all
-     Lisp data to nil, so do it only for slots which should not be nil.  */
-  fset_tool_bar_position (f, Qtop);
-
   /* Initialize non-Lisp data.  Note that allocate_frame zeroes out all
      non-Lisp data, so do it only for slots which should not be zero.
      To avoid subtle bugs and for the sake of readability, it's better to
@@ -982,10 +973,6 @@ make_frame (bool mini_p)
   f->garbaged = true;
   f->can_set_window_size = false;
   f->after_make_frame = false;
-  f->tab_bar_redisplayed = false;
-  f->tab_bar_resized = false;
-  f->tool_bar_redisplayed = false;
-  f->tool_bar_resized = false;
   f->column_width = 1;
   f->line_height = 1;
   f->new_width = -1;
@@ -1504,10 +1491,6 @@ affects all frames on the same terminal device.  */)
       if (CONSP (undecorated) && !NILP (XCDR (undecorated)))
 	f->undecorated = true;
 
-      /* Unused at present.  */
-      Lisp_Object no_focus = Fassq (Qno_accept_focus, parms);
-      if (CONSP (no_focus) && !NILP (XCDR (no_focus)))
-	f->no_accept_focus = true;
 
       Lisp_Object no_split = Fassq (Qunsplittable, parms);
       if (CONSP (no_split) && !NILP (XCDR (no_split)))
@@ -2378,11 +2361,6 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
   Vframe_list = delq_no_quit (frame, Vframe_list);
   SET_FRAME_VISIBLE (f, false);
 
-  /* Allow the vector of menu bar contents to be freed in the next
-     garbage collection.  The frame object itself may not be garbage
-     collected until much later, because recent_keys and other data
-     structures can still refer to it.  */
-  fset_menu_bar_vector (f, Qnil);
 
   /* If FRAME's buffer lists contains killed
      buffers, this helps GC to reclaim them.  */
@@ -2625,11 +2603,8 @@ The functions are run with one argument, the frame to be deleted.  */)
 enum internal_border_part
 frame_internal_border_part (struct frame *f, int x, int y)
 {
-  int border = (FRAME_INTERNAL_BORDER_WIDTH (f)
-		? FRAME_INTERNAL_BORDER_WIDTH (f)
-		: (is_tty_child_frame (f) && !FRAME_UNDECORATED (f))
-		? 1
-		: 0);
+  /* Decorated tty child frames have a border of one cell.  */
+  int border = (is_tty_child_frame (f) && !FRAME_UNDECORATED (f)) ? 1 : 0;
   int offset = FRAME_LINE_HEIGHT (f);
   int width = FRAME_PIXEL_WIDTH (f);
   int height = FRAME_PIXEL_HEIGHT (f);
@@ -3906,21 +3881,26 @@ DEFUN ("frame-scroll-bar-width", Fscroll_bar_width, Sscroll_bar_width, 0, 1, 0,
        doc: /* Return scroll bar width of FRAME in pixels.  */)
   (Lisp_Object frame)
 {
-  return make_fixnum (FRAME_SCROLL_BAR_AREA_WIDTH (decode_any_frame (frame)));
+  /* Text terminals have no scroll bars.  */
+  decode_any_frame (frame);
+  return make_fixnum (0);
 }
 
 DEFUN ("frame-scroll-bar-height", Fscroll_bar_height, Sscroll_bar_height, 0, 1, 0,
        doc: /* Return scroll bar height of FRAME in pixels.  */)
   (Lisp_Object frame)
 {
-  return make_fixnum (FRAME_SCROLL_BAR_AREA_HEIGHT (decode_any_frame (frame)));
+  decode_any_frame (frame);
+  return make_fixnum (0);
 }
 
 DEFUN ("frame-fringe-width", Ffringe_width, Sfringe_width, 0, 1, 0,
        doc: /* Return fringe width of FRAME in pixels.  */)
   (Lisp_Object frame)
 {
-  return make_fixnum (FRAME_TOTAL_FRINGE_WIDTH (decode_any_frame (frame)));
+  /* Text terminals have no fringes.  */
+  decode_any_frame (frame);
+  return make_fixnum (0);
 }
 
 DEFUN ("frame-child-frame-border-width", Fframe_child_frame_border_width, Sframe_child_frame_border_width, 0, 1, 0,
@@ -3929,33 +3909,34 @@ DEFUN ("frame-child-frame-border-width", Fframe_child_frame_border_width, Sframe
  internal border width instead.  */)
   (Lisp_Object frame)
 {
-  int width = FRAME_CHILD_FRAME_BORDER_WIDTH (decode_any_frame (frame));
-
-  if (width < 0)
-    return make_fixnum (FRAME_INTERNAL_BORDER_WIDTH (decode_any_frame (frame)));
-  else
-    return make_fixnum (FRAME_CHILD_FRAME_BORDER_WIDTH (decode_any_frame (frame)));
+  /* Text terminals have no internal borders.  */
+  decode_any_frame (frame);
+  return make_fixnum (0);
 }
 
 DEFUN ("frame-internal-border-width", Fframe_internal_border_width, Sframe_internal_border_width, 0, 1, 0,
        doc: /* Return width of FRAME's internal border in pixels.  */)
   (Lisp_Object frame)
 {
-  return make_fixnum (FRAME_INTERNAL_BORDER_WIDTH (decode_any_frame (frame)));
+  decode_any_frame (frame);
+  return make_fixnum (0);
 }
 
 DEFUN ("frame-right-divider-width", Fright_divider_width, Sright_divider_width, 0, 1, 0,
        doc: /* Return width (in pixels) of vertical window dividers on FRAME.  */)
   (Lisp_Object frame)
 {
-  return make_fixnum (FRAME_RIGHT_DIVIDER_WIDTH (decode_any_frame (frame)));
+  /* Text terminals have no window dividers.  */
+  decode_any_frame (frame);
+  return make_fixnum (0);
 }
 
 DEFUN ("frame-bottom-divider-width", Fbottom_divider_width, Sbottom_divider_width, 0, 1, 0,
        doc: /* Return width (in pixels) of horizontal window dividers on FRAME.  */)
   (Lisp_Object frame)
 {
-  return make_fixnum (FRAME_BOTTOM_DIVIDER_WIDTH (decode_any_frame (frame)));
+  decode_any_frame (frame);
+  return make_fixnum (0);
 }
 
 static int
@@ -4140,12 +4121,10 @@ instead.  See 'set-frame-size-and-position'.  */)
   (Lisp_Object frame, Lisp_Object width, Lisp_Object height,
    Lisp_Object x, Lisp_Object y, Lisp_Object gravity)
 {
-  struct frame *f = decode_live_frame (frame);
-
-  if (NILP (gravity))
-    f->win_gravity = 1;
-  else
-    f->win_gravity = check_integer_range (gravity, 0, 10);
+  decode_live_frame (frame);
+  /* Text terminals don't use window gravity; just check it.  */
+  if (!NILP (gravity))
+    check_integer_range (gravity, 0, 10);
 
   Fset_frame_size (frame, width, height, Qt);
 
@@ -4259,16 +4238,10 @@ DEFUN ("frame--set-was-invisible", Fframe__set_was_invisible,
 This function is for internal use only.  */)
   (Lisp_Object frame, Lisp_Object was_invisible)
 {
-  struct frame *f = decode_live_frame (frame);
-
-  f->was_invisible = !NILP (was_invisible);
-
-  return f->was_invisible ? Qt : Qnil;
+  /* Only window systems track this flag.  */
+  decode_live_frame (frame);
+  return NILP (was_invisible) ? Qnil : Qt;
 }
-
-/***********************************************************************
-			Multimonitor data
- ***********************************************************************/
 
 /***********************************************************************
 				Initialization

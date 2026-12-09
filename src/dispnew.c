@@ -752,8 +752,6 @@ shift_glyph_matrix (struct window *w, struct glyph_matrix *matrix, int start, in
 	row->visible_height -= min_y - row->y;
       if (row->y + row->height > max_y)
 	row->visible_height -= row->y + row->height - max_y;
-      if (row->fringe_bitmap_periodic_p)
-	row->redraw_fringe_bitmaps_p = 1;
     }
 }
 
@@ -3835,7 +3833,7 @@ tty_set_cursor (struct frame *f)
 	  /* If we have another row, advance cursor into it.  */
 	  if (row < FRAME_TOTAL_LINES (f) - 1)
 	    {
-	      col = FRAME_LEFT_SCROLL_BAR_COLS (f);
+	      col = 0;
 	      row++;
 	    }
 	  /* Otherwise move it back in range.  */

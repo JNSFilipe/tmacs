@@ -489,7 +489,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "coding.h"
 #include "region-cache.h"
 #include "font.h"
-#include "fontset.h"
 #include "blockinput.h"
 #include "xwidget.h"
 
@@ -1185,7 +1184,6 @@ window_text_bottom_y (struct window *w)
 {
   int height = WINDOW_PIXEL_HEIGHT (w);
 
-  height -= WINDOW_BOTTOM_DIVIDER_WIDTH (w);
 
   if (window_wants_mode_line (w))
     height -= CURRENT_MODE_LINE_HEIGHT (w);
@@ -1204,7 +1202,6 @@ window_box_width (struct window *w, enum glyph_row_area area)
 
   if (!w->pseudo_window_p)
     {
-      width -= WINDOW_RIGHT_DIVIDER_WIDTH (w);
 
       if (area == TEXT_AREA)
 	width -= WINDOW_MARGINS_WIDTH (w);
@@ -1231,7 +1228,6 @@ window_box_height (struct window *w)
 
   eassert (height >= 0);
 
-  height -= WINDOW_BOTTOM_DIVIDER_WIDTH (w);
 
   /* Note: the code below that determines the mode-line/header-line/tab-line
      height is essentially the same as that contained in the macro
@@ -1340,16 +1336,10 @@ window_box_right_offset (struct window *w, enum glyph_row_area area)
 int
 window_box_left (struct window *w, enum glyph_row_area area)
 {
-  struct frame *f = XFRAME (w->frame);
-  int x;
-
   if (w->pseudo_window_p)
-    return FRAME_INTERNAL_BORDER_WIDTH (f);
+    return 0;
 
-  x = (WINDOW_LEFT_PIXEL_EDGE (w)
-       + window_box_left_offset (w, area));
-
-  return x;
+  return WINDOW_LEFT_PIXEL_EDGE (w) + window_box_left_offset (w, area);
 }
 
 
@@ -1497,8 +1487,6 @@ default_line_pixel_height (struct window *w)
 		height += addon;
 	    }
 	}
-      else
-	height += f->extra_line_spacing;
     }
 
   return height;
@@ -2281,9 +2269,7 @@ frame_to_window_pixel_xy (struct window *w, int *x, int *y)
   if (w->pseudo_window_p)
     {
       /* A pseudo-window is always full-width, and starts at the
-	 left edge of the frame, plus a frame border.  */
-      struct frame *f = XFRAME (w->frame);
-      *x -= FRAME_INTERNAL_BORDER_WIDTH (f);
+	 left edge of the frame.  */
       *y = FRAME_TO_WINDOW_PIXEL_Y (w, *y);
     }
   else
@@ -2662,8 +2648,7 @@ init_iterator (struct it *it, struct window *w,
     {
       /* Mode lines, menu bar in terminal frames.  */
       it->first_visible_x = 0;
-      it->last_visible_x =
-	WINDOW_PIXEL_WIDTH (w) - WINDOW_RIGHT_DIVIDER_WIDTH (w);
+      it->last_visible_x = WINDOW_PIXEL_WIDTH (w);
     }
   else
     {
@@ -12962,10 +12947,6 @@ store_mode_line_noprop (const char *string, int field_width, int precision)
 }
 
 /***********************************************************************
-			     Frame Titles
- ***********************************************************************/
-
-/***********************************************************************
 			      Menu Bars
  ***********************************************************************/
 
@@ -13465,10 +13446,6 @@ tty_handle_tab_bar_click (struct frame *f, int x, int y, bool down_p,
 		  prop_idx * TAB_BAR_ITEM_NSLOTS + TAB_BAR_ITEM_ENABLED_P)))
     return Qnil;
 
-  if (down_p)
-    f->last_tab_bar_item = prop_idx;
-  else
-    f->last_tab_bar_item = -1;
 
   caption = Fcopy_sequence (caption);
 
@@ -13486,10 +13463,6 @@ tty_handle_tab_bar_click (struct frame *f, int x, int y, bool down_p,
 }
 
 
-
-/***********************************************************************
-			       Tool-bars
- ***********************************************************************/
 
 /************************************************************************
 			 Horizontal scrolling
@@ -18296,10 +18269,6 @@ try_window (Lisp_Object window, struct text_pos pos, int flags)
 
 
 /************************************************************************
-    Window redisplay reusing current matrix when buffer has not changed
- ************************************************************************/
-
-/************************************************************************
    Window redisplay reusing current matrix when buffer has changed
  ************************************************************************/
 
@@ -22097,7 +22066,6 @@ display_line (struct it *it, int cursor_vpos)
       && (overlay_arrow_string = overlay_arrow_at_row (it, row),
 	  !NILP (overlay_arrow_string)))
     {
-      /* Overlay arrow in window redisplay is a fringe bitmap.  */
       if (STRINGP (overlay_arrow_string))
 	{
 	  short left_margin_glyphs
@@ -22150,11 +22118,6 @@ display_line (struct it *it, int cursor_vpos)
 	      *p_used = p2 - where;
 	    }
 	}
-      else
-	{
-	  eassert (FIXNUMP (overlay_arrow_string));
-	  row->overlay_arrow_bitmap = XFIXNUM (overlay_arrow_string);
-	}
       overlay_arrow_seen = true;
     }
 
@@ -22175,16 +22138,6 @@ display_line (struct it *it, int cursor_vpos)
     = (it->method == GET_FROM_DISPLAY_VECTOR
        && it->ellipsis_p);
 
-  /* Save fringe bitmaps in this row.  */
-  row->left_user_fringe_bitmap = it->left_user_fringe_bitmap;
-  row->left_user_fringe_face_id = it->left_user_fringe_face_id;
-  row->right_user_fringe_bitmap = it->right_user_fringe_bitmap;
-  row->right_user_fringe_face_id = it->right_user_fringe_face_id;
-
-  it->left_user_fringe_bitmap = 0;
-  it->left_user_fringe_face_id = 0;
-  it->right_user_fringe_bitmap = 0;
-  it->right_user_fringe_face_id = 0;
 
 
   /* Maybe set the cursor.  */
@@ -26132,10 +26085,6 @@ pad_mode_line (struct it *it, bool mode_line_p)
 
 
 
-/***********************************************************************
-			     Cursor types
- ***********************************************************************/
-
 /************************************************************************
 			      Mouse Face
  ************************************************************************/
@@ -26807,11 +26756,6 @@ mouse_face_from_buffer_pos (Lisp_Object window,
                                !hlinfo->mouse_face_hidden, -1, 0);
   show_mouse_face (hlinfo, DRAW_MOUSE_FACE, true);
 }
-
-/* The following function is not used anymore (replaced with
-   mouse_face_from_string_pos), but I leave it here for the time
-   being, in case someone would.  */
-
 
 /* Find the positions of the first and the last glyphs in window W's
    current matrix that occlude positions [STARTPOS..ENDPOS) in OBJECT
@@ -27613,10 +27557,6 @@ gui_clear_window_mouse_face (struct window *w)
   unblock_input ();
 }
 
-
-/***********************************************************************
-			   Exposure Events
- ***********************************************************************/
 
 /***********************************************************************
 			    Initialization

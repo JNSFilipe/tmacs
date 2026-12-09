@@ -111,17 +111,8 @@ enum window_part
   ON_RIGHT_FRINGE,
   ON_LEFT_MARGIN,
   ON_RIGHT_MARGIN,
-  ON_VERTICAL_SCROLL_BAR,
-
-  ON_RIGHT_DIVIDER,
-  ON_BOTTOM_DIVIDER
+  ON_VERTICAL_SCROLL_BAR
 };
-
-/* Number of bits allocated to store fringe bitmap numbers.  */
-#define FRINGE_ID_BITS  16
-
-/* Number of bits allocated to store fringe bitmap height.  */
-#define FRINGE_HEIGHT_BITS 8
 
 
 /***********************************************************************
@@ -868,48 +859,6 @@ struct glyph_row
      positions recorded in the glyphs displayed the leftmost and
      rightmost on the screen.  */
   struct text_pos minpos, maxpos;
-
-  /* Non-zero means the overlay arrow bitmap is on this line.
-     -1 means use default overlay arrow bitmap, else
-     it specifies actual fringe bitmap number.  */
-  int overlay_arrow_bitmap;
-
-  /* Left fringe bitmap number (enum fringe_bitmap_type).  */
-  unsigned left_user_fringe_bitmap : FRINGE_ID_BITS;
-
-  /* Right fringe bitmap number (enum fringe_bitmap_type).  */
-  unsigned right_user_fringe_bitmap : FRINGE_ID_BITS;
-
-  /* Left fringe bitmap number (enum fringe_bitmap_type).  */
-  unsigned left_fringe_bitmap : FRINGE_ID_BITS;
-
-  /* Right fringe bitmap number (enum fringe_bitmap_type).  */
-  unsigned right_fringe_bitmap : FRINGE_ID_BITS;
-
-  /* Face of the left fringe glyph.  */
-  unsigned left_user_fringe_face_id : FACE_ID_BITS;
-
-  /* Face of the right fringe glyph.  */
-  unsigned right_user_fringe_face_id : FACE_ID_BITS;
-
-  /* Face of the left fringe glyph.  */
-  unsigned left_fringe_face_id : FACE_ID_BITS;
-
-  /* Face of the right fringe glyph.  */
-  unsigned right_fringe_face_id : FACE_ID_BITS;
-
-  /* Vertical offset of the left fringe bitmap.  */
-  signed left_fringe_offset : FRINGE_HEIGHT_BITS;
-
-  /* Vertical offset of the right fringe bitmap.  */
-  signed right_fringe_offset : FRINGE_HEIGHT_BITS;
-
-  /* True means that at least one of the left and right fringe bitmaps is
-     periodic and thus depends on the y-position of the row.  */
-  bool_bf fringe_bitmap_periodic_p : 1;
-
-  /* True means that we must draw the bitmaps of this row.  */
-  bool_bf redraw_fringe_bitmaps_p : 1;
 
   /* In a desired matrix, true means that this row must be updated.  In a
      current matrix, false means that the row has been invalidated, i.e.
@@ -1865,33 +1814,6 @@ struct bidi_it {
 
 
 /***********************************************************************
-			       Fringes
- ***********************************************************************/
-
-/* Structure used to describe where and how to draw a fringe bitmap.
-   WHICH is the fringe bitmap to draw.  WD and H is the (adjusted)
-   width and height of the bitmap, DH is the height adjustment (if
-   bitmap is periodic).  X and Y are frame coordinates of the area to
-   display the bitmap, DY is relative offset of the bitmap into that
-   area.  BX, NX, BY, NY specifies the area to clear if the bitmap
-   does not fill the entire area.  FACE is the fringe face.  */
-
-struct draw_fringe_bitmap_params
-{
-  int which;  /* enum fringe_bitmap_type */
-  unsigned short *bits;
-  int wd, h, dh;
-  int x, y;
-  int bx, nx, by, ny;
-  bool_bf cursor_p : 1;
-  bool_bf overlay_p : 1;
-  struct face *face;
-};
-
-#define MAX_FRINGE_BITMAPS (1<<FRINGE_ID_BITS)
-
-
-/***********************************************************************
 			    Display Iterator
  ***********************************************************************/
 
@@ -2563,18 +2485,6 @@ struct it
      is in effect, and only in hscrolled windows.  */
   int stretch_adjust;
 
-  /* Left fringe bitmap number (enum fringe_bitmap_type).  */
-  unsigned left_user_fringe_bitmap : FRINGE_ID_BITS;
-
-  /* Right fringe bitmap number (enum fringe_bitmap_type).  */
-  unsigned right_user_fringe_bitmap : FRINGE_ID_BITS;
-
-  /* Face of the left fringe glyph.  */
-  unsigned left_user_fringe_face_id : FACE_ID_BITS;
-
-  /* Face of the right fringe glyph.  */
-  unsigned right_user_fringe_face_id : FACE_ID_BITS;
-
   /* True means we need to reorder bidirectional text for display
      in the visual order.  */
   bool_bf bidi_p : 1;
@@ -2711,10 +2621,6 @@ struct run
 
 
 
-/***********************************************************************
-				Images
- ***********************************************************************/
-
 /***********************************************************************
 				Images
  ***********************************************************************/
@@ -2938,79 +2844,12 @@ enum tab_bar_item_idx
 			       Tool-bars
  ***********************************************************************/
 
-/* Enumeration defining where to find tool-bar item information in
-   tool-bar items vectors stored with frames.  Each tool-bar item
-   occupies TOOL_BAR_ITEM_NSLOTS elements in such a vector.  */
-
-enum tool_bar_item_idx
-{
-  /* The key of the tool-bar item.  Used to remove items when a binding
-     for `undefined' is found.  */
-  TOOL_BAR_ITEM_KEY,
-
-  /* Non-nil if item is enabled.  */
-  TOOL_BAR_ITEM_ENABLED_P,
-
-  /* Non-nil if item is selected (pressed).  */
-  TOOL_BAR_ITEM_SELECTED_P,
-
-  /* Caption.  */
-  TOOL_BAR_ITEM_CAPTION,
-
-  /* Image(s) to display.  This is either a single image specification
-     or a vector of specifications.  */
-  TOOL_BAR_ITEM_IMAGES,
-
-  /* The binding.  */
-  TOOL_BAR_ITEM_BINDING,
-
-  /* Button type.  One of nil (default button), t (a separator),
-     `:radio', or `:toggle'.  The latter two currently do nothing.  */
-  TOOL_BAR_ITEM_TYPE,
-
-  /* Help string.  */
-  TOOL_BAR_ITEM_HELP,
-
-  /* Icon file name of right to left image when an RTL locale is used.  */
-  TOOL_BAR_ITEM_RTL_IMAGE,
-
-  /* Label to show when text labels are enabled.  */
-  TOOL_BAR_ITEM_LABEL,
-
-  /* If we shall show the label only below the icon and not beside it.  */
-  TOOL_BAR_ITEM_VERT_ONLY,
-
-  /* Whether or not this tool bar item is hidden and should cause
-     subsequent items to be displayed on a new line.  */
-  TOOL_BAR_ITEM_WRAP,
-
-  /* Sentinel = number of slots in tool_bar_items occupied by one
-     tool-bar item.  */
-  TOOL_BAR_ITEM_NSLOTS,
-};
-
-
-/* An enumeration for the different images that can be specified
-   for a tool-bar item.  */
-
-enum tool_bar_item_image
-{
-  TOOL_BAR_IMAGE_ENABLED_SELECTED,
-  TOOL_BAR_IMAGE_ENABLED_DESELECTED,
-  TOOL_BAR_IMAGE_DISABLED_SELECTED,
-  TOOL_BAR_IMAGE_DISABLED_DESELECTED
-};
+/* Default values of tool-bar variables, which text terminals don't
+   use but Lisp can still read.  */
 
 #define DEFAULT_TOOL_BAR_LABEL_SIZE 14
-
-/* Default values of the above variables.  */
-
 #define DEFAULT_TOOL_BAR_BUTTON_MARGIN 4
 #define DEFAULT_TOOL_BAR_BUTTON_RELIEF 1
-
-/* The height in pixels of the default tool-bar images.  */
-
-#define DEFAULT_TOOL_BAR_IMAGE_HEIGHT 24
 
 
 /***********************************************************************
@@ -3075,7 +2914,6 @@ int estimate_mode_line_height (struct frame *, enum face_id);
 int move_it_to (struct it *, ptrdiff_t, int, int, int, int);
 void pixel_to_glyph_coords (struct frame *, int, int, int *, int *,
                             NativeRectangle *, bool);
-void remember_mouse_glyph (struct frame *, int, int, NativeRectangle *);
 
 void mark_window_display_accurate (Lisp_Object, bool);
 void redisplay_preserve_echo_area (int);
@@ -3084,8 +2922,6 @@ void init_iterator (struct it *, struct window *, ptrdiff_t,
 ptrdiff_t get_small_narrowing_begv (struct window *, ptrdiff_t);
 ptrdiff_t get_large_narrowing_begv (ptrdiff_t);
 ptrdiff_t get_large_narrowing_zv (ptrdiff_t);
-void init_iterator_to_row_start (struct it *, struct window *,
-                                 struct glyph_row *);
 void start_display (struct it *, struct window *, struct text_pos);
 void move_it_vertically (struct it *, int);
 void move_it_vertically_backward (struct it *, int);
@@ -3095,7 +2931,6 @@ void move_it_in_display_line (struct it *it,
 			      ptrdiff_t to_charpos, int to_x,
 			      enum move_operation_enum op);
 int partial_line_height (struct it *it_origin);
-int frame_mode_line_height (struct frame *);
 extern bool redisplaying_p;
 extern unsigned int redisplay_counter;
 extern bool display_working_on_window_p;
@@ -3106,7 +2941,6 @@ extern Lisp_Object help_echo_string, help_echo_window;
 extern Lisp_Object help_echo_object, previous_help_echo_string;
 extern ptrdiff_t help_echo_pos;
 extern int last_tab_bar_item;
-extern int last_tool_bar_item;
 extern void reseat_at_previous_visible_line_start (struct it *);
 extern Lisp_Object lookup_glyphless_char_display (int, struct it *);
 extern ptrdiff_t compute_display_string_pos (struct text_pos *,
@@ -3130,15 +2964,8 @@ extern void display_tty_menu_item (const char *, int, int, int, int, bool);
 #define TRY_WINDOW_CHECK_MARGINS	(1 << 0)
 #define TRY_WINDOW_IGNORE_FONTS_CHANGE	(1 << 1)
 
-int lookup_fringe_bitmap (Lisp_Object);
-void draw_fringe_bitmap (struct window *, struct glyph_row *, int);
-void draw_row_fringe_bitmaps (struct window *, struct glyph_row *);
-bool draw_window_fringes (struct window *, bool);
-bool update_window_fringes (struct window *, bool);
 
 
-extern int max_used_fringe_bitmap;
-void gui_define_fringe_bitmap (struct frame *, int);
 
 extern unsigned row_hash (struct glyph_row *);
 
@@ -3211,8 +3038,6 @@ bool parse_color_spec (const char *,
 
 Lisp_Object tty_color_name (struct frame *, int);
 void clear_face_cache (bool);
-char *choose_face_font (struct frame *, Lisp_Object *, Lisp_Object,
-                        int *);
 int lookup_named_face (struct window *, struct frame *, Lisp_Object, bool);
 int lookup_basic_face (struct window *, struct frame *, int);
 int lookup_derived_face (struct window *, struct frame *,
@@ -3237,7 +3062,6 @@ extern char unspecified_fg[], unspecified_bg[];
 
 /* Defined in xmenu.c.  */
 
-int popup_activated (void);
 
 /* Defined in dispnew.c.  */
 

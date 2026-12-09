@@ -87,9 +87,9 @@ fileio.o: fileio.c window.h buffer.h systime.h $(INTERVALS_H) character.h \
 filelock.o: filelock.c buffer.h character.h coding.h systime.h composite.h \
    ../lib/unistd.h lisp.h globals.h $(config_h)
 font.o: font.c dispextern.h frame.h window.h ccl.h character.h charset.h \
-   font.h lisp.h globals.h $(config_h) buffer.h composite.h fontset.h
+   font.h lisp.h globals.h $(config_h) buffer.h composite.h
 frame.o: frame.c window.h frame.h termhooks.h commands.h keyboard.h \
-   blockinput.h atimer.h systime.h buffer.h character.h fontset.h font.h    \
+   blockinput.h atimer.h systime.h buffer.h character.h font.h    \
    dispextern.h termchar.h coding.h \
    composite.h lisp.h globals.h $(config_h) termhooks.h ccl.h
 gnutls.o: gnutls.c gnutls.h process.h ../lib/unistd.h \
@@ -164,12 +164,12 @@ window.o: window.c indent.h commands.h frame.h window.h buffer.h termchar.h \
 xdisp.o: xdisp.c macros.h commands.h process.h indent.h buffer.h \
    coding.h termchar.h frame.h window.h disptab.h termhooks.h character.h \
    charset.h lisp.h $(config_h) keyboard.h $(INTERVALS_H) region-cache.h \
-   composite.h fontset.h ccl.h \
+   composite.h ccl.h \
    blockinput.h atimer.h systime.h keymap.h font.h globals.h termopts.h \
    ../lib/unistd.h gnutls.h
 xfaces.o: xfaces.c frame.h buffer.h blockinput.h \
    window.h character.h charset.h composite.h atimer.h	\
-   systime.h keyboard.h fontset.h coding.h ccl.h \
+   systime.h keyboard.h coding.h ccl.h \
    $(INTERVALS_H) termchar.h termhooks.h font.h \
    lisp.h globals.h $(config_h)
 menu.o: menu.c lisp.h keyboard.h keymap.h frame.h termhooks.h blockinput.h \

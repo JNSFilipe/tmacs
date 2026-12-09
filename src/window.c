@@ -1037,8 +1037,7 @@ window_body_height (struct window *w, enum window_body_unit pixelwise)
   int height = (w->pixel_height
 		- WINDOW_TAB_LINE_HEIGHT (w)
 		- WINDOW_HEADER_LINE_HEIGHT (w)
-		- WINDOW_MODE_LINE_HEIGHT (w)
-		- WINDOW_BOTTOM_DIVIDER_WIDTH (w));
+		- WINDOW_MODE_LINE_HEIGHT (w));
 
   /* Don't return a negative value.  */
   return max (height, 0);
@@ -1053,9 +1052,8 @@ window_body_width (struct window *w, enum window_body_unit pixelwise)
   /* On text terminals, pixels, canonical characters and remapped
      characters are all one column wide.  */
   int width = (w->pixel_width
-	       - WINDOW_RIGHT_DIVIDER_WIDTH (w)
 	       /* A vertical bar is either 1 or 0.  */
-	       - (!WINDOW_RIGHTMOST_P (w) && !WINDOW_RIGHT_DIVIDER_WIDTH (w))
+	       - !WINDOW_RIGHTMOST_P (w)
 	       - WINDOW_MARGINS_WIDTH (w));
 
   /* Don't return a negative value.  */
@@ -1170,7 +1168,9 @@ DEFUN ("window-right-divider-width", Fwindow_right_divider_width,
 WINDOW must be a live window and defaults to the selected one.  */)
   (Lisp_Object window)
 {
-  return make_fixnum (WINDOW_RIGHT_DIVIDER_WIDTH (decode_live_window (window)));
+  /* Text terminals have no window dividers.  */
+  decode_live_window (window);
+  return make_fixnum (0);
 }
 
 DEFUN ("window-bottom-divider-width", Fwindow_bottom_divider_width,
@@ -1179,7 +1179,8 @@ DEFUN ("window-bottom-divider-width", Fwindow_bottom_divider_width,
 WINDOW must be a live window and defaults to the selected one.  */)
   (Lisp_Object window)
 {
-  return make_fixnum (WINDOW_BOTTOM_DIVIDER_WIDTH (decode_live_window (window)));
+  decode_live_window (window);
+  return make_fixnum (0);
 }
 
 DEFUN ("window-scroll-bar-width", Fwindow_scroll_bar_width,
@@ -1254,10 +1255,6 @@ window so that the location of point moves off-window.  */)
 
 /* Test if the character at column X, row Y is within window W.
    If it is not, return ON_NOTHING;
-   if it is on the window's vertical divider, return
-      ON_RIGHT_DIVIDER;
-   if it is on the window's horizontal divider, return
-      ON_BOTTOM_DIVIDER;
    if it is in the window's text area, return ON_TEXT;
    if it is on the window's modeline, return ON_MODE_LINE;
    if it is on the border between the window and its right sibling,
@@ -1291,25 +1288,11 @@ coordinates_in_window (register struct window *w, int x, int y)
   if (y < top_y || y >= bottom_y || x < left_x || x >= right_x)
     return ON_NOTHING;
 
-  /* On the horizontal window divider (which prevails the vertical
-     divider)?  */
-  if (WINDOW_BOTTOM_DIVIDER_WIDTH (w) > 0
-      && y >= (bottom_y - WINDOW_BOTTOM_DIVIDER_WIDTH (w))
-      && y <= bottom_y)
-    return ON_BOTTOM_DIVIDER;
-  /* On vertical window divider?  */
-  else if (!WINDOW_RIGHTMOST_P (w)
-	   && WINDOW_RIGHT_DIVIDER_WIDTH (w) > 0
-	   && x >= right_x - WINDOW_RIGHT_DIVIDER_WIDTH (w)
-	   && x <= right_x)
-    return ON_RIGHT_DIVIDER;
   /* On the mode or header/tab line?   */
-  else if ((window_wants_mode_line (w)
-	    && y >= (bottom_y
-		     - CURRENT_MODE_LINE_HEIGHT (w)
-		     - WINDOW_BOTTOM_DIVIDER_WIDTH (w))
-	    && y <= bottom_y - WINDOW_BOTTOM_DIVIDER_WIDTH (w)
-	    && (part = ON_MODE_LINE))
+  if ((window_wants_mode_line (w)
+       && y >= bottom_y - CURRENT_MODE_LINE_HEIGHT (w)
+       && y <= bottom_y
+       && (part = ON_MODE_LINE))
 	   || (window_wants_tab_line (w)
 	       && y < top_y + CURRENT_TAB_LINE_HEIGHT (w)
 	       && (part = ON_TAB_LINE))
@@ -1323,9 +1306,7 @@ coordinates_in_window (register struct window *w, int x, int y)
       /* If it's at the right end of the mode/header line, say it's on
 	 the vertical line, to be able to resize windows
 	 horizontally.  */
-      if (WINDOW_RIGHT_DIVIDER_WIDTH (w) == 0
-	  && !WINDOW_RIGHTMOST_P (w)
-	  && eabs (x - right_x) < grabbable_width)
+      if (!WINDOW_RIGHTMOST_P (w) && eabs (x - right_x) < grabbable_width)
 	return ON_VERTICAL_BORDER;
       else
 	return part;
@@ -1341,7 +1322,7 @@ coordinates_in_window (register struct window *w, int x, int y)
   else
     {
       left_x = WINDOW_LEFT_PIXEL_EDGE (w);
-      right_x = WINDOW_BOX_RIGHT_PIXEL_EDGE (w) - 1;
+      right_x = WINDOW_RIGHT_PIXEL_EDGE (w) - 1;
     }
 
   /* Outside any interesting column?  */
@@ -1357,11 +1338,10 @@ coordinates_in_window (register struct window *w, int x, int y)
   /* Need to say "x > right_x" rather than >=, since on character
      terminals, the vertical line's x coordinate is right_x.  */
   if (!w->pseudo_window_p
-	   && WINDOW_RIGHT_DIVIDER_WIDTH (w) == 0
-	   && !WINDOW_RIGHTMOST_P (w)
-	   /* Why check ux if we are not the rightmost window?  Also
-	      shouldn't a pseudo window always be rightmost?  */
-	   && x > right_x - ux)
+      && !WINDOW_RIGHTMOST_P (w)
+      /* Why check ux if we are not the rightmost window?  Also
+	 shouldn't a pseudo window always be rightmost?  */
+      && x > right_x - ux)
     return ON_VERTICAL_BORDER;
 
   if (x < text_left)
@@ -1419,8 +1399,8 @@ If they are in the windows's left or right marginal areas, `left-margin'\n\
   ly = Fcdr (coordinates);
   CHECK_NUMBER (lx);
   CHECK_NUMBER (ly);
-  x = FRAME_PIXEL_X_FROM_CANON_X (f, lx) + FRAME_INTERNAL_BORDER_WIDTH (f);
-  y = FRAME_PIXEL_Y_FROM_CANON_Y (f, ly) + FRAME_INTERNAL_BORDER_WIDTH (f);
+  x = FRAME_PIXEL_X_FROM_CANON_X (f, lx);
+  y = FRAME_PIXEL_Y_FROM_CANON_Y (f, ly);
 
   switch (coordinates_in_window (w, x, y))
     {
@@ -1462,12 +1442,6 @@ If they are in the windows's left or right marginal areas, `left-margin'\n\
     case ON_VERTICAL_SCROLL_BAR:
       /* Historically we are supposed to return nil in this case.  */
       return Qnil;
-
-    case ON_RIGHT_DIVIDER:
-      return Qright_divider;
-
-    case ON_BOTTOM_DIVIDER:
-      return Qbottom_divider;
 
     default:
       emacs_abort ();
@@ -1568,10 +1542,8 @@ function returns nil.  */)
   CHECK_NUMBER (y);
 
   return window_from_coordinates (f,
-				  (FRAME_PIXEL_X_FROM_CANON_X (f, x)
-				   + FRAME_INTERNAL_BORDER_WIDTH (f)),
-				  (FRAME_PIXEL_Y_FROM_CANON_Y (f, y)
-				   + FRAME_INTERNAL_BORDER_WIDTH (f)),
+				  FRAME_PIXEL_X_FROM_CANON_X (f, x),
+				  FRAME_PIXEL_Y_FROM_CANON_Y (f, y),
 				  0, false, false, false);
 }
 
@@ -6848,13 +6820,8 @@ struct save_window_data
     int change_stamp;
     /* We should be able to do without the following two.  */
     int frame_cols, frame_lines;
-    /* These three should get eventually replaced by their pixel
-       counterparts.  */
-    int frame_menu_bar_lines, frame_tab_bar_lines, frame_tool_bar_lines;
+    int frame_menu_bar_lines, frame_tab_bar_lines;
     int frame_text_width, frame_text_height;
-    /* These are currently unused.  We need them as soon as we convert
-       to pixels.  */
-    int frame_menu_bar_height, frame_tab_bar_height, frame_tool_bar_height;
   } GCALIGNED_STRUCT;
 
 /* This is saved as a Lisp_Vector.  */
@@ -7603,12 +7570,10 @@ saved by this function.  */)
   data->frame_lines = FRAME_LINES (f);
   data->frame_menu_bar_lines = FRAME_MENU_BAR_LINES (f);
   data->frame_tab_bar_lines = FRAME_TAB_BAR_LINES (f);
-  data->frame_tool_bar_lines = FRAME_TOOL_BAR_LINES (f);
+
   data->frame_text_width = FRAME_TEXT_WIDTH (f);
   data->frame_text_height = FRAME_TEXT_HEIGHT (f);
-  data->frame_menu_bar_height = FRAME_MENU_BAR_HEIGHT (f);
-  data->frame_tab_bar_height = FRAME_TAB_BAR_HEIGHT (f);
-  data->frame_tool_bar_height = FRAME_TOOL_BAR_HEIGHT (f);
+
   data->selected_frame = selected_frame;
   data->current_window = FRAME_SELECTED_WINDOW (f);
   XSETBUFFER (data->f_current_buffer, current_buffer);

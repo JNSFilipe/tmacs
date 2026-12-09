@@ -606,20 +606,6 @@ wset_next_buffers (struct window *w, Lisp_Object val)
    == (WINDOW_PIXEL_WIDTH					\
        (XWINDOW (FRAME_ROOT_WINDOW (WINDOW_XFRAME (W))))))
 
-/* Width of right divider of window W.  */
-#define WINDOW_RIGHT_DIVIDER_WIDTH(W)				\
-  (WINDOW_RIGHTMOST_P (W)					\
-   ? 0 : FRAME_RIGHT_DIVIDER_WIDTH (WINDOW_XFRAME (W)))
-
-/* Width of bottom divider of window W.  */
-#define WINDOW_BOTTOM_DIVIDER_WIDTH(W)					\
-  (((WINDOW_BOTTOMMOST_P (W)						\
-     && NILP ((XWINDOW (FRAME_ROOT_WINDOW				\
-			(WINDOW_XFRAME (W))))->next))			\
-    || EQ ((W)->prev, FRAME_ROOT_WINDOW (WINDOW_XFRAME (W)))		\
-    || (W)->pseudo_window_p)						\
-   ? 0 : FRAME_BOTTOM_DIVIDER_WIDTH (WINDOW_XFRAME (W)))
-
 /* Return the canonical frame column at which window W starts.
    This includes a left-hand scroll bar, if any.  */
 #define WINDOW_LEFT_EDGE_COL(W) (W)->left_col
@@ -655,12 +641,6 @@ wset_next_buffers (struct window *w, Lisp_Object val)
    This includes a mode line, if any.  */
 #define WINDOW_BOTTOM_PIXEL_EDGE(W) \
   (WINDOW_TOP_PIXEL_EDGE (W) + WINDOW_PIXEL_HEIGHT (W))
-
-/* Return the pixel value before which the text in window W ends.  This
-   is different from the `RIGHT_EDGE' because it does not include the
-   window-separating divider on the right edge.  */
-#define WINDOW_BOX_RIGHT_PIXEL_EDGE(W)		\
-  (WINDOW_RIGHT_PIXEL_EDGE (W) - WINDOW_RIGHT_DIVIDER_WIDTH (W))
 
 /* Widths of marginal areas in columns.  */
 #define WINDOW_LEFT_MARGIN_COLS(W) (W->left_margin_cols)
@@ -712,17 +692,13 @@ wset_next_buffers (struct window *w, Lisp_Object val)
 #define WINDOW_TAB_LINE_LINES(W)	\
   window_wants_tab_line (W)
 
-/* Pixel height of window W without mode line and bottom divider.  */
+/* Pixel height of window W without mode line.  */
 #define WINDOW_BOX_HEIGHT_NO_MODE_LINE(W)	\
-  (WINDOW_PIXEL_HEIGHT (W)			\
-   - WINDOW_BOTTOM_DIVIDER_WIDTH (W)		\
-   - WINDOW_MODE_LINE_HEIGHT (W))
+  (WINDOW_PIXEL_HEIGHT (W) - WINDOW_MODE_LINE_HEIGHT (W))
 
-/* Pixel height of window W without mode and header/tab line and bottom
-   divider.  */
+/* Pixel height of window W without mode and header/tab line.  */
 #define WINDOW_BOX_TEXT_HEIGHT(W)	\
   (WINDOW_PIXEL_HEIGHT (W)		\
-   - WINDOW_BOTTOM_DIVIDER_WIDTH (W)	\
    - WINDOW_MODE_LINE_HEIGHT (W)	\
    - WINDOW_HEADER_LINE_HEIGHT (W)	\
    - WINDOW_TAB_LINE_HEIGHT (W))

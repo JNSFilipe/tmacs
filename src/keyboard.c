@@ -4949,20 +4949,6 @@ make_lispy_position (struct frame *f, Lisp_Object x, Lisp_Object y,
 	  dy = yret = wy;
 	}
 
-      else if (part == ON_RIGHT_DIVIDER)
-	{
-	  posn = Qright_divider;
-	  width = WINDOW_RIGHT_DIVIDER_WIDTH (w);
-	  dx = xret = wx;
-	  dy = yret = wy;
-	}
-      else if (part == ON_BOTTOM_DIVIDER)
-	{
-	  posn = Qbottom_divider;
-	  width = WINDOW_BOTTOM_DIVIDER_WIDTH (w);
-	  dx = xret = wx;
-	  dy = yret = wy;
-	}
 
       /* For clicks in the text area, fringes, margins, or vertical
 	 scroll bar, call buffer_posn_from_coords to extract TEXTPOS,
@@ -5025,17 +5011,6 @@ make_lispy_position (struct frame *f, Lisp_Object x, Lisp_Object y,
       XSETFRAME (window_or_frame, f);
       xret = mx;
       yret = my;
-
-      if (FRAME_LIVE_P (f)
-	  && NILP (posn)
-	  && FRAME_INTERNAL_BORDER_WIDTH (f) > 0
-	  && !NILP (get_frame_param (f, Qdrag_internal_border)))
-	{
-	  enum internal_border_part part
-	    = frame_internal_border_part (f, xret, yret);
-
-	  posn = builtin_lisp_symbol (internal_border_parts[part]);
-	}
     }
   else
     {
@@ -5054,16 +5029,6 @@ make_lispy_position (struct frame *f, Lisp_Object x, Lisp_Object y,
 				     make_fixnum (yret)),
 			      Fcons (INT_TO_INTEGER (t),
 				     extra_info))));
-}
-
-/* Return non-zero if F is a GUI frame that uses some toolkit-managed
-   menu bar.  This really means that Emacs draws and manages the menu
-   bar as part of its normal display, and therefore can compute its
-   geometry.  */
-static bool
-toolkit_menubar_in_use (struct frame *f)
-{
-  return false;
 }
 
 static void
@@ -5309,60 +5274,51 @@ make_lispy_event (struct input_event *event)
 	      return Qnil;
 
 	    /* EVENT->x and EVENT->y are frame-relative pixel
-	       coordinates at this place.  Under old redisplay, COLUMN
-	       and ROW are set to frame relative glyph coordinates
-	       which are then used to determine whether this click is
-	       in a menu (non-toolkit version).  */
-	    if (!toolkit_menubar_in_use (f))
+	       coordinates at this place.  COLUMN and ROW are set to
+	       frame relative glyph coordinates which are then used to
+	       determine whether this click is in a menu.  */
+	    pixel_to_glyph_coords (f, XFIXNUM (event->x), XFIXNUM (event->y),
+				   &column, &row, NULL, 1);
+
+	    /* Clicks on the menu bar are ordinary button events in the
+	       event buffer.  Distinguish them, and invoke the menu.  */
+	    if (row >= 0 && row < FRAME_MENU_BAR_LINES (f)
+		&& (event->modifiers & down_modifier))
 	      {
-		  pixel_to_glyph_coords (f, XFIXNUM (event->x), XFIXNUM (event->y),
-					 &column, &row, NULL, 1);
+		Lisp_Object items, item;
 
-		/* In the non-toolkit version, clicks on the menu bar
-		   are ordinary button events in the event buffer.
-		   Distinguish them, and invoke the menu.
-
-		   (In the toolkit version, the toolkit handles the
-		   menu bar and Emacs doesn't know about it until
-		   after the user makes a selection.)  */
-		if (row >= 0 && row < FRAME_MENU_BAR_LINES (f)
-		    && (event->modifiers & down_modifier))
+		/* Find the menu bar item under `column'.  */
+		item = Qnil;
+		items = FRAME_MENU_BAR_ITEMS (f);
+		for (i = 0; i < ASIZE (items); i += 4)
 		  {
-		    Lisp_Object items, item;
-
-		    /* Find the menu bar item under `column'.  */
-		    item = Qnil;
-		    items = FRAME_MENU_BAR_ITEMS (f);
-		    for (i = 0; i < ASIZE (items); i += 4)
+		    Lisp_Object pos, string;
+		    string = AREF (items, i + 1);
+		    pos = AREF (items, i + 3);
+		    if (NILP (string))
+		      break;
+		    if (column >= XFIXNUM (pos)
+			&& column < XFIXNUM (pos) + SCHARS (string))
 		      {
-			Lisp_Object pos, string;
-			string = AREF (items, i + 1);
-			pos = AREF (items, i + 3);
-			if (NILP (string))
-			  break;
-			if (column >= XFIXNUM (pos)
-			    && column < XFIXNUM (pos) + SCHARS (string))
-			  {
-			    item = AREF (items, i);
-			    break;
-			  }
+			item = AREF (items, i);
+			break;
 		      }
-
-		    /* Don't generate a menu bar event if ITEM is
-		       nil.  */
-		    if (NILP (item))
-		      return Qnil;
-
-		    /* Elisp manual 2.4b says (x y) are window
-		       relative but code says they are
-		       frame-relative.  */
-		    position = list4 (event->frame_or_window,
-				      Qmenu_bar,
-				      Fcons (event->x, event->y),
-				      INT_TO_INTEGER (event->timestamp));
-
-		    return list2 (item, position);
 		  }
+
+		/* Don't generate a menu bar event if ITEM is
+		   nil.  */
+		if (NILP (item))
+		  return Qnil;
+
+		/* Elisp manual 2.4b says (x y) are window
+		   relative but code says they are
+		   frame-relative.  */
+		position = list4 (event->frame_or_window,
+				  Qmenu_bar,
+				  Fcons (event->x, event->y),
+				  INT_TO_INTEGER (event->timestamp));
+
+		return list2 (item, position);
 	      }
 
 	    position = make_lispy_position (f, event->x, event->y,
@@ -8339,505 +8295,6 @@ append_tab_bar_item (void)
   vcopy (tab_bar_items_vector, ntab_bar_items,
 	 xvector_contents (tab_bar_item_properties), TAB_BAR_ITEM_NSLOTS);
   ntab_bar_items += TAB_BAR_ITEM_NSLOTS;
-}
-
-
-
-
-
-/***********************************************************************
-			       Tool-bars
- ***********************************************************************/
-
-/* A vector holding tool bar items while they are parsed in function
-   tool_bar_items. Each item occupies TOOL_BAR_ITEM_NSCLOTS elements
-   in the vector.  */
-
-static Lisp_Object tool_bar_items_vector;
-
-/* A vector holding the result of parse_tool_bar_item.  Layout is like
-   the one for a single item in tool_bar_items_vector.  */
-
-static Lisp_Object tool_bar_item_properties;
-
-/* Next free index in tool_bar_items_vector.  */
-
-static int ntool_bar_items;
-
-/* Function prototypes.  */
-
-static void init_tool_bar_items (Lisp_Object);
-static void process_tool_bar_item (Lisp_Object, Lisp_Object, Lisp_Object,
-				   void *);
-static bool parse_tool_bar_item (Lisp_Object, Lisp_Object);
-static void append_tool_bar_item (void);
-
-
-/* Return a vector of tool bar items for keymaps currently in effect.
-   Reuse vector REUSE if non-nil.  Return in *NITEMS the number of
-   tool bar items found.  */
-
-Lisp_Object
-tool_bar_items (Lisp_Object reuse, int *nitems)
-{
-  Lisp_Object *maps;
-  Lisp_Object mapsbuf[3];
-  ptrdiff_t nmaps, i;
-  Lisp_Object oquit;
-  Lisp_Object *tmaps;
-  USE_SAFE_ALLOCA;
-
-  *nitems = 0;
-
-  /* In order to build the menus, we need to call the keymap
-     accessors.  They all call maybe_quit.  But this function is called
-     during redisplay, during which a quit is fatal.  So inhibit
-     quitting while building the menus.  We do this instead of
-     specbind because (1) errors will clear it anyway and (2) this
-     avoids risk of specpdl overflow.  */
-  oquit = Vinhibit_quit;
-  Vinhibit_quit = Qt;
-
-  /* Initialize tool_bar_items_vector and protect it from GC.  */
-  init_tool_bar_items (reuse);
-
-  /* Build list of keymaps in maps.  Set nmaps to the number of maps
-     to process.  */
-
-  /* Should overriding-terminal-local-map and overriding-local-map apply?  */
-  if (!NILP (Voverriding_local_map_menu_flag)
-      && !NILP (Voverriding_local_map))
-    {
-      /* Yes, use them (if non-nil) as well as the global map.  */
-      maps = mapsbuf;
-      nmaps = 0;
-      if (!NILP (KVAR (current_kboard, Voverriding_terminal_local_map)))
-	maps[nmaps++] = KVAR (current_kboard, Voverriding_terminal_local_map);
-      if (!NILP (Voverriding_local_map))
-	maps[nmaps++] = Voverriding_local_map;
-    }
-  else
-    {
-      /* No, so use major and minor mode keymaps and keymap property.
-	 Note that tool-bar bindings in the local-map and keymap
-	 properties may not work reliably, as they are only
-	 recognized when the tool-bar (or mode-line) is updated,
-	 which does not normally happen after every command.  */
-      ptrdiff_t nminor = current_minor_maps (NULL, &tmaps);
-      SAFE_NALLOCA (maps, 1, nminor + 4);
-      nmaps = 0;
-      Lisp_Object tem = KVAR (current_kboard, Voverriding_terminal_local_map);
-      if (!NILP (tem) && !NILP (Voverriding_local_map_menu_flag))
-	maps[nmaps++] = tem;
-      if (tem = get_local_map (PT, current_buffer, Qkeymap), !NILP (tem))
-	maps[nmaps++] = tem;
-      if (nminor != 0)
-	{
-	  memcpy (maps + nmaps, tmaps, nminor * sizeof (maps[0]));
-	  nmaps += nminor;
-	}
-      maps[nmaps++] = get_local_map (PT, current_buffer, Qlocal_map);
-    }
-
-  /* Add global keymap at the end.  */
-  maps[nmaps++] = current_global_map;
-
-  /* Process maps in reverse order and look up in each map the prefix
-     key `tool-bar'.  */
-  for (i = nmaps - 1; i >= 0; --i)
-    if (!NILP (maps[i]))
-      {
-	Lisp_Object keymap;
-
-	keymap = get_keymap (access_keymap (maps[i], Qtool_bar, 1, 0), 0, 1);
-	if (CONSP (keymap))
-	  map_keymap (keymap, process_tool_bar_item, Qnil, NULL, 1);
-      }
-
-  Vinhibit_quit = oquit;
-  *nitems = ntool_bar_items / TOOL_BAR_ITEM_NSLOTS;
-  SAFE_FREE ();
-  return tool_bar_items_vector;
-}
-
-
-/* Process the definition of KEY which is DEF.  */
-
-static void
-process_tool_bar_item (Lisp_Object key, Lisp_Object def, Lisp_Object data, void *args)
-{
-  int i;
-
-  if (EQ (def, Qundefined))
-    {
-      /* If a map has an explicit `undefined' as definition,
-	 discard any previously made item.  */
-      for (i = 0; i < ntool_bar_items; i += TOOL_BAR_ITEM_NSLOTS)
-	{
-	  Lisp_Object *v = XVECTOR (tool_bar_items_vector)->contents + i;
-
-	  if (EQ (key, v[TOOL_BAR_ITEM_KEY]))
-	    {
-	      if (ntool_bar_items > i + TOOL_BAR_ITEM_NSLOTS)
-		memmove (v, v + TOOL_BAR_ITEM_NSLOTS,
-			 ((ntool_bar_items - i - TOOL_BAR_ITEM_NSLOTS)
-			  * word_size));
-	      ntool_bar_items -= TOOL_BAR_ITEM_NSLOTS;
-	      break;
-	    }
-	}
-    }
-  else if (parse_tool_bar_item (key, def))
-    /* Append a new tool bar item to tool_bar_items_vector.  Accept
-       more than one definition for the same key.  */
-    append_tool_bar_item ();
-}
-
-/* Access slot with index IDX of vector tool_bar_item_properties.  */
-#define PROP(IDX) AREF (tool_bar_item_properties, IDX)
-static void
-set_prop (ptrdiff_t idx, Lisp_Object val)
-{
-  ASET (tool_bar_item_properties, idx, val);
-}
-
-
-/* Parse a tool bar item specification ITEM for key KEY and return the
-   result in tool_bar_item_properties.  Value is false if ITEM is
-   invalid.
-
-   ITEM is a list `(menu-item CAPTION BINDING PROPS...)'.
-
-   CAPTION is the caption of the item,  If it's not a string, it is
-   evaluated to get a string.
-
-   BINDING is the tool bar item's binding.  Tool-bar items with keymaps
-   as binding are currently ignored.
-
-   The following properties are recognized:
-
-   - `:enable FORM'.
-
-   FORM is evaluated and specifies whether the tool bar item is
-   enabled or disabled.
-
-   - `:visible FORM'
-
-   FORM is evaluated and specifies whether the tool bar item is visible.
-
-   - `:filter FUNCTION'
-
-   FUNCTION is invoked with one parameter `(quote BINDING)'.  Its
-   result is stored as the new binding.
-
-   - `:button (TYPE SELECTED)'
-
-   TYPE must be one of `:radio' or `:toggle'.  SELECTED is evaluated
-   and specifies whether the button is selected (pressed) or not.
-
-   - `:image IMAGES'
-
-   IMAGES is either a single image specification or a vector of four
-   image specifications.  See enum tool_bar_item_images.
-
-   - `:help HELP-STRING'.
-
-   Gives a help string to display for the tool bar item.
-
-   - `:label LABEL-STRING'.
-
-   A text label to show with the tool bar button if labels are
-   enabled.
-
-   - `:wrap WRAP'
-
-   WRAP specifies whether to hide this item but display subsequent
-   tool bar items on a new line.  */
-
-static bool
-parse_tool_bar_item (Lisp_Object key, Lisp_Object item)
-{
-  Lisp_Object filter = Qnil;
-  Lisp_Object caption;
-  int i;
-  bool have_label;
-  bool is_wrap;
-
-  have_label = false;
-  is_wrap = false;
-
-  /* Definition looks like `(menu-item CAPTION BINDING PROPS...)'.
-     Rule out items that aren't lists, don't start with
-     `menu-item' or whose rest following `tool-bar-item' is not a
-     list.  */
-  if (!CONSP (item))
-    return 0;
-
-  /* As an exception, allow old-style menu separators.  */
-  if (STRINGP (XCAR (item)))
-    item = list1 (XCAR (item));
-  else if (!EQ (XCAR (item), Qmenu_item)
-	   || (item = XCDR (item), !CONSP (item)))
-    return 0;
-
-  /* Create tool_bar_item_properties vector if necessary.  Reset it to
-     defaults.  */
-  if (VECTORP (tool_bar_item_properties))
-    {
-      for (i = 0; i < TOOL_BAR_ITEM_NSLOTS; ++i)
-	set_prop (i, Qnil);
-    }
-  else
-    tool_bar_item_properties = make_nil_vector (TOOL_BAR_ITEM_NSLOTS);
-
-  /* Set defaults.  */
-  set_prop (TOOL_BAR_ITEM_KEY, key);
-  set_prop (TOOL_BAR_ITEM_ENABLED_P, Qt);
-
-  /* Get the caption of the item.  If the caption is not a string,
-     evaluate it to get a string.  If we don't get a string, skip this
-     item.  */
-  caption = XCAR (item);
-  if (!STRINGP (caption))
-    {
-      caption = menu_item_eval_property (caption);
-      if (!STRINGP (caption))
-	return 0;
-    }
-  set_prop (TOOL_BAR_ITEM_CAPTION, caption);
-
-  /* If the rest following the caption is not a list, the menu item is
-     either a separator, or invalid.  */
-  item = XCDR (item);
-  if (!CONSP (item))
-    {
-      if (menu_separator_name_p (SSDATA (caption)))
-	{
-	  set_prop (TOOL_BAR_ITEM_TYPE, Qt);
-	  /* If we use build_desired_tool_bar_string to render the
-	     tool bar, the separator is rendered as an image.  */
-	  set_prop (TOOL_BAR_ITEM_IMAGES,
-		    (menu_item_eval_property
-		     (Vtool_bar_separator_image_expression)));
-	  set_prop (TOOL_BAR_ITEM_ENABLED_P, Qnil);
-	  set_prop (TOOL_BAR_ITEM_SELECTED_P, Qnil);
-	  set_prop (TOOL_BAR_ITEM_CAPTION, Qnil);
-	  return 1;
-	}
-      return 0;
-    }
-
-  /* Store the binding.  */
-  set_prop (TOOL_BAR_ITEM_BINDING, XCAR (item));
-  item = XCDR (item);
-
-  /* Ignore cached key binding, if any.  */
-  if (CONSP (item) && CONSP (XCAR (item)))
-    item = XCDR (item);
-
-  /* Process the rest of the properties.  */
-  FOR_EACH_TAIL (item)
-    {
-      Lisp_Object ikey = XCAR (item);
-      item = XCDR (item);
-      if (!CONSP (item))
-	break;
-      Lisp_Object value = XCAR (item);
-
-      if (EQ (ikey, QCenable))
-	{
-	  /* `:enable FORM'.  */
-	  if (!NILP (Venable_disabled_menus_and_buttons))
-	    set_prop (TOOL_BAR_ITEM_ENABLED_P, Qt);
-	  else
-	    set_prop (TOOL_BAR_ITEM_ENABLED_P, value);
-	}
-      else if (EQ (ikey, QCvisible))
-	{
-	  /* `:visible FORM'.  If got a visible property and that
-	     evaluates to nil then ignore this item.  */
-	  if (NILP (menu_item_eval_property (value)))
-	    return 0;
-	}
-      else if (EQ (ikey, QChelp))
-        /* `:help HELP-STRING'.  */
-        set_prop (TOOL_BAR_ITEM_HELP, value);
-      else if (EQ (ikey, QCvert_only))
-        /* `:vert-only t/nil'.  */
-        set_prop (TOOL_BAR_ITEM_VERT_ONLY, value);
-      else if (EQ (ikey, QClabel))
-        {
-          const char *bad_label = "!!?GARBLED ITEM?!!";
-          /* `:label LABEL-STRING'.  */
-          set_prop (TOOL_BAR_ITEM_LABEL,
-		    STRINGP (value) ? value : build_string (bad_label));
-          have_label = true;
-        }
-      else if (EQ (ikey, QCfilter))
-	/* ':filter FORM'.  */
-	filter = value;
-      else if (EQ (ikey, QCbutton) && CONSP (value))
-	{
-	  /* `:button (TYPE . SELECTED)'.  */
-	  Lisp_Object type, selected;
-
-	  type = XCAR (value);
-	  selected = XCDR (value);
-	  if (EQ (type, QCtoggle) || EQ (type, QCradio))
-	    {
-	      set_prop (TOOL_BAR_ITEM_SELECTED_P, selected);
-	      set_prop (TOOL_BAR_ITEM_TYPE, type);
-	    }
-	}
-      else if (EQ (ikey, QCimage)
-	       && (CONSP (value)
-		   || (VECTORP (value) && ASIZE (value) == 4)))
-	/* Value is either a single image specification or a vector
-	   of 4 such specifications for the different button states.  */
-	set_prop (TOOL_BAR_ITEM_IMAGES, value);
-      else if (EQ (ikey, QCrtl))
-        /* ':rtl STRING' */
-	set_prop (TOOL_BAR_ITEM_RTL_IMAGE, value);
-      else if (EQ (ikey, QCwrap))
-	{
-	  /* This specifies whether the tool bar item should be hidden
-	     but cause subsequent items to be displayed on a new
-	     line.  */
-	  set_prop (TOOL_BAR_ITEM_WRAP, value);
-	  is_wrap = !NILP (value);
-	}
-    }
-
-
-  if (!have_label)
-    {
-      /* Try to make one from caption and key.  */
-      Lisp_Object tkey = PROP (TOOL_BAR_ITEM_KEY);
-      Lisp_Object tcapt = PROP (TOOL_BAR_ITEM_CAPTION);
-      const char *label = SYMBOLP (tkey) ? SSDATA (SYMBOL_NAME (tkey)) : "";
-      const char *capt = STRINGP (tcapt) ? SSDATA (tcapt) : "";
-      ptrdiff_t max_lbl_size =
-	2 * max (0, min (tool_bar_max_label_size, STRING_BYTES_BOUND / 2)) + 1;
-      char *buf = xmalloc (max_lbl_size);
-      Lisp_Object new_lbl;
-      ptrdiff_t caption_len = strnlen (capt, max_lbl_size);
-
-      if (0 < caption_len && caption_len < max_lbl_size)
-        {
-          strcpy (buf, capt);
-          while (caption_len > 0 && buf[caption_len - 1] == '.')
-            caption_len--;
-	  buf[caption_len] = '\0';
-	  label = capt = buf;
-        }
-
-      ptrdiff_t label_len = strnlen (label, max_lbl_size);
-      if (0 < label_len && label_len < max_lbl_size)
-        {
-          ptrdiff_t j;
-          if (label != buf)
-	    strcpy (buf, label);
-
-          for (j = 0; buf[j] != '\0'; ++j)
-	    if (buf[j] == '-')
-	      buf[j] = ' ';
-          label = buf;
-        }
-      else
-	label = "";
-
-      new_lbl = Fupcase_initials (build_string (label));
-      if (SCHARS (new_lbl) <= tool_bar_max_label_size)
-        set_prop (TOOL_BAR_ITEM_LABEL, new_lbl);
-      else
-        set_prop (TOOL_BAR_ITEM_LABEL, empty_unibyte_string);
-      xfree (buf);
-    }
-
-  /* If got a filter apply it on binding.  */
-  if (!NILP (filter))
-    set_prop (TOOL_BAR_ITEM_BINDING,
-	      (menu_item_eval_property
-	       (list2 (filter,
-		       list2 (Qquote,
-			      PROP (TOOL_BAR_ITEM_BINDING))))));
-
-  /* See if the binding is a keymap.  Give up if it is.  */
-  if (CONSP (get_keymap (PROP (TOOL_BAR_ITEM_BINDING), 0, 1)))
-    return 0;
-
-  /* If the menu item is actually a line wrap, make sure it isn't
-     visible or enabled.  */
-
-  if (is_wrap)
-    set_prop (TOOL_BAR_ITEM_ENABLED_P, Qnil);
-
-  /* If there is a key binding, add it to the help, which will be
-     displayed as a tooltip for this entry. */
-  Lisp_Object binding = PROP (TOOL_BAR_ITEM_BINDING);
-  Lisp_Object keys = Fwhere_is_internal (binding, Qnil, Qt, Qnil, Qnil);
-  if (!NILP (keys))
-    {
-      AUTO_STRING (beg, "  (");
-      AUTO_STRING (end, ")");
-      Lisp_Object orig = PROP (TOOL_BAR_ITEM_HELP);
-      Lisp_Object desc = Fkey_description (keys, Qnil);
-
-      if (NILP (orig))
-        orig = PROP (TOOL_BAR_ITEM_CAPTION);
-
-      set_prop (TOOL_BAR_ITEM_HELP, CALLN (Fconcat, orig, beg, desc, end));
-    }
-
-  /* Enable or disable selection of item.  */
-  if (!EQ (PROP (TOOL_BAR_ITEM_ENABLED_P), Qt))
-    set_prop (TOOL_BAR_ITEM_ENABLED_P,
-	      menu_item_eval_property (PROP (TOOL_BAR_ITEM_ENABLED_P)));
-
-  /* Handle radio buttons or toggle boxes.  */
-  if (!NILP (PROP (TOOL_BAR_ITEM_SELECTED_P)))
-    set_prop (TOOL_BAR_ITEM_SELECTED_P,
-	      menu_item_eval_property (PROP (TOOL_BAR_ITEM_SELECTED_P)));
-
-  return 1;
-
-#undef PROP
-}
-
-
-/* Initialize tool_bar_items_vector.  REUSE, if non-nil, is a vector
-   that can be reused.  */
-
-static void
-init_tool_bar_items (Lisp_Object reuse)
-{
-  if (VECTORP (reuse))
-    tool_bar_items_vector = reuse;
-  else
-    tool_bar_items_vector = make_nil_vector (64);
-  ntool_bar_items = 0;
-}
-
-
-/* Append parsed tool bar item properties from
-   tool_bar_item_properties */
-
-static void
-append_tool_bar_item (void)
-{
-  ptrdiff_t incr
-    = (ntool_bar_items
-       - (ASIZE (tool_bar_items_vector) - TOOL_BAR_ITEM_NSLOTS));
-
-  /* Enlarge tool_bar_items_vector if necessary.  */
-  if (incr > 0)
-    tool_bar_items_vector = larger_vector (tool_bar_items_vector, incr, -1);
-
-  /* Append entries from tool_bar_item_properties to the end of
-     tool_bar_items_vector.  */
-  vcopy (tool_bar_items_vector, ntool_bar_items,
-	 xvector_contents (tool_bar_item_properties), TOOL_BAR_ITEM_NSLOTS);
-  ntool_bar_items += TOOL_BAR_ITEM_NSLOTS;
 }
 
 
@@ -12020,10 +11477,6 @@ This is effective only in `noninteractive' sessions.  */);
   staticpro (&tab_bar_items_vector);
   tab_bar_items_vector = Qnil;
 
-  staticpro (&tool_bar_item_properties);
-  tool_bar_item_properties = Qnil;
-  staticpro (&tool_bar_items_vector);
-  tool_bar_items_vector = Qnil;
 
   DEFSYM (Qtimer_event_handler, "timer-event-handler");
 

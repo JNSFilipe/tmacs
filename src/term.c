@@ -5254,33 +5254,19 @@ tty_frame_geometry (Lisp_Object frame, Lisp_Object attribute)
   int native_right = outer_right;
   int native_bottom = outer_bottom;
 
-  int internal_border_width = FRAME_INTERNAL_BORDER_WIDTH (f);
-  int inner_left = native_left + internal_border_width;
-  int inner_top = native_top + internal_border_width;
-  int inner_right = native_right - internal_border_width;
-  int inner_bottom = native_bottom - internal_border_width;
+  /* Text terminals have no internal borders and no tool bar.  */
+  int inner_left = native_left;
+  int inner_top = native_top;
+  int inner_right = native_right;
+  int inner_bottom = native_bottom;
 
   int menu_bar_height = FRAME_MENU_BAR_HEIGHT (f);
   inner_top += menu_bar_height;
   int menu_bar_width = menu_bar_height ? native_width : 0;
 
   int tab_bar_height = FRAME_TAB_BAR_HEIGHT (f);
-  int tab_bar_width = (tab_bar_height
-		       ? native_width - 2 * internal_border_width
-		       : 0);
+  int tab_bar_width = tab_bar_height ? native_width : 0;
   inner_top += tab_bar_height;
-
-  int tool_bar_height = FRAME_TOOL_BAR_HEIGHT (f);
-  int tool_bar_width = (tool_bar_height
-			? native_width - 2 * internal_border_width
-			: 0);
-
-  /* Subtract or add to the inner dimensions based on the tool bar
-     position.  */
-  if (EQ (FRAME_TOOL_BAR_POSITION (f), Qtop))
-    inner_top += tool_bar_height;
-  else
-    inner_bottom -= tool_bar_height;
 
   /* Construct list.  */
   if (EQ (attribute, Qouter_edges))
@@ -5308,12 +5294,10 @@ tty_frame_geometry (Lisp_Object frame, Lisp_Object attribute)
 			Fcons (make_fixnum (tab_bar_width),
 			       make_fixnum (tab_bar_height))),
 		 Fcons (Qtool_bar_external, Qnil),
-		 Fcons (Qtool_bar_position, FRAME_TOOL_BAR_POSITION (f)),
+		 Fcons (Qtool_bar_position, Qtop),
 		 Fcons (Qtool_bar_size,
-			Fcons (make_fixnum (tool_bar_width),
-			       make_fixnum (tool_bar_height))),
-		 Fcons (Qinternal_border_width,
-			make_fixnum (internal_border_width)));
+			Fcons (make_fixnum (0), make_fixnum (0))),
+		 Fcons (Qinternal_border_width, make_fixnum (0)));
 }
 
 DEFUN ("tty-frame-geometry", Ftty_frame_geometry, Stty_frame_geometry, 0, 1, 0,

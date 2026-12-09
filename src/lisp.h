@@ -4207,7 +4207,6 @@ extern void syms_of_cmds (void);
 /* Defined in coding.c.  */
 extern Lisp_Object detect_coding_system (const unsigned char *, ptrdiff_t,
                                          ptrdiff_t, bool, bool, Lisp_Object);
-extern void init_coding (void);
 extern void init_coding_once (void);
 extern void syms_of_coding (void);
 extern bool string_ascii_p (Lisp_Object);
@@ -4293,11 +4292,8 @@ extern Lisp_Object fmod_float (Lisp_Object x, Lisp_Object y);
 extern void syms_of_floatfns (void);
 
 /* Defined in fringe.c.  */
-extern void syms_of_fringe (void);
-extern void init_fringe (void);
 
 /* Defined in image.c.  */
-extern int x_bitmap_mask (struct frame *, ptrdiff_t);
 extern void syms_of_image (void);
 
 /* Defined in image.c.  */
@@ -4373,7 +4369,6 @@ extern void clear_message_stack (void);
 extern void setup_echo_area_for_printing (bool);
 extern bool push_message (void);
 extern void pop_message_unwind (void);
-extern Lisp_Object restore_message_unwind (Lisp_Object);
 extern void restore_message (void);
 extern Lisp_Object current_message (void);
 extern void clear_message (bool, bool);
@@ -4407,7 +4402,6 @@ extern bool pos_visible_p (struct window *, ptrdiff_t, int *,
 extern void syms_of_sqlite (void);
 
 /* Defined in xsettings.c.  */
-extern void syms_of_xsettings (void);
 
 /* Defined in vm-limit.c.  */
 extern void memory_warnings (void *, void (*warnfun) (const char *));
@@ -4466,7 +4460,6 @@ flush_stack_call_func (void (*func) (void *arg), void *arg)
 
 extern void garbage_collect (void);
 extern void maybe_garbage_collect (void);
-extern bool maybe_garbage_collect_eagerly (EMACS_INT factor);
 extern const char *pending_malloc_warning;
 extern Lisp_Object zero_vector;
 extern EMACS_INT consing_until_gc;
@@ -4695,8 +4688,6 @@ extern void temp_output_buffer_setup (const char *);
 extern int print_level;
 extern void print_error_message (Lisp_Object, Lisp_Object, const char *,
 				 Lisp_Object);
-extern Lisp_Object internal_with_output_to_temp_buffer
-        (const char *, Lisp_Object (*) (Lisp_Object), Lisp_Object);
 #define FLOAT_TO_STRING_BUFSIZE 350
 extern int float_to_string (char *, double);
 extern void init_print_once (void);
@@ -4929,7 +4920,6 @@ extern bool disable_line_numbers_overlay_at_eob (void);
 extern AVOID nsberror (Lisp_Object);
 extern void adjust_overlays_for_insert (ptrdiff_t, ptrdiff_t, bool);
 extern void adjust_overlays_for_delete (ptrdiff_t, ptrdiff_t);
-extern void fix_start_end_in_overlays (ptrdiff_t, ptrdiff_t);
 extern void report_overlay_modification (Lisp_Object, Lisp_Object, bool,
                                          Lisp_Object, Lisp_Object, Lisp_Object);
 extern bool overlay_touches_p (ptrdiff_t);
@@ -4973,7 +4963,6 @@ extern AVOID report_file_errno (const char *, Lisp_Object, int);
 extern AVOID report_file_error (const char *, Lisp_Object);
 extern AVOID report_file_notify_error (const char *, Lisp_Object);
 extern Lisp_Object file_attribute_errno (Lisp_Object, int);
-extern bool internal_delete_file (Lisp_Object);
 extern Lisp_Object check_emacs_readlinkat (int, Lisp_Object, char const *);
 extern bool file_directory_p (Lisp_Object);
 extern bool file_accessible_directory_p (Lisp_Object);
@@ -5077,7 +5066,6 @@ extern sigjmp_buf return_to_command_loop;
 #endif
 extern Lisp_Object menu_bar_items (Lisp_Object);
 extern Lisp_Object tab_bar_items (Lisp_Object, int *);
-extern Lisp_Object tool_bar_items (Lisp_Object, int *);
 extern void discard_mouse_events (void);
 #if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
 void handle_input_available_signal (int);
@@ -5237,7 +5225,6 @@ extern void report_interval_modification (Lisp_Object, Lisp_Object);
 extern void syms_of_menu (void);
 
 /* Defined in xmenu.c.  */
-extern void syms_of_xmenu (void);
 
 /* Defined in termchar.h.  */
 struct tty_display_info;

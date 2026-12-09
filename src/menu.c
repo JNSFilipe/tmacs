@@ -35,13 +35,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 #include "menu.h"
 
-/* Return non-zero if menus can handle radio and toggle buttons.  */
-static bool
-have_boxes (void)
-{
-  return 0;
-}
-
 Lisp_Object menu_items;
 
 /* Whether the global vars defined here are already in use.
@@ -206,14 +199,11 @@ single_keymap_panes (Lisp_Object keymap, Lisp_Object pane_name,
 
   push_menu_pane (pane_name, prefix);
 
-  if (!have_boxes ())
-    {
-      /* Remember index for first item in this pane so we can go back
-	 and add a prefix when (if) we see the first button.  After
-	 that, notbuttons is set to 0, to mark that we have seen a
-	 button and all non button items need a prefix.  */
-      skp.notbuttons = menu_items_used;
-    }
+  /* Remember index for first item in this pane so we can go back
+     and add a prefix when (if) we see the first button.  After
+     that, notbuttons is set to 0, to mark that we have seen a
+     button and all non button items need a prefix.  */
+  skp.notbuttons = menu_items_used;
 
   map_keymap_canonical (keymap, single_menu_item, Qnil, &skp);
 
@@ -266,71 +256,68 @@ single_menu_item (Lisp_Object key, Lisp_Object item, Lisp_Object dummy, void *sk
 
   /* Simulate radio buttons and toggle boxes by putting a prefix in
      front of them.  */
-  if (!have_boxes ())
+  char const *prefix = 0;
+  Lisp_Object type = AREF (item_properties, ITEM_PROPERTY_TYPE);
+  if (!NILP (type))
     {
-      char const *prefix = 0;
-      Lisp_Object type = AREF (item_properties, ITEM_PROPERTY_TYPE);
-      if (!NILP (type))
-	{
-	  Lisp_Object selected
-	    = AREF (item_properties, ITEM_PROPERTY_SELECTED);
+      Lisp_Object selected
+	= AREF (item_properties, ITEM_PROPERTY_SELECTED);
 
-	  if (skp->notbuttons)
-	    /* The first button. Line up previous items in this menu.  */
+      if (skp->notbuttons)
+	/* The first button. Line up previous items in this menu.  */
+	{
+	  int idx = skp->notbuttons; /* Index for first item this menu.  */
+	  int submenu = 0;
+	  Lisp_Object tem;
+	  while (idx < menu_items_used)
 	    {
-	      int idx = skp->notbuttons; /* Index for first item this menu.  */
-	      int submenu = 0;
-	      Lisp_Object tem;
-	      while (idx < menu_items_used)
+	      tem
+		= AREF (menu_items, idx + MENU_ITEMS_ITEM_NAME);
+	      if (NILP (tem))
 		{
-		  tem
-		    = AREF (menu_items, idx + MENU_ITEMS_ITEM_NAME);
-		  if (NILP (tem))
-		    {
-		      idx++;
-		      submenu++;		/* Skip sub menu.  */
-		    }
-		  else if (EQ (tem, Qlambda))
-		    {
-		      idx++;
-		      submenu--;		/* End sub menu.  */
-		    }
-		  else if (EQ (tem, Qt))
-		    idx += 3;		/* Skip new pane marker. */
-		  else if (EQ (tem, Qquote))
-		    idx++;		/* Skip a left, right divider. */
-		  else
-		    {
-		      if (!submenu && SREF (tem, 0) != '\0'
-			  && SREF (tem, 0) != '-')
-			{
-			  AUTO_STRING (spaces, "    ");
-			  ASET (menu_items, idx + MENU_ITEMS_ITEM_NAME,
-				concat2 (spaces, tem));
-			}
-		      idx += MENU_ITEMS_ITEM_LENGTH;
-		    }
+		  idx++;
+		  submenu++;		/* Skip sub menu.  */
 		}
-	      skp->notbuttons = 0;
+	      else if (EQ (tem, Qlambda))
+		{
+		  idx++;
+		  submenu--;		/* End sub menu.  */
+		}
+	      else if (EQ (tem, Qt))
+		idx += 3;		/* Skip new pane marker. */
+	      else if (EQ (tem, Qquote))
+		idx++;		/* Skip a left, right divider. */
+	      else
+		{
+		  if (!submenu && SREF (tem, 0) != '\0'
+		      && SREF (tem, 0) != '-')
+		    {
+		      AUTO_STRING (spaces, "    ");
+		      ASET (menu_items, idx + MENU_ITEMS_ITEM_NAME,
+			    concat2 (spaces, tem));
+		    }
+		  idx += MENU_ITEMS_ITEM_LENGTH;
+		}
 	    }
-
-	  /* Calculate prefix, if any, for this item.  */
-	  if (EQ (type, QCtoggle))
-	    prefix = NILP (selected) ? "[ ] " : "[X] ";
-	  else if (EQ (type, QCradio))
-	    prefix = NILP (selected) ? "( ) " : "(*) ";
+	  skp->notbuttons = 0;
 	}
-      /* Not a button. If we have earlier buttons, then we need a prefix.  */
-      else if (!skp->notbuttons && SREF (item_string, 0) != '\0'
-	       && SREF (item_string, 0) != '-')
-	prefix = "    ";
 
-      if (prefix)
-	{
-	  AUTO_STRING_WITH_LEN (prefix_obj, prefix, 4);
-	  item_string = concat2 (prefix_obj, item_string);
-	}
-  }
+      /* Calculate prefix, if any, for this item.  */
+      if (EQ (type, QCtoggle))
+	prefix = NILP (selected) ? "[ ] " : "[X] ";
+      else if (EQ (type, QCradio))
+	prefix = NILP (selected) ? "( ) " : "(*) ";
+    }
+  /* Not a button. If we have earlier buttons, then we need a prefix.  */
+  else if (!skp->notbuttons && SREF (item_string, 0) != '\0'
+	   && SREF (item_string, 0) != '-')
+    prefix = "    ";
+
+  if (prefix)
+    {
+      AUTO_STRING_WITH_LEN (prefix_obj, prefix, 4);
+      item_string = concat2 (prefix_obj, item_string);
+    }
 
   if (is_tty_frame (XFRAME (Vmenu_updating_frame))
       && !NILP (map))

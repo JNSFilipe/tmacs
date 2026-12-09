@@ -704,7 +704,6 @@ extern Lisp_Object font_style_symbolic (Lisp_Object font,
 
 extern bool font_match_p (Lisp_Object spec, Lisp_Object font);
 
-extern Lisp_Object font_get_frame (Lisp_Object font_object);
 
 extern void font_clear_prop (Lisp_Object *attrs,
                              enum font_property_index prop);
@@ -719,9 +718,6 @@ extern int font_parse_xlfd (char *name, ptrdiff_t len, Lisp_Object font);
 extern char *font_dynamic_unparse_xlfd (Lisp_Object, int);
 extern ptrdiff_t font_unparse_xlfd (Lisp_Object, int, char *, int);
 
-extern Lisp_Object font_range (ptrdiff_t, ptrdiff_t, ptrdiff_t *,
-			       struct window *, struct face *,
-			       Lisp_Object, int);
 
 extern Lisp_Object font_put_extra (Lisp_Object font, Lisp_Object prop,
                                    Lisp_Object val);
