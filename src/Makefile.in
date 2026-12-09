@@ -99,6 +99,14 @@ NANOSLEEP_LIB=@NANOSLEEP_LIB@
 QCOPY_ACL_LIB=@QCOPY_ACL_LIB@
 TIMER_TIME_LIB=@TIMER_TIME_LIB@
 
+## Image libraries.
+LIBIMAGE=@LIBTIFF@ @LIBJPEG@ @LIBPNG@ @LIBGIF@ @WEBP_LIBS@
+PNG_CFLAGS=@PNG_CFLAGS@
+JPEG_CFLAGS=@JPEG_CFLAGS@
+TIFF_CFLAGS=@TIFF_CFLAGS@
+GIF_CFLAGS=@GIF_CFLAGS@
+WEBP_CFLAGS=@WEBP_CFLAGS@
+
 DBUS_CFLAGS = @DBUS_CFLAGS@
 DBUS_LIBS = @DBUS_LIBS@
 ## dbusbind.o if HAVE_DBUS, else empty.
@@ -211,7 +219,8 @@ EMACS_CFLAGS=-Demacs $(MYCPPFLAGS) -I. -I$(srcdir) \
   $(LIBSYSTEMD_CFLAGS) $(TREE_SITTER_CFLAGS) \
   $(LIBGNUTLS_CFLAGS) $(NOTIFY_CFLAGS) \
   $(WERROR_CFLAGS) $(SQLITE3_CFLAGS) \
-  $(LIBGMP_CFLAGS) $(LIBSELINUX_CFLAGS)
+  $(LIBGMP_CFLAGS) $(LIBSELINUX_CFLAGS) \
+  $(PNG_CFLAGS) $(JPEG_CFLAGS) $(TIFF_CFLAGS) $(GIF_CFLAGS) $(WEBP_CFLAGS)
 ALL_CFLAGS = $(EMACS_CFLAGS) $(WARN_CFLAGS) $(CFLAGS)
 
 .SUFFIXES: .c
@@ -220,7 +229,7 @@ ALL_CFLAGS = $(EMACS_CFLAGS) $(WARN_CFLAGS) $(CFLAGS)
 
 base_obj = dispnew.o frame.o scroll.o xdisp.o menu.o window.o                \
 	charset.o coding.o category.o ccl.o character.o chartab.o bidi.o       \
-	$(CM_OBJ) term.o terminal.o xfaces.o $(DBUS_OBJ)                       \
+	$(CM_OBJ) term.o terminal.o xfaces.o image.o $(DBUS_OBJ)               \
 	emacs.o keyboard.o macros.o keymap.o sysdep.o 			       \
 	bignum.o buffer.o filelock.o insdel.o marker.o 			       \
 	minibuf.o fileio.o dired.o 					       \
@@ -311,7 +320,7 @@ export LISP_PRELOADED = ${shortlisp}
 lisp = $(addprefix ${lispsource}/,${shortlisp})
 
 ## Construct full set of libraries to be linked.
-LIBES = $(LIBS) $(LIBSOUND) \
+LIBES = $(LIBS) $(LIBSOUND) $(LIBIMAGE) \
    $(LIB_ACL) $(CLOCK_TIME_LIB) $(NANOSLEEP_LIB) $(QCOPY_ACL_LIB) \
    $(EUIDACCESS_LIBGEN) $(TIMER_TIME_LIB) $(DBUS_LIBS) \
    $(LIB_EXECINFO) $(LIBXML2_LIBS) $(LIBGPM) $(LIBS_SYSTEM) \

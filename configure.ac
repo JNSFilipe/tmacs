@@ -365,6 +365,11 @@ fi
 
 dnl _ON results in a '--without' option in the --help output, so
 dnl the help text should refer to "don't compile", etc.
+OPTION_DEFAULT_IFAVAILABLE([gif],[compile with GIF image support])
+OPTION_DEFAULT_IFAVAILABLE([jpeg],[compile with JPEG image support])
+OPTION_DEFAULT_IFAVAILABLE([png],[compile with PNG image support])
+OPTION_DEFAULT_IFAVAILABLE([tiff],[compile with TIFF image support])
+OPTION_DEFAULT_IFAVAILABLE([webp],[compile with WebP image support])
 OPTION_DEFAULT_ON([sqlite3],[don't compile with sqlite3 support])
 OPTION_DEFAULT_ON([lcms2],[don't compile with Little CMS support])
 OPTION_DEFAULT_ON([libsystemd],[don't compile with libsystemd support])
@@ -1761,6 +1766,152 @@ esac
 REAL_CFLAGS="$CFLAGS"
 REAL_CPPFLAGS="$CPPFLAGS"
 REAL_LIBS="$LIBS"
+
+### Image libraries.  Images are displayed on terminals that support
+### a graphics protocol.  Each library is used when it is found, and
+### its image type is unavailable otherwise.
+
+### Use -lpng if available, unless '--with-png=no'.
+HAVE_PNG=no
+LIBPNG=
+PNG_CFLAGS=
+if test "${with_png}" != no; then
+  EMACS_CHECK_MODULES([PNG], [libpng >= 1.0.0])
+  if test $HAVE_PNG = yes; then
+    LIBPNG=$PNG_LIBS
+  fi
+fi
+if test $HAVE_PNG = yes; then
+  AC_DEFINE([HAVE_PNG], [1], [Define to 1 if you have the png library.])
+fi
+AC_SUBST([LIBPNG])
+AC_SUBST([PNG_CFLAGS])
+
+### Use -ljpeg if available, unless '--with-jpeg=no'.
+HAVE_JPEG=no
+LIBJPEG=
+JPEG_CFLAGS=
+if test "${with_jpeg}" != no; then
+  EMACS_CHECK_MODULES([JPEG], [libjpeg])
+  if test $HAVE_JPEG = yes; then
+    LIBJPEG=$JPEG_LIBS
+  else
+    AC_CACHE_CHECK([for jpeglib 6b or later],
+      [emacs_cv_jpeglib],
+      [OLD_LIBS=$LIBS
+       for emacs_cv_jpeglib in yes -ljpeg no; do
+	 case $emacs_cv_jpeglib in
+	   yes) ;;
+	   no) break;;
+	   *) LIBS="$LIBS $emacs_cv_jpeglib";;
+	 esac
+	 AC_LINK_IFELSE(
+	   [AC_LANG_PROGRAM(
+	      [[#undef HAVE_STDLIB_H /* Avoid config.h/jpeglib.h collision.  */
+		#include <stdio.h> /* jpeglib.h needs FILE and size_t.  */
+		#include <jpeglib.h>
+		#include <jerror.h>
+		char verify[JPEG_LIB_VERSION < 62 ? -1 : 1];
+		struct jpeg_decompress_struct cinfo;
+	      ]],
+	      [[
+		jpeg_create_decompress (&cinfo);
+		WARNMS (&cinfo, JWRN_JPEG_EOF);
+		jpeg_destroy_decompress (&cinfo);
+	      ]])],
+	   [emacs_link_ok=yes],
+	   [emacs_link_ok=no])
+	 LIBS=$OLD_LIBS
+	 test $emacs_link_ok = yes && break
+       done])
+    if test "$emacs_cv_jpeglib" != no; then
+      HAVE_JPEG=yes
+      test "$emacs_cv_jpeglib" != yes && LIBJPEG=$emacs_cv_jpeglib
+    fi
+  fi
+fi
+if test $HAVE_JPEG = yes; then
+  AC_DEFINE([HAVE_JPEG], [1],
+    [Define to 1 if you have the jpeg library (typically -ljpeg).])
+fi
+AC_SUBST([LIBJPEG])
+AC_SUBST([JPEG_CFLAGS])
+
+### Use -ltiff if available, unless '--with-tiff=no'.
+HAVE_TIFF=no
+LIBTIFF=
+TIFF_CFLAGS=
+if test "${with_tiff}" != no; then
+  EMACS_CHECK_MODULES([TIFF], [libtiff-4])
+  if test $HAVE_TIFF = yes; then
+    LIBTIFF=$TIFF_LIBS
+  else
+    AC_CHECK_HEADER([tiffio.h],
+      [tifflibs="-lz -lm"
+      # At least one tiff package requires the jpeg library.
+      if test "${HAVE_JPEG}" = yes; then tifflibs="-ljpeg $tifflibs"; fi
+      AC_CHECK_LIB([tiff], [TIFFGetVersion], [HAVE_TIFF=yes], [],
+	[$tifflibs])])
+    test $HAVE_TIFF = yes && LIBTIFF=-ltiff
+  fi
+fi
+if test $HAVE_TIFF = yes; then
+  AC_DEFINE([HAVE_TIFF], [1],
+    [Define to 1 if you have the tiff library (-ltiff).])
+fi
+AC_SUBST([LIBTIFF])
+AC_SUBST([TIFF_CFLAGS])
+
+### Use -lgif if available, unless '--with-gif=no'.
+HAVE_GIF=no
+GIF_CFLAGS=
+LIBGIF=
+if test "${with_gif}" != no; then
+  AC_CHECK_HEADER([gif_lib.h],
+    [AC_CHECK_LIB([gif], [GifMakeMapObject], [HAVE_GIF=yes])])
+  test $HAVE_GIF = yes && LIBGIF=-lgif
+fi
+if test $HAVE_GIF = yes; then
+  AC_DEFINE([HAVE_GIF], [1], [Define to 1 if you have a gif library.])
+fi
+AC_SUBST([LIBGIF])
+AC_SUBST([GIF_CFLAGS])
+
+### Use -lwebp if available, unless '--with-webp=no'.
+HAVE_WEBP=no
+if test "${with_webp}" != no; then
+  WEBP_REQUIRED=0.6.0
+  # Definitions from webp/decode.h are in libwebp, and those from
+  # webp/demux.h in libwebpdemux, which depends on libwebp.
+  WEBP_MODULE="libwebpdemux >= $WEBP_REQUIRED libwebp >= $WEBP_REQUIRED"
+
+  EMACS_CHECK_MODULES([WEBP], [$WEBP_MODULE])
+
+  # If for some reason we still don't have functions from
+  # webp/decode.h, try libwebpdecoder as well, which is the
+  # decoder-only subset of libwebp (bug#61988, bug#66221).
+
+  OLD_CFLAGS=$CFLAGS
+  OLD_LIBS=$LIBS
+  CFLAGS="$CFLAGS $WEBP_CFLAGS"
+  LIBS="$WEBP_LIBS $LIBS"
+
+  AC_CHECK_FUNC([WebPDecodeRGBA], [],
+    [WEBP_MODULE="libwebpdemux >= $WEBP_REQUIRED"
+     WEBP_MODULE="$WEBP_MODULE libwebpdecoder >= $WEBP_REQUIRED"
+     HAVE_WEBP=no
+     AS_UNSET([WEBP_LIBS])
+     AS_UNSET([WEBP_CFLAGS])
+     EMACS_CHECK_MODULES([WEBP], [$WEBP_MODULE])])
+
+  CFLAGS=$OLD_CFLAGS
+  LIBS=$OLD_LIBS
+fi
+if test $HAVE_WEBP = yes; then
+  AC_DEFINE([HAVE_WEBP], [1], [Define to 1 if using libwebp.])
+fi
+AC_SUBST([WEBP_CFLAGS])
+AC_SUBST([WEBP_LIBS])
 
 ### Use -lsqlite3 if available, unless '--with-sqlite3=no'
 HAVE_SQLITE3=no
@@ -3770,9 +3921,9 @@ Configured for '${canonical}'.
 #### Please respect alphabetical ordering when making additions.
 optsep=
 emacs_config_features=
-for opt in ACL DBUS GLIB GMP GNUTLS GPM LCMS2 LIBSELINUX LIBSYSTEMD LIBXML2 \
- MODULES NATIVE_COMP NOTIFY PDUMPER SECCOMP SOUND SQLITE3 THREADS \
- TREE_SITTER UNEXEC ZLIB; do
+for opt in ACL DBUS GIF GLIB GMP GNUTLS GPM JPEG LCMS2 LIBSELINUX LIBSYSTEMD \
+ LIBXML2 MODULES NATIVE_COMP NOTIFY PDUMPER PNG SECCOMP SOUND SQLITE3 THREADS \
+ TIFF TREE_SITTER UNEXEC WEBP ZLIB; do
 
     case $opt in
       PDUMPER) val=${with_pdumper} ;;
@@ -3801,7 +3952,12 @@ done
 AC_DEFINE_UNQUOTED([EMACS_CONFIG_FEATURES], ["${emacs_config_features}"],
   [Summary of some of the main features enabled by configure.])
 
-AS_ECHO(["  Does Emacs use -lsqlite3?                               ${HAVE_SQLITE3}
+AS_ECHO(["  Does Emacs use -ljpeg?                                  ${HAVE_JPEG}
+  Does Emacs use -ltiff?                                  ${HAVE_TIFF}
+  Does Emacs use a gif library?                           ${HAVE_GIF} ${LIBGIF}
+  Does Emacs use a png library?                           ${HAVE_PNG} ${LIBPNG}
+  Does Emacs use -lwebp?                                  ${HAVE_WEBP}
+  Does Emacs use -lsqlite3?                               ${HAVE_SQLITE3}
   Does Emacs use -llcms2?                                 ${HAVE_LCMS2}
   Does Emacs support sound?                               ${HAVE_SOUND}
   Does Emacs use -lgpm?                                   ${HAVE_GPM}

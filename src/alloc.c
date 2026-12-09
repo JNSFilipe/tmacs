@@ -5689,6 +5689,9 @@ garbage_collect (void)
   /* GC is complete: now we can run our finalizer callbacks.  */
   run_finalizers (&doomed_finalizers);
 
+  /* Eject unused image cache entries.  */
+  image_prune_animation_caches (false);
+
   /* Accumulate statistics.  */
   if (FLOATP (Vgc_elapsed))
     {
@@ -5997,6 +6000,11 @@ mark_frame (struct Lisp_Vector *ptr)
 
   mark_vectorlike (&ptr->header);
   mark_face_cache (f->face_cache);
+
+  /* Mark this frame's image cache, though it might be common to several
+     frames on the same terminal.  */
+  if (FRAME_IMAGE_CACHE (f))
+    mark_image_cache (FRAME_IMAGE_CACHE (f));
 
 }
 

@@ -161,6 +161,10 @@ struct frame
   /* Cache of realized faces.  */
   struct face_cache *face_cache;
 
+  /* Cache of realized images, which may be shared with other
+     frames.  */
+  struct image_cache *image_cache;
+
   /* Unique frame id.  */
   EMACS_UINT id;
 
@@ -1225,6 +1229,26 @@ FACE_FROM_ID_OR_NULL (struct frame *f, int id)
   int used = FRAME_FACE_CACHE (f)->used;
   eassume (0 <= used);
   return 0 <= id && id < used ? FRAME_FACE_CACHE (f)->faces_by_id[id] : NULL;
+}
+
+/* A non-null pointer to the image with id ID on frame F.  */
+
+INLINE struct image *
+IMAGE_FROM_ID (struct frame *f, int id)
+{
+  eassert (0 <= id && id < FRAME_IMAGE_CACHE (f)->used);
+  return FRAME_IMAGE_CACHE (f)->images[id];
+}
+
+/* Value is a pointer to the image with id ID on frame F, or null if
+   no image with that id exists.  */
+
+INLINE struct image *
+IMAGE_OPT_FROM_ID (struct frame *f, int id)
+{
+  int used = FRAME_IMAGE_CACHE (f)->used;
+  eassume (0 <= used);
+  return 0 <= id && id < used ? FRAME_IMAGE_CACHE (f)->images[id] : NULL;
 }
 
 /***********************************************************************

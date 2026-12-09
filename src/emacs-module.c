@@ -962,7 +962,7 @@ module_canvas_data (emacs_env *env, emacs_value canvas)
 {
   uint32_t *data = 0;
   MODULE_FUNCTION_BEGIN (NULL);
-  error ("Canvas: No window system");
+  data = canvas_data (value_to_lisp (canvas));
   MODULE_INTERNAL_CLEANUP ();
   return data;
 }

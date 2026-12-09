@@ -1038,6 +1038,9 @@ static int clear_face_cache_count;
 
 /* Similarly for the image cache.  */
 
+#define CLEAR_IMAGE_CACHE_COUNT	101
+static int clear_image_cache_count;
+
 /* True while redisplay_internal is in progress.  */
 
 bool redisplaying_p;
@@ -14976,6 +14979,7 @@ redisplay_internal (void)
 
   CHARPOS (this_line_start_pos) = 0;
   ++clear_face_cache_count;
+  ++clear_image_cache_count;
 
   /* Build desired matrices, and update the display.  If
      consider_all_windows_p, do it for all windows on all frames that
@@ -15317,6 +15321,12 @@ redisplay_internal (void)
     {
       clear_face_cache (false);
       clear_face_cache_count = 0;
+    }
+
+  if (clear_image_cache_count > CLEAR_IMAGE_CACHE_COUNT)
+    {
+      clear_image_caches (Qnil);
+      clear_image_cache_count = 0;
     }
 
  end_of_redisplay:

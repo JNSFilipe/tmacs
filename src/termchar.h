@@ -76,6 +76,10 @@ struct tty_display_info
   /* Info on cursor positioning.  */
   struct cm *Wcm;
 
+  /* Size in pixels of a character cell, as reported by the system,
+     or zero if unknown.  */
+  int cell_pixel_width, cell_pixel_height;
+
   /* Redisplay. */
 
   Lisp_Object top_frame;        /* The topmost frame on this tty. */

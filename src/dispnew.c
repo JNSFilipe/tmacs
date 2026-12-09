@@ -6022,6 +6022,7 @@ handle_window_change_signal (int sig)
 	continue;
 
       get_tty_size (fileno (tty->input), &width, &height);
+      tty_update_cell_pixel_size (tty);
 
       if (width > 5 && height > 2)
 	{

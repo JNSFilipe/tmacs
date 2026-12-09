@@ -330,6 +330,33 @@ static int color_distance (Emacs_Color *x, Emacs_Color *y);
 			   Frames and faces
  ***********************************************************************/
 
+/* Find an existing image cache registered for a frame on F's terminal
+   and with a `scaling_col_width' of F's FRAME_COLUMN_WIDTH, or, in the
+   absence of an eligible image cache, allocate an image cache with the
+   same width value.  */
+
+struct image_cache *
+share_image_cache (struct frame *f)
+{
+  int width = max (10, FRAME_COLUMN_WIDTH (f));
+  Lisp_Object tail, frame;
+  struct image_cache *cache;
+
+  FOR_EACH_FRAME (tail, frame)
+    {
+      struct frame *x = XFRAME (frame);
+
+      if (FRAME_TERMINAL (x) == FRAME_TERMINAL (f)
+	  && FRAME_IMAGE_CACHE (x)
+	  && FRAME_IMAGE_CACHE (x)->scaling_col_width == width)
+	return FRAME_IMAGE_CACHE (x);
+    }
+
+  cache = make_image_cache ();
+  cache->scaling_col_width = width;
+  return cache;
+}
+
 /* Initialize face cache and basic faces for frame F.  */
 
 void
@@ -338,6 +365,13 @@ init_frame_faces (struct frame *f)
   /* Make a face cache, if F doesn't have one.  */
   if (FRAME_FACE_CACHE (f) == NULL)
     FRAME_FACE_CACHE (f) = make_face_cache (f);
+
+  /* Make or share an image cache.  */
+  if (FRAME_IMAGE_CACHE (f) == NULL)
+    {
+      FRAME_IMAGE_CACHE (f) = share_image_cache (f);
+      ++FRAME_IMAGE_CACHE (f)->refcount;
+    }
 
   /* Realize faces early (Bug#17889).  */
   if (!realize_basic_faces (f))
@@ -358,6 +392,18 @@ free_frame_faces (struct frame *f)
       FRAME_FACE_CACHE (f) = NULL;
     }
 
+  struct image_cache *image_cache = FRAME_IMAGE_CACHE (f);
+  if (image_cache)
+    {
+      --image_cache->refcount;
+      if (image_cache->refcount == 0)
+	free_image_cache (f);
+
+      /* The `image_cache' field must be emptied, in case references
+	 to this dead frame should remain and be scanned by GC.
+	 (bug#71929) */
+      FRAME_IMAGE_CACHE (f) = NULL;
+    }
 }
 
 
@@ -393,6 +439,8 @@ recompute_basic_faces (struct frame *f)
 void
 clear_face_cache (bool clear_fonts_p)
 {
+  if (!clear_fonts_p)
+    clear_image_caches (Qnil);
 }
 
 DEFUN ("clear-face-cache", Fclear_face_cache, Sclear_face_cache, 0, 1, 0,

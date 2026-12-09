@@ -22,6 +22,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #ifndef DISPEXTERN_H_INCLUDED
 #define DISPEXTERN_H_INCLUDED
 
+#include <time.h>
 #include "character.h"
 
 /* XColor-like struct used by non-X code.  */
@@ -34,6 +35,20 @@ typedef struct
 
 /* Accommodate X's usage of None as a null resource ID.  */
 #define No_Cursor (NULL)
+
+/* Pixels of an image in memory, in the layout of a minimal XImage.
+   Images are 32 bits per pixel (0xRRGGBB, the top byte unused) and
+   masks 8 bits per pixel (alpha).  */
+typedef struct
+{
+  int width, height;		/* size of image */
+  char *data;			/* pointer to image data */
+  int bytes_per_line;		/* accelerator to next line */
+  int bits_per_pixel;		/* bits per pixel (ZPixmap) */
+} *Emacs_Pix_Container;
+typedef Emacs_Pix_Container Emacs_Pixmap;
+typedef Emacs_Pix_Container Emacs_Pix_Context;
+#define PIX_CONTAINER_TO_CONTEXT(c) (c)
 
 /* XRectangle-like struct used by non-X GUI code.  */
 typedef struct
@@ -2798,6 +2813,170 @@ struct redisplay_interface
  ***********************************************************************/
 
 /***********************************************************************
+				Images
+ ***********************************************************************/
+
+
+/* Structure describing an image.  Specific image formats like XBM are
+   converted into this form, so that display only has to deal with
+   this type of image.  */
+
+struct image
+{
+  /* The time in seconds at which the image was last displayed.  Set
+     in prepare_image_for_display.  */
+  struct timespec timestamp;
+
+  /* Pixmaps of the image.  */
+  Emacs_Pixmap pixmap, mask;
+
+  /* The pixels as straight RGBA, computed from PIXMAP and MASK by
+     image_rgba_data, or NULL.  Allocated via xmalloc.  */
+  unsigned char *rgba;
+
+  /* Id of the image in the terminal's graphics protocol, or 0 if the
+     image has not been sent to the terminal.  */
+  unsigned int tty_graphics_id;
+
+  /* Colors allocated for this image, if any.  Allocated via xmalloc.  */
+  unsigned long *colors;
+  int ncolors;
+
+  /* A single `background color' for this image, for the use of anyone that
+     cares about such a thing.  Only valid if the `background_valid' field
+     is true.  This should generally be accessed by calling the accessor
+     macro `IMAGE_BACKGROUND', which will heuristically calculate a value
+     if necessary.  */
+  unsigned long background;
+
+  /* Foreground and background colors of the face on which the image
+     is created.  */
+  unsigned long face_foreground, face_background;
+
+  /* Details of the font, only really relevant for types like SVG that
+     allow us to draw text. */
+  int face_font_size;
+  char *face_font_family;
+
+  /* Details of the font used to calculate image size relative to the
+     canonical character size, with `ch' and `cw' specifiers.  */
+  int face_font_height;
+  int face_font_width;
+
+  /* True if this image has a `transparent' background -- that is, it
+     uses an image mask.  The accessor macro for this is
+     `IMAGE_BACKGROUND_TRANSPARENT'.  */
+  bool_bf background_transparent : 1;
+
+  /* True if the `background' and `background_transparent' fields are
+     valid, respectively. */
+  bool_bf background_valid : 1, background_transparent_valid : 1;
+
+  /* Refresh counter reflecting the current version of the image.
+     Always larger than zero for images which may need refreshing.
+     Right now it is only used by canvas images.  */
+  uint32_t refresh;
+
+  /* The original width and height of the image before transformations
+     like scaling or rotation.  */
+  int original_width, original_height;
+
+  /* Width and height of the image.  These values depend on
+     the :scale or :rotation image parameters.  */
+  int width, height;
+
+  /* The scale factor applied to the image.  */
+  double scale;
+
+  /* These values are used for the rectangles displayed for images
+     that can't be loaded.  */
+#define DEFAULT_IMAGE_WIDTH 30
+#define DEFAULT_IMAGE_HEIGHT 30
+
+  /* Top/left and bottom/right corner pixel of actual image data.
+     Used by four_corners_best to consider the real image data,
+     rather than looking at the optional image margin.  */
+  int corners[4];
+#define TOP_CORNER 0
+#define LEFT_CORNER 1
+#define BOT_CORNER 2
+#define RIGHT_CORNER 3
+
+  /* Percent of image height used as ascent.  A value of
+     CENTERED_IMAGE_ASCENT means draw the image centered on the
+     line.  */
+  int ascent;
+#define DEFAULT_IMAGE_ASCENT 50
+#define CENTERED_IMAGE_ASCENT -1
+
+  /* Lisp specification of this image.  */
+  Lisp_Object spec;
+
+  /* List of "references" followed to build the image.
+     Typically will just contain the name of the image file.
+     Used to allow fine-grained cache flushing.  */
+  Lisp_Object dependencies;
+
+  /* Relief to draw around the image.  */
+  int relief;
+
+  /* Optional margins around the image.  This includes the relief.  */
+  int hmargin, vmargin;
+
+  /* Reference to the type of the image.  */
+  struct image_type const *type;
+
+  /* True means that loading the image failed.  Don't try again.  */
+  bool load_failed_p;
+
+  /* A place for image types to store additional data.  It is marked
+     during GC.  */
+  Lisp_Object lisp_data;
+
+  /* Hash value of image specification to speed up comparisons.  */
+  EMACS_UINT hash;
+
+  /* Image id of this image.  */
+  ptrdiff_t id;
+
+  /* Hash collision chain.  */
+  struct image *next, *prev;
+};
+
+
+/* Cache of images.  Each frame has a cache.  Frames on the same
+   terminal share their caches.  */
+
+struct image_cache
+{
+  /* Hash table of images.  */
+  struct image **buckets;
+
+  /* Vector mapping image ids to images.  */
+  struct image **images;
+
+  /* Allocated size of `images'.  */
+  ptrdiff_t size;
+
+  /* Number of images in the cache.  */
+  ptrdiff_t used;
+
+  /* Reference count (number of frames sharing this cache).  */
+  ptrdiff_t refcount;
+
+  /* Column width by which images whose QCscale property is Qdefault
+     will be scaled, which is 10 or FRAME_COLUMN_WIDTH of each frame
+     assigned this image cache, whichever is greater.  */
+  int scaling_col_width;
+};
+
+/* Size of bucket vector of image caches.  Should be prime.  */
+
+#define IMAGE_CACHE_BUCKETS_SIZE 1009
+
+
+
+/***********************************************************************
 			       Tab-bars
  ***********************************************************************/
 
@@ -3063,10 +3242,53 @@ extern void update_redisplay_ticks (int, struct window *);
 /* Defined in image.c */
 
 extern uint32_t *canvas_data (Lisp_Object);
+extern void clear_image_cache (struct frame *, Lisp_Object);
+extern Lisp_Object image_find_image_file (Lisp_Object);
+
+struct image_cache *make_image_cache (void);
+extern void free_image_cache (struct frame *);
+void clear_image_caches (Lisp_Object);
+void mark_image_cache (struct image_cache *);
+void image_prune_animation_caches (bool);
+bool valid_image_p (Lisp_Object);
+void prepare_image_for_display (struct frame *, struct image *);
+ptrdiff_t lookup_image (struct frame *, Lisp_Object, int);
+Lisp_Object image_spec_value (Lisp_Object, Lisp_Object, bool *);
+unsigned char *image_rgba_data (struct image *, int *, int *);
+int image_tty_columns (struct frame *, struct image *);
+int image_tty_rows (struct frame *, struct image *);
+
+#define RGB_PIXEL_COLOR unsigned long
+
+RGB_PIXEL_COLOR image_background (struct image *, struct frame *,
+                                  Emacs_Pix_Context img);
+int image_background_transparent (struct image *, struct frame *,
+                                  Emacs_Pix_Context mask);
+
+int image_ascent (struct image *, struct face *, struct glyph_slice *);
+
+/* Returns the background color of IMG, calculating one heuristically if
+   necessary.  If non-zero, XIMG is an existing XImage object to use for
+   the heuristic.  */
+
+#define IMAGE_BACKGROUND(img, f, ximg)					      \
+   ((img)->background_valid						      \
+    ? (img)->background							      \
+    : image_background (img, f, ximg))
+
+/* Returns true if IMG has a `transparent' background, using heuristics
+   to decide if necessary.  If non-zero, MASK is an existing XImage
+   object to use for the heuristic.  */
+
+#define IMAGE_BACKGROUND_TRANSPARENT(img, f, mask)			      \
+   ((img)->background_transparent_valid					      \
+    ? (img)->background_transparent					      \
+    : image_background_transparent (img, f, mask))
 
 /* Defined in sysdep.c */
 
 void get_tty_size (int, int *, int *);
+void get_tty_cell_size (int, int *, int *);
 void request_sigio (void);
 void unrequest_sigio (void);
 bool tabs_safe_p (int);
@@ -3092,6 +3314,7 @@ int smaller_face (struct frame *, int, int);
 int face_with_height (struct frame *, int, int);
 int lookup_derived_face (struct window *, struct frame *,
                          Lisp_Object, int, bool);
+extern struct image_cache *share_image_cache (struct frame *f);
 void init_frame_faces (struct frame *);
 void free_frame_faces (struct frame *);
 void recompute_basic_faces (struct frame *);
@@ -3189,6 +3412,8 @@ extern bool tty_capable_p (struct tty_display_info *, unsigned);
 extern void set_tty_color_mode (struct tty_display_info *, struct frame *);
 extern void create_tty_output (struct frame *);
 extern struct terminal *init_tty (const char *, const char *, bool);
+extern void tty_update_cell_pixel_size (struct tty_display_info *);
+extern void frame_cell_pixel_size (struct frame *, int *, int *);
 extern void tty_append_glyph (struct it *);
 
 /* All scrolling costs measured in characters.

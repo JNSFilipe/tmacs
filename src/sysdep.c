@@ -1247,6 +1247,28 @@ get_tty_size (int fd, int *widthp, int *heightp)
 #endif
 }
 
+/* Get the size in pixels of a character cell of the terminal on FD.
+   Store the width into *WIDTHP and the height into *HEIGHTP.
+   We store 0 if there's no valid information.  */
+
+void
+get_tty_cell_size (int fd, int *widthp, int *heightp)
+{
+  *widthp = *heightp = 0;
+#ifdef TIOCGWINSZ
+  struct winsize size;
+
+  if (ioctl (fd, TIOCGWINSZ, &size) != -1
+      && size.ws_col > 0 && size.ws_row > 0)
+    {
+      *widthp = size.ws_xpixel / size.ws_col;
+      *heightp = size.ws_ypixel / size.ws_row;
+      if (*widthp <= 0 || *heightp <= 0)
+	*widthp = *heightp = 0;
+    }
+#endif
+}
+
 /* Set the logical window size associated with descriptor FD
    to HEIGHT and WIDTH.  This is used mainly with ptys.
    Return a negative value on failure.  */

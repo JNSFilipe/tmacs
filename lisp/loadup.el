@@ -288,6 +288,11 @@
 (load "emacs-lisp/tabulated-list")
 (load "buff-menu")
 
+;; Images are displayed on terminals that support a graphics protocol.
+;; regexp-opt is needed by `imagemagick-register-types'.
+(load "emacs-lisp/regexp-opt")
+(load "image")
+
 (load "progmodes/elisp-mode")
 
 ;; Preload some constants and floating point functions.

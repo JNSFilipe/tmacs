@@ -4204,6 +4204,38 @@ create_tty_output (struct frame *f)
   f->output_data.tty = t;
 }
 
+/* Update the size in pixels of a character cell of TTY from the
+   system.  */
+
+void
+tty_update_cell_pixel_size (struct tty_display_info *tty)
+{
+  if (tty->input)
+    get_tty_cell_size (fileno (tty->input), &tty->cell_pixel_width,
+		       &tty->cell_pixel_height);
+}
+
+/* Store the size in pixels of a character cell of frame F into *WIDTH
+   and *HEIGHT.  When the terminal doesn't report it, assume the cells
+   of a common 8x16 font.  */
+
+void
+frame_cell_pixel_size (struct frame *f, int *width, int *height)
+{
+  struct tty_display_info *tty = FRAME_TERMCAP_P (f) ? FRAME_TTY (f) : NULL;
+
+  if (tty && tty->cell_pixel_width > 0 && tty->cell_pixel_height > 0)
+    {
+      *width = tty->cell_pixel_width;
+      *height = tty->cell_pixel_height;
+    }
+  else
+    {
+      *width = 8;
+      *height = 16;
+    }
+}
+
 /* Delete frame F's face cache, and its tty-dependent part.  This is
    installed as a delete_frame_hook.  */
 
@@ -4661,6 +4693,7 @@ use the Bourne shell command 'TERM=...; export TERM' (C-shell:\n\
     FrameCols (tty) = width;
     FrameRows (tty) = height;
   }
+  tty_update_cell_pixel_size (tty);
 
   if (FrameCols (tty) <= 0)
     FrameCols (tty) = tgetnum ("co");

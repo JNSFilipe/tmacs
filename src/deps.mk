@@ -94,6 +94,10 @@ frame.o: frame.c window.h frame.h termhooks.h commands.h keyboard.h \
    composite.h lisp.h globals.h $(config_h) termhooks.h ccl.h
 gnutls.o: gnutls.c gnutls.h process.h ../lib/unistd.h \
    lisp.h globals.h $(config_h)
+image.o: image.c frame.h window.h dispextern.h blockinput.h atimer.h \
+   systime.h font.h epaths.h character.h coding.h \
+   ../lib/unistd.h lisp.h globals.h $(config_h) \
+   composite.h termhooks.h ccl.h
 indent.o: indent.c frame.h window.h indent.h buffer.h lisp.h $(config_h) \
    termchar.h termopts.h disptab.h region-cache.h character.h category.h \
    keyboard.h systime.h coding.h $(INTERVALS_H) globals.h
