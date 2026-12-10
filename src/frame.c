@@ -484,11 +484,7 @@ frame_windows_min_size (Lisp_Object frame, Lisp_Object horizontal,
       if (min_size < 1)
 	min_size = 1;
 
-      retval = (NILP (pixelwise)
-		? min_size
-		: min_size * (NILP (horizontal)
-			      ? FRAME_LINE_HEIGHT (f)
-			      : FRAME_COLUMN_WIDTH (f)));
+      retval = min_size;
     }
   else
     retval = XFIXNUM (calln (Qframe_windows_min_size, frame, horizontal,
@@ -744,8 +740,6 @@ void
 adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
 		   int inhibit, bool pretend, Lisp_Object parameter)
 {
-  int unit_width = FRAME_COLUMN_WIDTH (f);
-  int unit_height = FRAME_LINE_HEIGHT (f);
   int old_native_width = FRAME_PIXEL_WIDTH (f);
   int old_native_height = FRAME_PIXEL_HEIGHT (f);
   int new_native_width, new_native_height;
@@ -829,7 +823,7 @@ adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
 			     min_inner_width));
   new_inner_width = new_native_width;
   new_text_width = FRAME_PIXEL_TO_TEXT_WIDTH (f, new_native_width);
-  new_text_cols = new_text_width / unit_width;
+  new_text_cols = new_text_width;
 
   new_native_height = ((inhibit_vertical && inhibit < 5)
 		       ? old_native_height
@@ -837,7 +831,7 @@ adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
 			      min_inner_height + FRAME_MARGIN_HEIGHT (f)));
   new_inner_height = new_native_height - FRAME_MARGIN_HEIGHT (f);
   new_text_height = FRAME_PIXEL_TO_TEXT_HEIGHT (f, new_native_height);
-  new_text_lines = new_text_height / unit_height;
+  new_text_lines = new_text_height;
 
   if (CONSP (frame_size_history))
     frame_size_history_adjust (f, inhibit, parameter,
@@ -899,8 +893,8 @@ adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
   FRAME_TEXT_HEIGHT (f) = new_text_height;
   FRAME_PIXEL_WIDTH (f) = new_native_width;
   FRAME_PIXEL_HEIGHT (f) = new_native_height;
-  FRAME_TOTAL_COLS (f) = FRAME_PIXEL_WIDTH (f) / FRAME_COLUMN_WIDTH (f);
-  FRAME_TOTAL_LINES (f) = FRAME_PIXEL_HEIGHT (f) / FRAME_LINE_HEIGHT (f);
+  FRAME_TOTAL_COLS (f) = FRAME_PIXEL_WIDTH (f);
+  FRAME_TOTAL_LINES (f) = FRAME_PIXEL_HEIGHT (f);
 
   {
     struct window *w = XWINDOW (FRAME_SELECTED_WINDOW (f));
@@ -973,8 +967,6 @@ make_frame (bool mini_p)
   f->garbaged = true;
   f->can_set_window_size = false;
   f->after_make_frame = false;
-  f->column_width = 1;
-  f->line_height = 1;
   f->new_width = -1;
   f->new_height = -1;
   f->no_special_glyphs = false;
@@ -1007,13 +999,12 @@ make_frame (bool mini_p)
   /* 80/25 is arbitrary, just so that there is "something there."
      Correct size will be set up later with adjust_frame_size.  */
   FRAME_COLS (f) = FRAME_TOTAL_COLS (f) = rw->total_cols = 80;
-  FRAME_TEXT_WIDTH (f) = FRAME_PIXEL_WIDTH (f) = rw->pixel_width
-    = 80 * FRAME_COLUMN_WIDTH (f);
+  FRAME_TEXT_WIDTH (f) = FRAME_PIXEL_WIDTH (f) = rw->pixel_width = 80;
   FRAME_LINES (f) = FRAME_TOTAL_LINES (f) = 25;
-  FRAME_TEXT_HEIGHT (f) = FRAME_PIXEL_HEIGHT (f) = 25 * FRAME_LINE_HEIGHT (f);
+  FRAME_TEXT_HEIGHT (f) = FRAME_PIXEL_HEIGHT (f) = 25;
 
   rw->total_lines = FRAME_LINES (f) - (mini_p ? 1 : 0);
-  rw->pixel_height = rw->total_lines * FRAME_LINE_HEIGHT (f);
+  rw->pixel_height = rw->total_lines;
 
   fset_face_hash_table
     (f, make_hash_table (&hashtest_eq, DEFAULT_HASH_SIZE, Weak_None));
@@ -1025,7 +1016,7 @@ make_frame (bool mini_p)
       mw->total_cols = rw->total_cols;
       mw->pixel_width = rw->pixel_width;
       mw->total_lines = 1;
-      mw->pixel_height = FRAME_LINE_HEIGHT (f);
+      mw->pixel_height = 1;
     }
 
   /* Choose a buffer for the frame's root window.  */
@@ -1288,8 +1279,8 @@ make_terminal_frame (struct terminal *terminal, Lisp_Object parent,
   FRAME_TAB_BAR_LINES (f) = NILP (Vtab_bar_mode) ? 0 : 1;
   FRAME_LINES (f) = FRAME_LINES (f) - FRAME_MENU_BAR_LINES (f)
     - FRAME_TAB_BAR_LINES (f);
-  FRAME_MENU_BAR_HEIGHT (f) = FRAME_MENU_BAR_LINES (f) * FRAME_LINE_HEIGHT (f);
-  FRAME_TAB_BAR_HEIGHT (f) = FRAME_TAB_BAR_LINES (f) * FRAME_LINE_HEIGHT (f);
+  FRAME_MENU_BAR_HEIGHT (f) = FRAME_MENU_BAR_LINES (f);
+  FRAME_TAB_BAR_HEIGHT (f) = FRAME_TAB_BAR_LINES (f);
   FRAME_TEXT_HEIGHT (f) = FRAME_TEXT_HEIGHT (f) - FRAME_MENU_BAR_HEIGHT (f)
     - FRAME_TAB_BAR_HEIGHT (f);
 
@@ -2605,15 +2596,10 @@ frame_internal_border_part (struct frame *f, int x, int y)
 {
   /* Decorated tty child frames have a border of one cell.  */
   int border = (is_tty_child_frame (f) && !FRAME_UNDECORATED (f)) ? 1 : 0;
-  int offset = FRAME_LINE_HEIGHT (f);
+  int offset = 1;
   int width = FRAME_PIXEL_WIDTH (f);
   int height = FRAME_PIXEL_HEIGHT (f);
   enum internal_border_part part = INTERNAL_BORDER_NONE;
-
-  if (offset < border)
-    /* For very wide borders make offset at least as large as
-       border.  */
-    offset = border;
 
   if (offset < x && x < width - offset)
     /* Top or bottom border.  */
@@ -3939,22 +3925,18 @@ DEFUN ("frame-bottom-divider-width", Fbottom_divider_width, Sbottom_divider_widt
   return make_fixnum (0);
 }
 
+/* Return SIZE, a frame width or height in columns or lines (which are
+   also its pixels), as an int.  */
 static int
-check_frame_pixels (Lisp_Object size, Lisp_Object pixelwise, int item_size)
+check_frame_pixels (Lisp_Object size)
 {
   intmax_t sz;
-  int pixel_size; /* size * item_size */
 
   CHECK_INTEGER (size);
-  if (!NILP (pixelwise))
-    item_size = 1;
+  if (!integer_to_intmax (size, &sz) || sz < INT_MIN || INT_MAX < sz)
+    args_out_of_range_3 (size, make_int (INT_MIN), make_int (INT_MAX));
 
-  if (!integer_to_intmax (size, &sz)
-      || ckd_mul (&pixel_size, sz, item_size))
-    args_out_of_range_3 (size, make_int (INT_MIN / item_size),
-			 make_int (INT_MAX / item_size));
-
-  return pixel_size;
+  return sz;
 }
 
 DEFUN ("set-frame-height", Fset_frame_height, Sset_frame_height, 2, 4,
@@ -3976,8 +3958,7 @@ currently selected frame will be set to this height.  */)
   (Lisp_Object frame, Lisp_Object height, Lisp_Object pretend, Lisp_Object pixelwise)
 {
   struct frame *f = decode_live_frame (frame);
-  int text_height
-    = check_frame_pixels (height, pixelwise, FRAME_LINE_HEIGHT (f));
+  int text_height = check_frame_pixels (height);
 
   if (is_tty_frame (f)
       && (FRAME_PARENT_FRAME (f)
@@ -4009,8 +3990,7 @@ currently selected frame will be set to this width.  */)
   (Lisp_Object frame, Lisp_Object width, Lisp_Object pretend, Lisp_Object pixelwise)
 {
   struct frame *f = decode_live_frame (frame);
-  int text_width
-    = check_frame_pixels (width, pixelwise, FRAME_COLUMN_WIDTH (f));
+  int text_width = check_frame_pixels (width);
 
   if (is_tty_frame (f)
       && (FRAME_PARENT_FRAME (f)
@@ -4038,10 +4018,8 @@ font height.  */)
 
   if (is_tty_child_frame (f))
     {
-      int text_width
-	= check_frame_pixels (width, pixelwise, FRAME_COLUMN_WIDTH (f));
-      int text_height
-	= check_frame_pixels (height, pixelwise, FRAME_LINE_HEIGHT (f));
+      int text_width = check_frame_pixels (width);
+      int text_height = check_frame_pixels (height);
 
       /* PRETEND is always false here.  */
       adjust_frame_size (f, text_width, text_height, 1, false, Qsize);
@@ -4180,9 +4158,8 @@ The scale factor is the amount by which a logical pixel size must be
 multiplied to find the real number of pixels.  */)
      (Lisp_Object frame)
 {
-  struct frame *f = decode_live_frame (frame);
-
-  return (make_float (f ? FRAME_SCALE_FACTOR (f) : 1));
+  decode_live_frame (frame);
+  return make_float (1);
 }
 
 /***********************************************************************

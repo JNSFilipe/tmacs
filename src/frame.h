@@ -333,12 +333,6 @@ struct frame
   /* Pixel height of menubar.  */
   int menu_bar_height;
 
-  /* Canonical X unit.  Width of default font, in pixels.  */
-  int column_width;
-
-  /* Canonical Y unit.  Height of a line, in pixels.  */
-  int line_height;
-
   /* The terminal device that this frame uses.  If this is NULL, then
      the frame has been deleted.  */
   struct terminal *terminal;
@@ -494,8 +488,6 @@ default_pixels_per_inch_y (void)
   (WINDOWP (f->minibuffer_window)				\
    && XFRAME (XWINDOW (f->minibuffer_window)->frame) == f)
 
-/* Scale factor of frame F.  */
-# define FRAME_SCALE_FACTOR(f) 1
 
 /* Native width and height of frame F, in pixels and frame
    columns/lines.  */
@@ -741,15 +733,6 @@ SET_FRAME_VISIBLE (struct frame *f, bool v)
 			Display-related Macros
  ***********************************************************************/
 
-/* Canonical y-unit on frame F.
-   This value currently equals the line height of the frame (which is
-   the height of the default font of F).  */
-#define FRAME_LINE_HEIGHT(F) ((F)->line_height)
-
-/* Canonical x-unit on frame F.
-   This value currently equals the average width of the default font of F.  */
-#define FRAME_COLUMN_WIDTH(F) ((F)->column_width)
-
 /* Return a non-null pointer to the cached face with ID on frame F.  */
 
 INLINE struct face *
@@ -789,80 +772,13 @@ IMAGE_OPT_FROM_ID (struct frame *f, int id)
   eassume (0 <= used);
   return 0 <= id && id < used ? FRAME_IMAGE_CACHE (f)->images[id] : NULL;
 }
-
-/***********************************************************************
-	    Conversion between canonical units and pixels
- ***********************************************************************/
-
-/* Canonical x-values are fractions of FRAME_COLUMN_WIDTH, canonical
-   y-unit are fractions of FRAME_LINE_HEIGHT of a frame.  Both are
-   represented as Lisp numbers, i.e. integers or floats.  */
-
-/* Convert canonical value X to pixels.  F is the frame whose
-   canonical char width is to be used.  X must be a Lisp integer or
-   float.  Value is a C integer.  */
-#define FRAME_PIXEL_X_FROM_CANON_X(F, X)		\
-  ((int) (XFLOATINT (X) * FRAME_COLUMN_WIDTH (F)))
-
-/* Convert canonical value Y to pixels.  F is the frame whose
-   canonical character height is to be used.  X must be a Lisp integer
-   or float.  Value is a C integer.  */
-#define FRAME_PIXEL_Y_FROM_CANON_Y(F, Y)		\
-  ((int) (XFLOATINT (Y) * FRAME_LINE_HEIGHT (F)))
-
-/* Convert pixel-value X to canonical units.  F is the frame whose
-   canonical character width is to be used.  X is a C integer.  Result
-   is a Lisp float if X is not a multiple of the canon width,
-   otherwise it's a Lisp integer.  */
-#define FRAME_CANON_X_FROM_PIXEL_X(F, X)			\
-  ((X) % FRAME_COLUMN_WIDTH (F) != 0				\
-   ? make_float ((double) (X) / FRAME_COLUMN_WIDTH (F))		\
-   : make_fixnum ((X) / FRAME_COLUMN_WIDTH (F)))
-
-/* Convert pixel-value Y to canonical units.  F is the frame whose
-   canonical character height is to be used.  Y is a C integer.
-   Result is a Lisp float if Y is not a multiple of the canon width,
-   otherwise it's a Lisp integer.  */
-#define FRAME_CANON_Y_FROM_PIXEL_Y(F, Y)			\
-  ((Y) % FRAME_LINE_HEIGHT (F)					\
-   ? make_float ((double) (Y) / FRAME_LINE_HEIGHT (F))		\
-   : make_fixnum ((Y) / FRAME_LINE_HEIGHT (F)))
-
-
 
-/* Manipulating pixel sizes and character sizes.  Text terminals have
-   no internal borders, fringes or scroll bars, so only the top margin
-   (the menu bar and tab bar) separates pixel sizes from text sizes.
+/* Manipulating pixel sizes and character sizes.  A pixel of a text
+   terminal is a character cell, and text terminals have no internal
+   borders, fringes or scroll bars, so only the top margin (the menu bar
+   and tab bar) separates pixel sizes from text sizes.
 
-   Return the upper/left pixel position of the character cell on frame F
-   at ROW/COL.  */
-#define FRAME_LINE_TO_PIXEL_Y(f, row) ((row) * FRAME_LINE_HEIGHT (f))
-
-#define FRAME_COL_TO_PIXEL_X(f, col) ((col) * FRAME_COLUMN_WIDTH (f))
-
-/* Return the pixel width/height of frame F if it has
-   COLS columns/LINES rows.  */
-#define FRAME_TEXT_COLS_TO_PIXEL_WIDTH(f, cols) \
-  ((cols) * FRAME_COLUMN_WIDTH (f))
-
-#define FRAME_TEXT_LINES_TO_PIXEL_HEIGHT(f, lines) \
-  ((lines) * FRAME_LINE_HEIGHT (f) + FRAME_TOP_MARGIN_HEIGHT (f))
-
-/* Return the row/column (zero-based) of the character cell containing
-   the pixel on FRAME at Y/X.  */
-#define FRAME_PIXEL_Y_TO_LINE(f, y) ((y) / FRAME_LINE_HEIGHT (f))
-
-#define FRAME_PIXEL_X_TO_COL(f, x) ((x) / FRAME_COLUMN_WIDTH (f))
-
-/* How many columns/rows of text can we fit in WIDTH/HEIGHT pixels on
-   frame F (so we round down)?  */
-#define FRAME_PIXEL_WIDTH_TO_TEXT_COLS(f, width) \
-  ((width) / FRAME_COLUMN_WIDTH (f))
-
-#define FRAME_PIXEL_HEIGHT_TO_TEXT_LINES(f, height)	\
-  (((height) - FRAME_MARGIN_HEIGHT (f)) / FRAME_LINE_HEIGHT (f))
-
-/* Return the pixel width/height of frame F with a text size of
+   Return the pixel width/height of frame F with a text size of
    width/height.  */
 #define FRAME_TEXT_TO_PIXEL_WIDTH(f, width) (width)
 

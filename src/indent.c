@@ -561,9 +561,7 @@ check_display_width (Lisp_Object window,
                  will not return until it finished processing the entire
                  image, even if it covers more than one buffer position.  */
 	      move_it_in_display_line (&it, pos + 1, -1, MOVE_TO_POS);
-	      /* The caller wants the width in units of the frame's
-                 canonical character width.  */
-	      width = ((double)it.current_x / FRAME_COLUMN_WIDTH (it.f)) + 0.5;
+	      width = it.current_x;
 	      bidi_unshelve_cache (itdata, 0);
 	      unbind_to (count, Qnil);
 	    }
@@ -2172,10 +2170,7 @@ numbers on display.  */)
   struct window *w = XWINDOW (selected_window);
   line_number_display_width (w, &width, &pixel_width);
   if (EQ (pixelwise, Qcolumns))
-    {
-      struct frame *f = XFRAME (w->frame);
-      return make_float ((double) pixel_width / FRAME_COLUMN_WIDTH (f));
-    }
+    return make_float (pixel_width);
   else if (!NILP (pixelwise))
     return make_fixnum (pixel_width);
   return make_fixnum (width);
@@ -2187,7 +2182,7 @@ static int
 window_column_x (struct window *w, Lisp_Object window,
 		 double col, Lisp_Object column)
 {
-  double x = col * FRAME_COLUMN_WIDTH (XFRAME (w->frame)) + 0.5;
+  double x = col + 0.5;
 
   /* FIXME: Should this be limited to W's dimensions?  */
   if (! (INT_MIN <= x && x <= INT_MAX))

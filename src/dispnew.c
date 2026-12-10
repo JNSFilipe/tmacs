@@ -847,7 +847,7 @@ blank_row (struct window *w, struct glyph_row *row, int y)
   clear_glyph_row (row);
   row->y = y;
   row->ascent = row->phys_ascent = 0;
-  row->height = row->phys_height = FRAME_LINE_HEIGHT (XFRAME (w->frame));
+  row->height = row->phys_height = 1;
   row->visible_height = row->height;
 
   if (row->y < min_y)
@@ -4419,11 +4419,11 @@ buffer_posn_from_coords (struct window *w, int *x, int *y, struct display_pos *p
       move_it_in_display_line (&it2, PT, -1, MOVE_TO_POS);
       if (IT_CHARPOS (it2) >= PT)
 	{
-	  to_x += (w->hscroll - w->min_hscroll) * FRAME_COLUMN_WIDTH (it.f);
+	  to_x += w->hscroll - w->min_hscroll;
 	  /* We need to pretend the window is hscrolled, so that
 	     move_it_in_display_line below will DTRT with TO_X.  */
-	  it.first_visible_x += w->hscroll * FRAME_COLUMN_WIDTH (it.f);
-	  it.last_visible_x += w->hscroll * FRAME_COLUMN_WIDTH (it.f);
+	  it.first_visible_x += w->hscroll;
+	  it.last_visible_x += w->hscroll;
 	}
       bidi_unshelve_cache (it2data, 0);
     }
@@ -4502,7 +4502,7 @@ buffer_posn_from_coords (struct window *w, int *x, int *y, struct display_pos *p
   /* Add extra (default width) columns if clicked after EOL. */
   x1 = max (0, it.current_x + it.pixel_width);
   if (to_x > x1)
-    it.hpos += (to_x - x1) / WINDOW_FRAME_COLUMN_WIDTH (w);
+    it.hpos += to_x - x1;
 
   *x = it.hpos;
   *y = it.vpos;
@@ -4553,7 +4553,7 @@ mode_line_string (struct window *w, enum window_part part,
       else
 	{
 	  /* Add extra (default width) columns if clicked after EOL. */
-	  *x += x0 / WINDOW_FRAME_COLUMN_WIDTH (w);
+	  *x += x0;
 	  *width = 0;
 	  *height = row->height;
 	}
@@ -4625,7 +4625,7 @@ marginal_area_string (struct window *w, enum window_part part,
       else
 	{
 	  /* Add extra (default width) columns if clicked after EOL. */
-	  *x += x0 / WINDOW_FRAME_COLUMN_WIDTH (w);
+	  *x += x0;
 	  *width = 0;
 	  *height = row->height;
 	}

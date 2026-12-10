@@ -538,13 +538,6 @@ wset_next_buffers (struct window *w, Lisp_Object val)
    ? buffer_local_value(V, (W)->contents)	\
    : Qnil)
 
-/* Return the canonical column width of the frame of window W.  */
-#define WINDOW_FRAME_COLUMN_WIDTH(W) \
-  FRAME_COLUMN_WIDTH (WINDOW_XFRAME (W))
-
-/* Return the canonical line height of the frame of window W.  */
-#define WINDOW_FRAME_LINE_HEIGHT(W) \
-  FRAME_LINE_HEIGHT (WINDOW_XFRAME (W))
 
 /* Return the pixel width of window W.  This includes dividers, scroll
    bars, fringes and margins, if any.  */
@@ -570,13 +563,7 @@ wset_next_buffers (struct window *w, Lisp_Object val)
    might crash Emacs.  */
 #define MIN_SAFE_WINDOW_WIDTH (2)
 
-#define MIN_SAFE_WINDOW_PIXEL_WIDTH(W) \
-  (2 * WINDOW_FRAME_COLUMN_WIDTH (W))
-
 #define MIN_SAFE_WINDOW_HEIGHT (1)
-
-#define MIN_SAFE_WINDOW_PIXEL_HEIGHT(W) \
-  WINDOW_FRAME_LINE_HEIGHT (W)
 
 /* True if window W has no other windows to its left on its frame.  */
 #define WINDOW_LEFTMOST_P(W)			\
@@ -642,21 +629,10 @@ wset_next_buffers (struct window *w, Lisp_Object val)
 #define WINDOW_BOTTOM_PIXEL_EDGE(W) \
   (WINDOW_TOP_PIXEL_EDGE (W) + WINDOW_PIXEL_HEIGHT (W))
 
-/* Widths of marginal areas in columns.  */
-#define WINDOW_LEFT_MARGIN_COLS(W) (W->left_margin_cols)
+/* Widths of marginal areas.  */
+#define WINDOW_LEFT_MARGIN_WIDTH(W) ((W)->left_margin_cols)
 
-#define WINDOW_RIGHT_MARGIN_COLS(W) (W->right_margin_cols)
-
-#define WINDOW_MARGINS_COLS(W)			\
-  (WINDOW_LEFT_MARGIN_COLS (W)			\
-   + WINDOW_RIGHT_MARGIN_COLS (W))
-
-/* Widths of marginal areas in pixels.  */
-#define WINDOW_LEFT_MARGIN_WIDTH(W)			\
-  (W->left_margin_cols * WINDOW_FRAME_COLUMN_WIDTH (W))
-
-#define WINDOW_RIGHT_MARGIN_WIDTH(W)				\
-  (W->right_margin_cols * WINDOW_FRAME_COLUMN_WIDTH (W))
+#define WINDOW_RIGHT_MARGIN_WIDTH(W) ((W)->right_margin_cols)
 
 #define WINDOW_MARGINS_WIDTH(W)			\
   (WINDOW_LEFT_MARGIN_WIDTH (W)			\

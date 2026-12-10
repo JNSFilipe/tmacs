@@ -863,13 +863,7 @@ return the internal total height of WINDOW.  */)
   if (! EQ (round, Qfloor) && ! EQ (round, Qceiling))
     return make_fixnum (w->total_lines);
   else
-    {
-      int unit = FRAME_LINE_HEIGHT (WINDOW_XFRAME (w));
-
-      return make_fixnum (EQ (round, Qceiling)
-			  ? ((w->pixel_height + unit - 1) /unit)
-			  : (w->pixel_height / unit));
-    }
+    return make_fixnum (w->pixel_height);
 }
 
 DEFUN ("window-total-width", Fwindow_total_width, Swindow_total_width, 0, 2, 0,
@@ -900,13 +894,7 @@ return the internal total width of WINDOW.  */)
   if (! EQ (round, Qfloor) && ! EQ (round, Qceiling))
     return make_fixnum (w->total_cols);
   else
-    {
-      int unit = FRAME_COLUMN_WIDTH (WINDOW_XFRAME (w));
-
-      return make_fixnum (EQ (round, Qceiling)
-			  ? ((w->pixel_width + unit - 1) /unit)
-			  : (w->pixel_width / unit));
-    }
+    return make_fixnum (w->pixel_width);
 }
 
 DEFUN ("window-new-total", Fwindow_new_total, Swindow_new_total, 0, 1, 0,
@@ -1272,16 +1260,11 @@ window so that the location of point moves off-window.  */)
 static enum window_part
 coordinates_in_window (register struct window *w, int x, int y)
 {
-  struct frame *f = XFRAME (WINDOW_FRAME (w));
   enum window_part part;
-  int ux = FRAME_COLUMN_WIDTH (f);
   int left_x = WINDOW_LEFT_PIXEL_EDGE (w);
   int right_x = WINDOW_RIGHT_PIXEL_EDGE (w);
   int top_y = WINDOW_TOP_PIXEL_EDGE (w);
   int bottom_y = WINDOW_BOTTOM_PIXEL_EDGE (w);
-  /* The width of the area where the vertical line can be dragged.
-     (Between mode lines for instance.  */
-  int grabbable_width = ux;
   int lmargin_width, rmargin_width, text_left, text_right;
 
   /* Outside any interesting row or column?  */
@@ -1306,7 +1289,7 @@ coordinates_in_window (register struct window *w, int x, int y)
       /* If it's at the right end of the mode/header line, say it's on
 	 the vertical line, to be able to resize windows
 	 horizontally.  */
-      if (!WINDOW_RIGHTMOST_P (w) && eabs (x - right_x) < grabbable_width)
+      if (!WINDOW_RIGHTMOST_P (w) && x == right_x)
 	return ON_VERTICAL_BORDER;
       else
 	return part;
@@ -1335,13 +1318,10 @@ coordinates_in_window (register struct window *w, int x, int y)
   text_left = window_box_left (w, TEXT_AREA);
   text_right = text_left + window_box_width (w, TEXT_AREA);
 
-  /* Need to say "x > right_x" rather than >=, since on character
-     terminals, the vertical line's x coordinate is right_x.  */
+  /* The vertical line's x coordinate is right_x.  */
   if (!w->pseudo_window_p
       && !WINDOW_RIGHTMOST_P (w)
-      /* Why check ux if we are not the rightmost window?  Also
-	 shouldn't a pseudo window always be rightmost?  */
-      && x > right_x - ux)
+      && x == right_x)
     return ON_VERTICAL_BORDER;
 
   if (x < text_left)
@@ -1388,19 +1368,17 @@ If they are in the windows's left or right marginal areas, `left-margin'\n\
   (register Lisp_Object coordinates, Lisp_Object window)
 {
   struct window *w;
-  struct frame *f;
   int x, y;
   Lisp_Object lx, ly;
 
   w = decode_live_window (window);
-  f = XFRAME (w->frame);
   CHECK_CONS (coordinates);
   lx = Fcar (coordinates);
   ly = Fcdr (coordinates);
   CHECK_NUMBER (lx);
   CHECK_NUMBER (ly);
-  x = FRAME_PIXEL_X_FROM_CANON_X (f, lx);
-  y = FRAME_PIXEL_Y_FROM_CANON_Y (f, ly);
+  x = XFLOATINT (lx);
+  y = XFLOATINT (ly);
 
   switch (coordinates_in_window (w, x, y))
     {
@@ -1408,12 +1386,10 @@ If they are in the windows's left or right marginal areas, `left-margin'\n\
       return Qnil;
 
     case ON_TEXT:
-      /* Convert X and Y to window relative pixel coordinates, and
-	 return the canonical char units.  */
+      /* Return X and Y relative to the window's text area.  */
       x -= window_box_left (w, TEXT_AREA);
       y -= WINDOW_TOP_PIXEL_EDGE (w);
-      return Fcons (FRAME_CANON_X_FROM_PIXEL_X (f, x),
-		    FRAME_CANON_Y_FROM_PIXEL_Y (f, y));
+      return Fcons (make_fixnum (x), make_fixnum (y));
 
     case ON_MODE_LINE:
       return Qmode_line;
@@ -1538,12 +1514,7 @@ function returns nil.  */)
       || XFIXNUM (y) < 0 || XFIXNUM (y) > FRAME_PIXEL_HEIGHT (f))
     return Qnil;
 
-  CHECK_NUMBER (x);
-  CHECK_NUMBER (y);
-
-  return window_from_coordinates (f,
-				  FRAME_PIXEL_X_FROM_CANON_X (f, x),
-				  FRAME_PIXEL_Y_FROM_CANON_Y (f, y),
+  return window_from_coordinates (f, XFIXNUM (x), XFIXNUM (y),
 				  0, false, false, false);
 }
 
@@ -4408,7 +4379,6 @@ Note: This function does not operate on any child windows of WINDOW.  */)
 static bool
 window_resize_check (struct window *w, bool horflag)
 {
-  struct frame *f = XFRAME (w->frame);
   struct window *c;
 
   if (WINDOW_VERTICAL_COMBINATION_P (w))
@@ -4491,9 +4461,8 @@ window_resize_check (struct window *w, bool horflag)
     /* A leaf window.  Make sure it's not too small.  The following
        hardcodes the values of `window-safe-min-width' (2) and
        `window-safe-min-height' (1) which are defined in window.el.  */
-    return (XFIXNUM (w->new_pixel) >= (horflag
-				       ? 2 * FRAME_COLUMN_WIDTH (f)
-				       : FRAME_LINE_HEIGHT (f)));
+    return (XFIXNUM (w->new_pixel)
+	    >= (horflag ? MIN_SAFE_WINDOW_WIDTH : MIN_SAFE_WINDOW_HEIGHT));
 }
 
 
@@ -4509,16 +4478,13 @@ window_resize_apply (struct window *w, bool horflag)
 {
   struct window *c;
   int edge;
-  int unit = (horflag
-	      ? FRAME_COLUMN_WIDTH (WINDOW_XFRAME (w))
-	      : FRAME_LINE_HEIGHT (WINDOW_XFRAME (w)));
 
   /* Note: Assigning new_normal requires that the new total size of the
      parent window has been set *before*.  */
   if (horflag)
     {
       w->pixel_width = XFIXNAT (w->new_pixel);
-      w->total_cols = w->pixel_width / unit;
+      w->total_cols = w->pixel_width;
       if (NUMBERP (w->new_normal))
 	wset_normal_cols (w, w->new_normal);
 
@@ -4527,7 +4493,7 @@ window_resize_apply (struct window *w, bool horflag)
   else
     {
       w->pixel_height = XFIXNAT (w->new_pixel);
-      w->total_lines = w->pixel_height / unit;
+      w->total_lines = w->pixel_height;
       if (NUMBERP (w->new_normal))
 	wset_normal_lines (w, w->new_normal);
 
@@ -4543,12 +4509,12 @@ window_resize_apply (struct window *w, bool horflag)
 	  if (horflag)
 	    {
 	      c->pixel_left = edge;
-	      c->left_col = edge / unit;
+	      c->left_col = edge;
 	    }
 	  else
 	    {
 	      c->pixel_top = edge;
-	      c->top_line = edge / unit;
+	      c->top_line = edge;
 	    }
 	  window_resize_apply (c, horflag);
 	  if (!horflag)
@@ -4566,12 +4532,12 @@ window_resize_apply (struct window *w, bool horflag)
 	  if (horflag)
 	    {
 	      c->pixel_left = edge;
-	      c->left_col = edge / unit;
+	      c->left_col = edge;
 	    }
 	  else
 	    {
 	      c->pixel_top = edge;
-	      c->top_line = edge / unit;
+	      c->top_line = edge;
 	    }
 
 	  window_resize_apply (c, horflag);
@@ -4741,19 +4707,17 @@ resize_frame_windows (struct frame *f, int size, bool horflag)
   Lisp_Object root = f->root_window;
   struct window *r = XWINDOW (root);
   int old_pixel_size = horflag ? r->pixel_width : r->pixel_height;
-  int new_size, new_pixel_size;
-  int unit = horflag ? FRAME_COLUMN_WIDTH (f) : FRAME_LINE_HEIGHT (f);
+  int new_size;
   Lisp_Object mini = f->minibuffer_window;
   struct window *m = WINDOWP (mini) ? XWINDOW (mini) : NULL;
   int mini_height = ((FRAME_HAS_MINIBUF_P (f) && !FRAME_MINIBUF_ONLY_P (f))
-		     ? (unit + m->pixel_height
+		     ? (1 + m->pixel_height
 			- window_body_height (m, WINDOW_BODY_IN_PIXELS))
 		     : 0);
 
-  new_pixel_size = max (horflag ? size : size - mini_height, unit);
-  new_size = new_pixel_size / unit;
+  new_size = max (horflag ? size : size - mini_height, 1);
 
-  if (new_pixel_size == old_pixel_size
+  if (new_size == old_pixel_size
       && (horflag || r->pixel_top == FRAME_TOP_MARGIN_HEIGHT (f)))
     ;
   else if (WINDOW_LEAF_P (r))
@@ -4762,7 +4726,7 @@ resize_frame_windows (struct frame *f, int size, bool horflag)
       if (horflag)
 	{
 	  r->total_cols = new_size;
-	  r->pixel_width = new_pixel_size;
+	  r->pixel_width = new_size;
 	}
       else
 	{
@@ -4770,11 +4734,11 @@ resize_frame_windows (struct frame *f, int size, bool horflag)
 	  r->pixel_top = FRAME_TOP_MARGIN_HEIGHT (f);
 
 	  r->total_lines = new_size;
-	  r->pixel_height = new_pixel_size;
+	  r->pixel_height = new_size;
 	}
 
       FRAME_WINDOW_CHANGE (f)
-	= !WINDOW_PSEUDO_P (r) && new_pixel_size != old_pixel_size;
+	= !WINDOW_PSEUDO_P (r) && new_size != old_pixel_size;
     }
   else
     {
@@ -4786,12 +4750,12 @@ resize_frame_windows (struct frame *f, int size, bool horflag)
 	  r->pixel_top = FRAME_TOP_MARGIN_HEIGHT (f);
 	}
 
-      XSETINT (delta, new_pixel_size - old_pixel_size);
+      XSETINT (delta, new_size - old_pixel_size);
 
       /* Try a "normal" resize first.  */
       resize_root_window (root, delta, horflag ? Qt : Qnil, Qnil, Qt);
       if (window_resize_check (r, horflag)
-	  && new_pixel_size == XFIXNUM (r->new_pixel))
+	  && new_size == XFIXNUM (r->new_pixel))
 	{
 	  window_resize_apply (r, horflag);
 	  window_pixel_to_total (r->frame, horflag ? Qt : Qnil);
@@ -4801,7 +4765,7 @@ resize_frame_windows (struct frame *f, int size, bool horflag)
 	  /* Try with "reasonable" minimum sizes next.  */
 	  resize_root_window (root, delta, horflag ? Qt : Qnil, Qt, Qt);
 	  if (window_resize_check (r, horflag)
-	      && new_pixel_size == XFIXNUM (r->new_pixel))
+	      && new_size == XFIXNUM (r->new_pixel))
 	    {
 	      window_resize_apply (r, horflag);
 	      window_pixel_to_total (r->frame, horflag ? Qt : Qnil);
@@ -4815,11 +4779,11 @@ resize_frame_windows (struct frame *f, int size, bool horflag)
       if (horflag)
 	{
 	  m->total_cols = new_size;
-	  m->pixel_width = new_pixel_size;
+	  m->pixel_width = new_size;
 	}
       else
 	{
-	  m->total_lines = mini_height / unit;
+	  m->total_lines = mini_height;
 	  m->pixel_height = mini_height;
 	  m->top_line = r->top_line + r->total_lines;
 	  m->pixel_top = r->pixel_top + r->pixel_height;
@@ -5112,10 +5076,6 @@ set correctly.  See the code of `split-window' for how this is done.  */)
   bool dead = false;
 
   CHECK_FIXNUM (pixel_size);
-  EMACS_INT total_size
-    = XFIXNUM (pixel_size) / (horflag
-			   ? FRAME_COLUMN_WIDTH (f)
-			   : FRAME_LINE_HEIGHT (f));
 
   /* Set combination_limit if we have to make a new parent window.
      We do that if either `window-combination-limit' is t, or OLD has no
@@ -5199,7 +5159,7 @@ set correctly.  See the code of `split-window' for how this is done.  */)
   /* The following bugs are caught by `split-window'.  */
   if (MINI_WINDOW_P (o))
     error ("Attempt to split minibuffer window");
-  else if (total_size < (horflag ? 2 : 1))
+  else if (XFIXNUM (pixel_size) < (horflag ? 2 : 1))
     error ("Size of new window too small (after split)");
   else if (!combination_limit && !NILP (Vwindow_combination_resize))
     /* `window-combination-resize' non-nil means try to resize OLD's siblings
@@ -5559,7 +5519,7 @@ resize_mini_window_apply (struct window *w, int delta)
 
   block_input ();
   w->pixel_height = w->pixel_height + delta;
-  w->total_lines = w->pixel_height / FRAME_LINE_HEIGHT (f);
+  w->total_lines = w->pixel_height;
 
   window_resize_apply (r, false);
 
@@ -5738,7 +5698,7 @@ window_wants_mode_line (struct window *w)
 	  && !EQ (window_mode_line_format, Qnone)
 	  && (!NILP (window_mode_line_format)
 	      || !NILP (BVAR (XBUFFER (WINDOW_BUFFER (w)), mode_line_format)))
-	  && WINDOW_PIXEL_HEIGHT (w) > WINDOW_FRAME_LINE_HEIGHT (w));
+	  && WINDOW_PIXEL_HEIGHT (w) > 1);
 }
 
 
@@ -5768,10 +5728,7 @@ window_wants_header_line (struct window *w)
 	  && !EQ (window_header_line_format, Qnone)
 	  && (!NILP (window_header_line_format)
 	      || !NILP (BVAR (XBUFFER (WINDOW_BUFFER (w)), header_line_format)))
-	  && (WINDOW_PIXEL_HEIGHT (w)
-	      > (window_wants_mode_line (w)
-		 ? 2 * WINDOW_FRAME_LINE_HEIGHT (w)
-		 : WINDOW_FRAME_LINE_HEIGHT (w))));
+	  && WINDOW_PIXEL_HEIGHT (w) > (window_wants_mode_line (w) ? 2 : 1));
 }
 
 
@@ -5803,9 +5760,9 @@ window_wants_tab_line (struct window *w)
 	  && (!NILP (window_tab_line_format)
 	      || !NILP (BVAR (XBUFFER (WINDOW_BUFFER (w)), tab_line_format)))
 	  && (WINDOW_PIXEL_HEIGHT (w)
-	      > (((window_wants_mode_line (w) ? 1 : 0)
-		  + (window_wants_header_line (w) ? 1 : 0)
-		  + 1) * WINDOW_FRAME_LINE_HEIGHT (w))));
+	      > ((window_wants_mode_line (w) ? 1 : 0)
+		 + (window_wants_header_line (w) ? 1 : 0)
+		 + 1)));
 }
 
 /* Return number of lines of text in window W, not counting the mode
@@ -6426,10 +6383,7 @@ displayed_window_lines (struct window *w)
 
   /* Add in empty lines at the bottom of the window.  */
   if (bottom_y < height)
-    {
-      int uy = FRAME_LINE_HEIGHT (it.f);
-      it.vpos += (height - bottom_y + uy - 1) / uy;
-    }
+    it.vpos += height - bottom_y;
   else if (bottom_y == height)
     it.vpos++;
 
@@ -6573,7 +6527,7 @@ and redisplay normally--don't erase and redraw the frame.  */)
 	    {
 	      nlines -= it.vpos;
 	      extra_line_spacing = it.extra_line_spacing;
-	      h -= nlines * (FRAME_LINE_HEIGHT (it.f) + extra_line_spacing);
+	      h -= nlines * (1 + extra_line_spacing);
 	    }
 	  if (h <= 0)
 	    {
@@ -6689,11 +6643,7 @@ pixels.  */)
 {
   struct window *w = decode_live_window (window);
 
-  if (NILP (pixelwise))
-    return make_fixnum (window_box_width (w, TEXT_AREA)
-			/ FRAME_COLUMN_WIDTH (WINDOW_XFRAME (w)));
-  else
-    return make_fixnum (window_box_width (w, TEXT_AREA));
+  return make_fixnum (window_box_width (w, TEXT_AREA));
 }
 
 DEFUN ("window-text-height", Fwindow_text_height, Swindow_text_height,
@@ -6710,11 +6660,7 @@ pixels.  */)
 {
   struct window *w = decode_live_window (window);
 
-  if (NILP (pixelwise))
-    return make_fixnum (window_box_height (w)
-			/ FRAME_LINE_HEIGHT (WINDOW_XFRAME (w)));
-  else
-    return make_fixnum (window_box_height (w));
+  return make_fixnum (window_box_height (w));
 }
 
 DEFUN ("move-to-window-line", Fmove_to_window_line, Smove_to_window_line,
@@ -7620,15 +7566,14 @@ static struct window *
 set_window_margins (struct window *w, Lisp_Object left_width,
 		    Lisp_Object right_width)
 {
-  int unit = WINDOW_FRAME_COLUMN_WIDTH (w);
   int left = NILP (left_width) ? 0 : extract_dimension (left_width);
   int right = NILP (right_width) ? 0 : extract_dimension (right_width);
 
   if (w->left_margin_cols != left || w->right_margin_cols != right)
     {
       /* Don't change anything if new margins won't fit.  */
-      if (WINDOW_PIXEL_WIDTH (w) - (left + right) * unit
-	  >= MIN_SAFE_WINDOW_PIXEL_WIDTH (w))
+      if (WINDOW_PIXEL_WIDTH (w) - (left + right)
+	  >= MIN_SAFE_WINDOW_WIDTH)
 	{
 	  w->left_margin_cols = left;
 	  w->right_margin_cols = right;

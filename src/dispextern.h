@@ -1329,47 +1329,6 @@ enum draw_glyphs_face
 #define DESIRED_TAB_LINE_HEIGHT(W) \
      MATRIX_TAB_LINE_HEIGHT ((W)->desired_matrix)
 
-/* Return proper value to be used as baseline offset of font that has
-   ASCENT and DESCENT to draw characters by the font at the vertical
-   center of the line of frame F.
-
-   Here, our task is to find the value of BOFF in the following figure;
-
-	-------------------------+-----------+-
-	 -+-+---------+-+        |           |
-	  | |         | |        |           |
-	  | |         | |        F_ASCENT    F_HEIGHT
-	  | |         | ASCENT   |           |
-     HEIGHT |         | |        |           |
-	  | |         |-|-+------+-----------|------- baseline
-	  | |         | | BOFF   |           |
-	  | |---------|-+-+      |           |
-	  | |         | DESCENT  |           |
-	 -+-+---------+-+        F_DESCENT   |
-	-------------------------+-----------+-
-
-	-BOFF + DESCENT + (F_HEIGHT - HEIGHT) / 2 = F_DESCENT
-	BOFF = DESCENT +  (F_HEIGHT - HEIGHT) / 2 - F_DESCENT
-	DESCENT = FONT->descent
-	HEIGHT = FONT_HEIGHT (FONT)
-	F_DESCENT = (FRAME_FONT (F)->descent
-		     - F->terminal->output_data.x->baseline_offset)
-	F_HEIGHT = FRAME_LINE_HEIGHT (F)
-*/
-
-#define VCENTER_BASELINE_OFFSET(FONT, F)			\
-  (FONT_DESCENT (FONT)						\
-   + (FRAME_LINE_HEIGHT (F) - FONT_HEIGHT (FONT)		\
-      + (FRAME_LINE_HEIGHT (F) > FONT_HEIGHT (FONT))) / 2	\
-   - (FONT_DESCENT (FRAME_FONT (F)) - FRAME_BASELINE_OFFSET (F)))
-
-/* A heuristic test for fonts that claim they need a preposterously
-   large vertical space.  The heuristics is in the factor of 3.  We
-   ignore the ascent and descent values reported by such fonts, and
-   instead go by the values reported for individual glyphs.  */
-#define FONT_TOO_HIGH(ft)						\
-  ((ft)->pixel_size > 0 && (ft)->ascent + (ft)->descent > 3*(ft)->pixel_size)
-
 
 /***********************************************************************
 				Faces
@@ -2375,8 +2334,8 @@ struct it
   short truncation_pixel_width, continuation_pixel_width;
 
   /* First and last visible x-position in the display area.  If window
-     is hscrolled by n columns, first_visible_x == n * FRAME_COLUMN_WIDTH
-     (f), and last_visible_x == pixel width of W + first_visible_x.
+     is hscrolled by n columns, first_visible_x == n, and
+     last_visible_x == pixel width of W + first_visible_x.
      When truncation or continuation glyphs are produced due to lack of
      fringes, last_visible_x excludes the space required for these glyphs.  */
   int first_visible_x, last_visible_x;
@@ -2783,11 +2742,6 @@ struct image_cache
 
   /* Reference count (number of frames sharing this cache).  */
   ptrdiff_t refcount;
-
-  /* Column width by which images whose QCscale property is Qdefault
-     will be scaled, which is 10 or FRAME_COLUMN_WIDTH of each frame
-     assigned this image cache, whichever is greater.  */
-  int scaling_col_width;
 };
 
 /* Size of bucket vector of image caches.  Should be prime.  */

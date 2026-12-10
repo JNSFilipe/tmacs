@@ -1466,7 +1466,7 @@ int
 default_line_pixel_height (struct window *w)
 {
   struct frame *f = WINDOW_XFRAME (w);
-  int height = FRAME_LINE_HEIGHT (f);
+  int height = 1;
 
   if (!FRAME_INITIAL_P (f) && BUFFERP (w->contents))
     {
@@ -1513,18 +1513,17 @@ string_from_display_spec (Lisp_Object spec)
 }
 
 
-/* Limit insanely large values of W->hscroll on frame F to the largest
+/* Limit insanely large values of W->hscroll to the largest
    value that will still prevent first_visible_x and last_visible_x of
    'struct it' from overflowing an int.  */
 static int
-window_hscroll_limited (struct window *w, struct frame *f)
+window_hscroll_limited (struct window *w)
 {
   ptrdiff_t window_hscroll = w->hscroll;
   int window_text_width = window_box_width (w, TEXT_AREA);
-  int colwidth = FRAME_COLUMN_WIDTH (f);
 
-  if (window_hscroll > (INT_MAX - window_text_width) / colwidth - 1)
-    window_hscroll = (INT_MAX - window_text_width) / colwidth - 1;
+  if (window_hscroll > INT_MAX - window_text_width - 1)
+    window_hscroll = INT_MAX - window_text_width - 1;
 
   return window_hscroll;
 }
@@ -1989,9 +1988,7 @@ pos_visible_p (struct window *w, ptrdiff_t charpos, int *x, int *y,
   if (visible_p)
     {
       if (w->hscroll > 0)
-	*x -=
-	  window_hscroll_limited (w, WINDOW_XFRAME (w))
-	  * WINDOW_FRAME_COLUMN_WIDTH (w);
+	*x -= window_hscroll_limited (w);
       /* For lines in an R2L paragraph, we need to mirror the X pixel
          coordinate wrt the text area.  For the reasons, see the
          commentary in buffer_posn_from_coords and the explanation of
@@ -2661,13 +2658,12 @@ init_iterator (struct it *it, struct window *w,
       if (hscrolling_current_line_p (w))
 	{
 	  if (w->min_hscroll > 0)
-	    it->first_visible_x = w->min_hscroll * FRAME_COLUMN_WIDTH (it->f);
+	    it->first_visible_x = w->min_hscroll;
 	  else
 	    it->first_visible_x = 0;
 	}
       else
-	it->first_visible_x =
-	  window_hscroll_limited (w, it->f) * FRAME_COLUMN_WIDTH (it->f);
+	it->first_visible_x = window_hscroll_limited (w);
 
       body_width = window_box_width (w, TEXT_AREA);
       if (!w->pseudo_window_p && !MINI_WINDOW_P (w)
@@ -4923,8 +4919,7 @@ display_min_width (struct it *it, ptrdiff_t charpos,
 	    calc_pixel_width_or_height (&width, it,
 					XCAR (it->min_width_property),
 					NULL, true, NULL, NULL);
-	    width -= (it->current_x - it->min_width_start) /
-	      FRAME_COLUMN_WIDTH (it->f);
+	    width -= it->current_x - it->min_width_start;
 	    if (width > 0
 		&& !(it->line_wrap == TRUNCATE
 		     && it->current_x + width > it->last_visible_x))
@@ -10161,8 +10156,7 @@ move_it_vertically_backward (struct it *it, int dy)
   struct it it2, it3;
   void *it2data = NULL, *it3data = NULL;
   ptrdiff_t start_pos;
-  int nchars_per_row
-    = (it->last_visible_x - it->first_visible_x) / FRAME_COLUMN_WIDTH (it->f);
+  int nchars_per_row = it->last_visible_x - it->first_visible_x;
   ptrdiff_t pos_limit;
 
  move_further_back:
@@ -10398,8 +10392,7 @@ move_it_by_lines (struct it *it, ptrdiff_t dvpos)
       struct it it2;
       void *it2data = NULL;
       ptrdiff_t start_charpos, orig_charpos, i;
-      int nchars_per_row
-	= (it->last_visible_x - it->first_visible_x) / FRAME_COLUMN_WIDTH (it->f);
+      int nchars_per_row = it->last_visible_x - it->first_visible_x;
       bool hit_pos_limit = false;
       ptrdiff_t pos_limit;
 
@@ -12198,8 +12191,7 @@ resize_mini_window (struct window *w, bool exact_p)
       init_iterator (&it, w, BEGV, BEGV_BYTE, NULL, DEFAULT_FACE_ID);
 
       /* Unit includes line spacing if line spacing is added above */
-      unit = FRAME_LINE_HEIGHT (f) +
-	  (it.extra_line_spacing_above ? it.extra_line_spacing : 0);
+      unit = 1 + (it.extra_line_spacing_above ? it.extra_line_spacing : 0);
 
       /* Compute the max. number of lines specified by the user.  */
       if (FLOATP (Vmax_mini_window_height))
@@ -13575,8 +13567,7 @@ hscroll_window_tree (Lisp_Object window)
 	  text_area_width = window_box_width (w, TEXT_AREA);
 
 	  /* Scroll when cursor is inside this scroll margin.  */
-	  h_margin = (clip_to_bounds (0, hscroll_margin, 1000000)
-		      * WINDOW_FRAME_COLUMN_WIDTH (w));
+	  h_margin = clip_to_bounds (0, hscroll_margin, 1000000);
 
 	  /* If the position of this window's point has explicitly
 	     changed, no more suspend auto hscrolling.  */
@@ -13665,8 +13656,7 @@ hscroll_window_tree (Lisp_Object window)
 		 a line with infinite width.  */
 	      init_to_row_start (&it, w, cursor_row);
 	      if (hscl)
-		it.first_visible_x = window_hscroll_limited (w, it.f)
-				     * FRAME_COLUMN_WIDTH (it.f);
+		it.first_visible_x = window_hscroll_limited (w);
 	      it.last_visible_x = DISP_INFINITY;
 
 	      ptrdiff_t nchars = pt - IT_CHARPOS (it);
@@ -13678,7 +13668,7 @@ hscroll_window_tree (Lisp_Object window)
 		     jump directly to the (approximate) first position
 		     that is visible, instead of slowly walking there.  */
 		  fast_move_it_horizontally (&it, nchars);
-		  it.current_x += nchars * FRAME_COLUMN_WIDTH (it.f);
+		  it.current_x += nchars;
 		}
 	      else
 		move_it_in_display_line_to (&it, pt, -1, MOVE_TO_POS);
@@ -13692,13 +13682,12 @@ hscroll_window_tree (Lisp_Object window)
 		{
 		  init_to_row_start (&it, w, cursor_row);
 		  if (hscl)
-		    it.first_visible_x = (window_hscroll_limited (w, it.f)
-					  * FRAME_COLUMN_WIDTH (it.f));
+		    it.first_visible_x = window_hscroll_limited (w);
 		  if (current_buffer->long_line_optimizations_p
 		      && nchars > large_hscroll_threshold)
 		    {
 		      fast_move_it_horizontally (&it, nchars - 1);
-		      it.current_x += (nchars - 1) * FRAME_COLUMN_WIDTH (it.f);
+		      it.current_x += nchars - 1;
 		    }
 		  else
 		    move_it_in_display_line_to (&it, pt - 1, -1, MOVE_TO_POS);
@@ -13709,9 +13698,8 @@ hscroll_window_tree (Lisp_Object window)
 	      if (!hscroll_relative_p && hscroll_step_abs == 0)
 		hscroll = max (0, (it.current_x
 				   - (ITERATOR_AT_END_OF_LINE_P (&it)
-				      ? (text_area_width - 4 * FRAME_COLUMN_WIDTH (it.f))
-				      : (text_area_width / 2))))
-			  / FRAME_COLUMN_WIDTH (it.f);
+				      ? text_area_width - 4
+				      : text_area_width / 2)));
 	      else if ((!row_r2l_p
 			&& w->cursor.x >= text_area_width - h_margin)
 		       || (row_r2l_p && w->cursor.x <= h_margin))
@@ -13720,11 +13708,8 @@ hscroll_window_tree (Lisp_Object window)
 		    wanted_x = text_area_width * (1 - hscroll_step_rel)
 			       - h_margin;
 		  else
-		    wanted_x = text_area_width
-			       - hscroll_step_abs * FRAME_COLUMN_WIDTH (it.f)
-			       - h_margin;
-		  hscroll
-		    = max (0, it.current_x - wanted_x) / FRAME_COLUMN_WIDTH (it.f);
+		    wanted_x = text_area_width - hscroll_step_abs - h_margin;
+		  hscroll = max (0, it.current_x - wanted_x);
 		}
 	      else
 		{
@@ -13732,11 +13717,8 @@ hscroll_window_tree (Lisp_Object window)
 		    wanted_x =
 		      text_area_width * hscroll_step_rel + h_margin + x_offset;
 		  else
-		    wanted_x =
-		      hscroll_step_abs * FRAME_COLUMN_WIDTH (it.f)
-		      + h_margin + x_offset;
-		  hscroll
-		    = max (0, it.current_x - wanted_x) / FRAME_COLUMN_WIDTH (it.f);
+		    wanted_x = hscroll_step_abs + h_margin + x_offset;
+		  hscroll = max (0, it.current_x - wanted_x);
 		}
 	      hscroll = max (hscroll, w->min_hscroll);
 
@@ -17453,7 +17435,7 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
 	  bool tab_line = window_wants_tab_line (w);
 	  bool header_line = window_wants_header_line (w);
 
-	  /* Note: We add an extra FRAME_LINE_HEIGHT, because the loop
+	  /* Note: We add an extra line, because the loop
 	     below, which finds the row to move point to, advances by
 	     the Y coordinate of the _next_ row, see the definition of
 	     MATRIX_ROW_BOTTOM_Y.  */
@@ -17995,7 +17977,7 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
       if (scroll_conservatively > SCROLL_LIMIT)
 	{
 	  int window_total_lines
-	    = WINDOW_TOTAL_LINES (w) * FRAME_LINE_HEIGHT (f) / frame_line_height;
+	    = WINDOW_TOTAL_LINES (w) / frame_line_height;
 	  bool move_down = w->cursor.vpos >= window_total_lines / 2;
 
 	  move_it_by_lines (&it, move_down ? margin + 1 : -(margin + 1));
@@ -20041,7 +20023,7 @@ append_space_for_newline (struct it *it, bool default_face_p)
 		/* But if the appended newline glyph goes all the way to
 		   the end of the row, there will be no stretch glyph,
 		   so leave the box flag set.  */
-		&& saved_x + FRAME_COLUMN_WIDTH (it->f) < it->last_visible_x))
+		&& saved_x + 1 < it->last_visible_x))
 	    should_keep_end_of_box_run = true;
 	}
       PRODUCE_GLYPHS (it);
@@ -20879,8 +20861,7 @@ display_count_lines_visually (struct it *it)
 	 be no need to go too far beyond the window's bottom, as any
 	 such optimization will fail to show point anyway.  */
       move_it_to (&tem_it, to, -1,
-		  tem_it.last_visible_y
-		  + (SCROLL_LIMIT + 10) * FRAME_LINE_HEIGHT (tem_it.f),
+		  tem_it.last_visible_y + SCROLL_LIMIT + 10,
 		  -1, MOVE_TO_POS | MOVE_TO_Y);
       unbind_to (count, Qnil);
       return IT_CHARPOS (*it) <= PT ? -tem_it.vpos : tem_it.vpos;
@@ -21007,8 +20988,7 @@ maybe_produce_line_number (struct it *it)
 	  EMACS_INT lnum_width = XFIXNAT (Vdisplay_line_numbers_width);
 	  /* Limit the width to show at least 1 text character.  */
 	  int lnum_width_limit
-	    = (it->last_visible_x - it->first_visible_x)
-	      / FRAME_COLUMN_WIDTH (it->f)
+	    = it->last_visible_x - it->first_visible_x
 	      - 5	/* leave space for a few characters */
 	      - 2;	/* two spaces around the number */
 	  it->lnum_width
@@ -21076,9 +21056,7 @@ maybe_produce_line_number (struct it *it)
 
   /* We must leave space for 2 glyphs for continuation and truncation,
      and at least one glyph for buffer text.  */
-  int width_limit =
-    tem_it.last_visible_x - tem_it.first_visible_x
-    - 3 * FRAME_COLUMN_WIDTH (it->f);
+  int width_limit = tem_it.last_visible_x - tem_it.first_visible_x - 3;
 
   tem_it.face_id = lnum_face_id;
   /* Avoid displaying any face other than line-number on
@@ -21307,9 +21285,7 @@ display_line (struct it *it, int cursor_vpos)
      hscroll of that line.  We subtract the window's min_hscroll,
      because that was already accounted for in init_iterator.  */
   if (hscroll_this_line)
-    x_incr =
-      (window_hscroll_limited (it->w, it->f) - it->w->min_hscroll)
-      * FRAME_COLUMN_WIDTH (it->f);
+    x_incr = window_hscroll_limited (it->w) - it->w->min_hscroll;
 
   bool line_number_needed = should_produce_line_number (it);
 
@@ -21328,20 +21304,18 @@ display_line (struct it *it, int cursor_vpos)
 	}
       if (current_buffer->long_line_optimizations_p
 	  && it->line_wrap == TRUNCATE
-	  && window_hscroll_limited (it->w, it->f) > large_hscroll_threshold)
+	  && window_hscroll_limited (it->w) > large_hscroll_threshold)
 	{
 	  /* Special optimization for very long and truncated lines
 	     which are hscrolled far to the left: jump directly to the
 	     (approximate) position that is visible, instead of slowly
 	     walking there.  */
-	  ptrdiff_t chars_to_skip =
-	    it->first_visible_x / FRAME_COLUMN_WIDTH (it->f);
-	  move_result = fast_move_it_horizontally (it, chars_to_skip);
+	  move_result = fast_move_it_horizontally (it, it->first_visible_x);
 
 	  if (move_result == MOVE_X_REACHED)
 	    it->current_x = it->first_visible_x;
 	  else	/* use arbitrary value < first_visible_x */
-	    it->current_x = it->first_visible_x - FRAME_COLUMN_WIDTH (it->f);
+	    it->current_x = it->first_visible_x - 1;
 	}
       else
 	move_result = move_it_in_display_line_to (it, ZV, it->first_visible_x,
@@ -25663,16 +25637,13 @@ calc_pixel_width_or_height (double *res, struct it *it,
 
   if (NUMBERP (prop))
     {
-      int base_unit = (width_p
-		       ? FRAME_COLUMN_WIDTH (it->f)
-		       : FRAME_LINE_HEIGHT (it->f));
       /* A numeric value is measured from the text area's left edge
 	 until a window element sets an anchor.  While *align_to < 0,
 	 include the line-number width, but only once per alignment via
 	 the macro LNUM_ONCE.  */
       if (width_p && align_to && *align_to < 0)
-	return OK_PIXELS (XFLOATINT (prop) * base_unit + LNUM_ONCE);
-      return OK_PIXELS (XFLOATINT (prop) * base_unit);
+	return OK_PIXELS (XFLOATINT (prop) + LNUM_ONCE);
+      return OK_PIXELS (XFLOATINT (prop));
     }
 
   if (CONSP (prop))
@@ -25871,7 +25842,7 @@ produce_stretch_glyph (struct it *it)
     }
   else
     /* Nothing specified -> width defaults to canonical char width.  */
-    width = FRAME_COLUMN_WIDTH (it->f);
+    width = 1;
 
   if (width <= 0 && (width < 0 || !zero_width_ok_p))
     width = 1;
@@ -28710,18 +28681,18 @@ init_xdisp (void)
       int i;
 
       r->top_line = FRAME_TOP_MARGIN (f);
-      r->pixel_top = r->top_line * FRAME_LINE_HEIGHT (f);
+      r->pixel_top = r->top_line;
       r->total_cols = FRAME_COLS (f);
-      r->pixel_width = r->total_cols * FRAME_COLUMN_WIDTH (f);
+      r->pixel_width = r->total_cols;
       r->total_lines = FRAME_TOTAL_LINES (f) - 1 - FRAME_MARGINS (f);
-      r->pixel_height = r->total_lines * FRAME_LINE_HEIGHT (f);
+      r->pixel_height = r->total_lines;
 
       m->top_line = FRAME_TOTAL_LINES (f) - 1;
-      m->pixel_top = m->top_line * FRAME_LINE_HEIGHT (f);
+      m->pixel_top = m->top_line;
       m->total_cols = FRAME_COLS (f);
-      m->pixel_width = m->total_cols * FRAME_COLUMN_WIDTH (f);
+      m->pixel_width = m->total_cols;
       m->total_lines = 1;
-      m->pixel_height = m->total_lines * FRAME_LINE_HEIGHT (f);
+      m->pixel_height = m->total_lines;
 
       scratch_glyph_row.glyphs[TEXT_AREA] = scratch_glyphs;
       scratch_glyph_row.glyphs[TEXT_AREA + 1]

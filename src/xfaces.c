@@ -325,31 +325,24 @@ static int color_distance (Emacs_Color *x, Emacs_Color *y);
 			   Frames and faces
  ***********************************************************************/
 
-/* Find an existing image cache registered for a frame on F's terminal
-   and with a `scaling_col_width' of F's FRAME_COLUMN_WIDTH, or, in the
-   absence of an eligible image cache, allocate an image cache with the
-   same width value.  */
+/* Find an existing image cache registered for a frame on F's terminal,
+   or, in the absence of one, allocate a new image cache.  */
 
 struct image_cache *
 share_image_cache (struct frame *f)
 {
-  int width = max (10, FRAME_COLUMN_WIDTH (f));
   Lisp_Object tail, frame;
-  struct image_cache *cache;
 
   FOR_EACH_FRAME (tail, frame)
     {
       struct frame *x = XFRAME (frame);
 
       if (FRAME_TERMINAL (x) == FRAME_TERMINAL (f)
-	  && FRAME_IMAGE_CACHE (x)
-	  && FRAME_IMAGE_CACHE (x)->scaling_col_width == width)
+	  && FRAME_IMAGE_CACHE (x))
 	return FRAME_IMAGE_CACHE (x);
     }
 
-  cache = make_image_cache ();
-  cache->scaling_col_width = width;
-  return cache;
+  return make_image_cache ();
 }
 
 /* Initialize face cache and basic faces for frame F.  */

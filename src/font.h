@@ -294,7 +294,7 @@ struct font
   /* Average width of glyphs in the font.  Should be the average width
      of the glyphs of ASCII characters.  The value for the default
      face's font is used to determine the canonical character width of
-     the frame (see FRAME_COLUMN_WIDTH).  For fonts that are not
+     the frame.  For fonts that are not
      fixed-pitch, the font backend should actually calculate the value
      from the glyphs of ASCII characters in the range 32..126
      inclusively; relying on the average-width attribute recorded in

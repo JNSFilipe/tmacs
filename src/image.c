@@ -664,8 +664,8 @@ calling this function.  */)
       int height = image_tty_rows (f, img);
 
       if (NILP (pixels))
-	size = Fcons (make_float ((double) width / FRAME_COLUMN_WIDTH (f)),
-		      make_float ((double) height / FRAME_LINE_HEIGHT (f)));
+	size = Fcons (make_float ((double) width),
+		      make_float ((double) height));
       else
 	size = Fcons (make_fixnum (width), make_fixnum (height));
     }
@@ -1093,8 +1093,6 @@ make_image_cache (void)
   c->used = c->refcount = 0;
   c->images = xmalloc (c->size * sizeof *c->images);
   c->buckets = xzalloc (IMAGE_CACHE_BUCKETS_SIZE * sizeof *c->buckets);
-  /* This value should never be encountered.  */
-  c->scaling_col_width = -1;
   return c;
 }
 
@@ -1579,9 +1577,6 @@ image_compute_scale (struct frame *f, Lisp_Object spec, struct image *img)
 	     refer to this image and its likenesses.  */
 	  if (img)
 	    img->dependencies = Fcons (Qauto, img->dependencies);
-
-	  scale = (FRAME_COLUMN_WIDTH (f) > 10
-		   ? (FRAME_COLUMN_WIDTH (f) / 10.0f) : 1);
 	}
       else if (NUMBERP (sval))
 	scale = XFLOATINT (sval);
