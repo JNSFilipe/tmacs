@@ -2339,8 +2339,16 @@ delete_frame (Lisp_Object frame, Lisp_Object force)
   {
     struct terminal *terminal;
     block_input ();
-    if (FRAME_TERMINAL (f)->delete_frame_hook)
-      (*FRAME_TERMINAL (f)->delete_frame_hook) (f);
+    free_frame_faces (f);
+    if (FRAME_TERMCAP_P (f))
+      {
+	xfree (f->output_data.tty);
+	/* Deleting a child frame means we have to thoroughly redisplay
+	   its root frame to make sure the child disappears from the
+	   display.  */
+	if (FRAME_PARENT_FRAME (f))
+	  SET_FRAME_GARBAGED (root_frame (f));
+      }
     terminal = FRAME_TERMINAL (f);
     f->terminal = 0;             /* Now the frame is dead.  */
     unblock_input ();
@@ -2946,8 +2954,8 @@ If you don't specify a frame, the selected frame is used.  */)
 
   Fmake_frame_visible (frame);
 
-  if (FRAME_TERMINAL (f)->frame_raise_lower_hook)
-    (*FRAME_TERMINAL (f)->frame_raise_lower_hook) (f, true);
+  if (FRAME_TTY_ACTIVE_P (f))
+    tty_raise_lower_frame (f, true);
 
   return Qnil;
 }
@@ -2962,8 +2970,8 @@ doesn't support multiple overlapping frames, this function does nothing.  */)
 {
   struct frame *f = decode_live_frame (frame);
 
-  if (FRAME_TERMINAL (f)->frame_raise_lower_hook)
-    (*FRAME_TERMINAL (f)->frame_raise_lower_hook) (f, false);
+  if (FRAME_TTY_ACTIVE_P (f))
+    tty_raise_lower_frame (f, false);
 
   return Qnil;
 }

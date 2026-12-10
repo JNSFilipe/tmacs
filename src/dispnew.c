@@ -5311,9 +5311,8 @@ init_display_interactive (void)
 		       false, false, true);
 
     /* Delete the initial terminal. */
-    if (--initial_terminal->reference_count == 0
-        && initial_terminal->delete_terminal_hook)
-      (*initial_terminal->delete_terminal_hook) (initial_terminal);
+    if (--initial_terminal->reference_count == 0)
+      delete_initial_terminal (initial_terminal);
 
     /* Update frame parameters to reflect the new type. */
     AUTO_FRAME_ARG (tty_type_arg, Qtty_type, Ftty_type (selected_frame));

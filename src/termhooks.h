@@ -341,45 +341,8 @@ struct terminal
      the function `set-keyboard-coding-system'.  */
   struct coding_system *keyboard_coding;
 
-
-  /* Frame-based redisplay interface. */
-
-  /* Text display hooks.  */
-
-  void (*cursor_to_hook) (struct frame *f, int vpos, int hpos);
-  void (*raw_cursor_to_hook) (struct frame *, int, int);
-
-  void (*clear_to_end_hook) (struct frame *);
-  void (*clear_frame_hook) (struct frame *);
-  void (*clear_end_of_line_hook) (struct frame *, int);
-
-  void (*ins_del_lines_hook) (struct frame *f, int, int);
-
-  void (*insert_glyphs_hook) (struct frame *f, struct glyph *s, int n);
-  void (*write_glyphs_hook) (struct frame *f, struct glyph *s, int n);
-  void (*delete_glyphs_hook) (struct frame *, int);
-
-  void (*ring_bell_hook) (struct frame *f);
-
-  void (*reset_terminal_modes_hook) (struct terminal *);
-  void (*set_terminal_modes_hook) (struct terminal *);
-  void (*update_end_hook) (struct frame *);
-  void (*set_terminal_window_hook) (struct frame *, int);
-
-  /* Decide if color named COLOR_NAME is valid for the display
-   associated with the frame F; if so, return the RGB values in
-   COLOR_DEF.  If ALLOC (and MAKEINDEX for NS), allocate a new
-   colormap cell.
-
-   If MAKEINDEX (on NS), set COLOR_DEF pixel to ARGB.  */
-  bool (*defined_color_hook) (struct frame *f, const char *color_name,
-                              Emacs_Color *color_def,
-                              bool alloc,
-                              bool makeIndex);
-
-  /* Multi-frame and mouse support hooks.  */
-
-  /* Return the current position of the mouse.
+  /* Return the current position of the mouse.  This is set only for a
+     tty using a GPM mouse, and is cleared when the tty is suspended.
 
      Set *f to the frame the mouse is in, or zero if the mouse is in no
      Emacs frame.  If it is set to zero, all the other arguments are
@@ -400,53 +363,6 @@ struct terminal
                                Lisp_Object *x,
                                Lisp_Object *y,
                                Time *);
-
-  /* If we're displaying frames using a window system that can stack
-     frames on top of each other, this hook allows you to bring a frame
-     to the front, or bury it behind all the other windows.  If this
-     hook is zero, that means the terminal we're displaying on doesn't
-     support overlapping frames, so there's no need to raise or lower
-     anything.
-
-     If RAISE_FLAG, F is brought to the front, before all other
-     windows.  If !RAISE_FLAG, F is sent to the back, behind all other
-     windows.  */
-  void (*frame_raise_lower_hook) (struct frame *f, bool raise_flag);
-
-  /* This hook is called to display menus.  */
-  Lisp_Object (*menu_show_hook) (struct frame *f, int x, int y, int menuflags,
-				 Lisp_Object title, const char **error_name);
-
-  /* Called to read input events.
-
-     TERMINAL indicates which terminal device to read from.  Input
-     events should be read into HOLD_QUIT.
-
-     A positive return value N indicates that N input events
-     were read into BUF.
-     Zero means no events were immediately available.
-     A value of -1 means a transient read error, while -2 indicates
-     that the device was closed (hangup), and it should be deleted.  */
-  int (*read_socket_hook) (struct terminal *terminal,
-                           struct input_event *hold_quit);
-
-  /* Deletion hooks */
-
-  /* Called to delete the device-specific portions of a frame that is
-     on this terminal device. */
-  void (*delete_frame_hook) (struct frame *);
-
-  /* Called after the last frame on this terminal is deleted, or when
-     the display device was closed (hangup).
-
-     If this is NULL, then the generic delete_terminal is called
-     instead.  Otherwise the hook must call delete_terminal itself.
-
-     The hook must check for and close any live frames that are still
-     on the terminal.  delete_frame ensures that there are no live
-     frames on the terminal when it calls this hook, so infinite
-     recursion is prevented.  */
-  void (*delete_terminal_hook) (struct terminal *);
 } GCALIGNED_STRUCT;
 
 INLINE bool

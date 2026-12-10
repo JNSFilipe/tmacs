@@ -2809,8 +2809,13 @@ extern void fill_up_frame_row_with_spaces (struct frame *, struct glyph_row *, i
 
 /* Defined in terminal.c.  */
 
-extern void ring_bell (struct frame *);
+extern struct terminal *init_initial_terminal (void);
+extern void delete_initial_terminal (struct terminal *);
 
+
+/* Defined in term.c */
+
+extern void ring_bell (struct frame *);
 extern void update_end (struct frame *);
 extern void set_terminal_window (struct frame *, int);
 extern void cursor_to (struct frame *, int, int);
@@ -2822,12 +2827,6 @@ extern void write_glyphs (struct frame *, struct glyph *, int);
 extern void insert_glyphs (struct frame *, struct glyph *, int);
 extern void delete_glyphs (struct frame *, int);
 extern void ins_del_lines (struct frame *, int, int);
-
-extern struct terminal *init_initial_terminal (void);
-
-
-/* Defined in term.c */
-
 extern void tty_turn_off_insert (struct tty_display_info *);
 extern int string_cost (const char *);
 extern int per_line_cost (const char *);

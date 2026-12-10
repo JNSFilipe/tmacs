@@ -56,10 +56,7 @@ static void turn_on_face (struct frame *f, struct face *face);
 static void turn_off_face (struct frame *f, struct face *face);
 static void tty_turn_off_highlight (struct tty_display_info *);
 static void tty_background_highlight (struct tty_display_info *tty);
-static void clear_tty_hooks (struct terminal *terminal);
-static void set_tty_hooks (struct terminal *terminal);
 static void dissociate_if_controlling_tty (int fd);
-static void delete_tty (struct terminal *);
 static void tty_send_images (struct frame *, struct glyph *, int);
 
 static AVOID maybe_fatal (bool, struct terminal *, const char *, const char *,
@@ -122,15 +119,34 @@ static Lisp_Object last_mouse_frame;
 static int last_mouse_x, last_mouse_y;
 #endif /* HAVE_GPM */
 
-/* Ring the bell on a tty. */
+/* Ring the bell on F's terminal, or call `ring-bell-function'.  */
 
-static void
-tty_ring_bell (struct frame *f)
+void
+ring_bell (struct frame *f)
 {
-  struct tty_display_info *tty = FRAME_TTY (f);
-
-  if (tty->output)
+  if (!NILP (Vring_bell_function))
     {
+      Lisp_Object function;
+
+      /* Temporarily set the global variable to nil
+	 so that if we get an error, it stays nil
+	 and we don't call it over and over.
+
+	 We don't specbind it, because that would carefully
+	 restore the bad value if there's an error
+	 and make the loop of errors happen anyway.  */
+
+      function = Vring_bell_function;
+      Vring_bell_function = Qnil;
+
+      call0 (function);
+
+      Vring_bell_function = function;
+    }
+  else if (FRAME_TTY_ACTIVE_P (f))
+    {
+      struct tty_display_info *tty = FRAME_TTY (f);
+
       OUTPUT (tty, (tty->TS_visible_bell && visible_bell
                     ? tty->TS_visible_bell
                     : tty->TS_bell));
@@ -172,7 +188,7 @@ tty_send_additional_strings (struct terminal *terminal, Lisp_Object sym)
     }
 }
 
-static void
+void
 tty_set_terminal_modes (struct terminal *terminal)
 {
   struct tty_display_info *tty = terminal->display_info.tty;
@@ -205,7 +221,7 @@ tty_set_terminal_modes (struct terminal *terminal)
 
 /* Reset termcap modes before exiting Emacs. */
 
-static void
+void
 tty_reset_terminal_modes (struct terminal *terminal)
 {
   struct tty_display_info *tty = terminal->display_info.tty;
@@ -226,11 +242,14 @@ tty_reset_terminal_modes (struct terminal *terminal)
     }
 }
 
-/* Flag the end of a display update on a termcap terminal. */
+/* Flag the end of a display update.  */
 
-static void
-tty_update_end (struct frame *f)
+void
+update_end (struct frame *f)
 {
+  if (!FRAME_TTY_ACTIVE_P (f))
+    return;
+
   struct tty_display_info *tty = FRAME_TTY (f);
 
   if (!XWINDOW (selected_window)->cursor_off_p)
@@ -240,11 +259,17 @@ tty_update_end (struct frame *f)
   fflush (tty->output);
 }
 
-/* The implementation of set_terminal_window for termcap frames. */
+/* Specify how many text lines, from the top of the window,
+   should be affected by insert-lines and delete-lines operations.
+   This, and those operations, are used only within an update
+   that is bounded by a call to update_end.  */
 
-static void
-tty_set_terminal_window (struct frame *f, int size)
+void
+set_terminal_window (struct frame *f, int size)
 {
+  if (!FRAME_TTY_ACTIVE_P (f))
+    return;
+
   struct tty_display_info *tty = FRAME_TTY (f);
 
   tty->specified_window = size ? size : FRAME_TOTAL_LINES (f);
@@ -374,10 +399,14 @@ tty_highlight_if_desired (struct tty_display_info *tty)
 /* Move cursor to row/column position VPOS/HPOS.  HPOS/VPOS are
    frame-relative coordinates.  */
 
-static void
-tty_cursor_to (struct frame *f, int vpos, int hpos)
+void
+cursor_to (struct frame *f, int vpos, int hpos)
 {
+  if (!FRAME_TTY_ACTIVE_P (f))
+    return;
+
   struct tty_display_info *tty = FRAME_TTY (f);
+  root_xy (f, hpos, vpos, &hpos, &vpos);
 
   /* Detect the case where we are called from reset_sys_modes
      and the costs have never been calculated.  Do nothing.  */
@@ -396,10 +425,14 @@ tty_cursor_to (struct frame *f, int vpos, int hpos)
 
 /* Similar but don't take any account of the wasted characters.  */
 
-static void
-tty_raw_cursor_to (struct frame *f, int row, int col)
+void
+raw_cursor_to (struct frame *f, int row, int col)
 {
+  if (!FRAME_TTY_ACTIVE_P (f))
+    return;
+
   struct tty_display_info *tty = FRAME_TTY (f);
+  root_xy (f, col, row, &col, &row);
 
   if (curY (tty) == row
       && curX (tty) == col)
@@ -413,11 +446,14 @@ tty_raw_cursor_to (struct frame *f, int row, int col)
 
 /* Erase operations */
 
-/* Clear from cursor to end of frame on a termcap device. */
+/* Clear from cursor to end of frame.  */
 
-static void
-tty_clear_to_end (struct frame *f)
+void
+clear_to_end (struct frame *f)
 {
+  if (!FRAME_TTY_ACTIVE_P (f))
+    return;
+
   register int i;
   struct tty_display_info *tty = FRAME_TTY (f);
 
@@ -436,11 +472,14 @@ tty_clear_to_end (struct frame *f)
     }
 }
 
-/* Clear an entire termcap frame. */
+/* Clear entire frame.  */
 
-static void
-tty_clear_frame (struct frame *f)
+void
+clear_frame (struct frame *f)
 {
+  if (!FRAME_TTY_ACTIVE_P (f))
+    return;
+
   struct tty_display_info *tty = FRAME_TTY (f);
 
   if (tty->TS_clr_frame)
@@ -456,13 +495,17 @@ tty_clear_frame (struct frame *f)
     }
 }
 
-/* An implementation of clear_end_of_line for termcap frames.
+/* Clear from cursor to end of line.
+   Assume that the line is already clear starting at column first_unused_hpos.
 
    Note that the cursor may be moved, on terminals lacking a `ce' string.  */
 
-static void
-tty_clear_end_of_line (struct frame *f, int first_unused_hpos)
+void
+clear_end_of_line (struct frame *f, int first_unused_hpos)
 {
+  if (!FRAME_TTY_ACTIVE_P (f))
+    return;
+
   register int i;
   struct tty_display_info *tty = FRAME_TTY (f);
 
@@ -941,16 +984,21 @@ tty_write_glyphs_with_face (struct frame *f, struct glyph *string,
   cmcheckmagic (tty);
 }
 
-/* An implementation of insert_glyphs for termcap frames. */
+/* Insert LEN glyphs from START at the nominal cursor position.
 
-static void
-tty_insert_glyphs (struct frame *f, struct glyph *start, int len)
+   If start is zero, insert blanks instead of a string at start */
+
+void
+insert_glyphs (struct frame *f, struct glyph *start, int len)
 {
   char *buf;
   struct glyph *glyph = NULL;
   unsigned char *conversion_buffer;
   unsigned char space[1];
   struct coding_system *coding;
+
+  if (len <= 0 || !FRAME_TTY_ACTIVE_P (f))
+    return;
 
   struct tty_display_info *tty = FRAME_TTY (f);
 
@@ -1035,9 +1083,15 @@ tty_insert_glyphs (struct frame *f, struct glyph *start, int len)
   cmcheckmagic (tty);
 }
 
-static void
-tty_write_glyphs (struct frame *f, struct glyph *string, int len)
+/* Output LEN glyphs starting at STRING at the nominal cursor position.
+   Advance the nominal cursor over the text.  */
+
+void
+write_glyphs (struct frame *f, struct glyph *string, int len)
 {
+  if (!FRAME_TTY_ACTIVE_P (f))
+    return;
+
   struct tty_display_info *tty = FRAME_TTY (f);
   /* Don't dare write in last column of bottom line, if Auto-Wrap,
      since that would scroll the whole frame on some terminals.  */
@@ -1063,19 +1117,22 @@ tty_write_glyphs (struct frame *f, struct glyph *string, int len)
 
       /* Insert the first glyph, shifting the rest right.  */
       cmgoto (tty, old_y, old_x);
-      tty_insert_glyphs (f, string, 1);
+      insert_glyphs (f, string, 1);
     }
   else
     tty_write_glyphs_1 (f, string, len);
 }
 
-/* An implementation of delete_glyphs for termcap frames. */
+/* Delete N glyphs at the nominal cursor position. */
 
-static void
-tty_delete_glyphs (struct frame *f, int n)
+void
+delete_glyphs (struct frame *f, int n)
 {
   char *buf;
   register int i;
+
+  if (!FRAME_TTY_ACTIVE_P (f))
+    return;
 
   struct tty_display_info *tty = FRAME_TTY (f);
 
@@ -1102,11 +1159,14 @@ tty_delete_glyphs (struct frame *f, int n)
     OUTPUT_IF (tty, tty->TS_end_delete_mode);
 }
 
-/* An implementation of ins_del_lines for termcap frames. */
+/* Insert N lines at vpos VPOS.  If N is negative, delete -N lines.  */
 
-static void
-tty_ins_del_lines (struct frame *f, int vpos, int n)
+void
+ins_del_lines (struct frame *f, int vpos, int n)
 {
+  if (!FRAME_TTY_ACTIVE_P (f))
+    return;
+
   struct tty_display_info *tty = FRAME_TTY (f);
   const char *multi =
     n > 0 ? tty->TS_ins_multi_lines : tty->TS_del_multi_lines;
@@ -2649,8 +2709,8 @@ A suspended tty may be resumed by calling `resume-tty' on it.  */)
 	}
     }
 
-  /* Clear display hooks to prevent further output.  */
-  clear_tty_hooks (t);
+  /* The mouse position is unknown until the terminal is reinitialized.  */
+  t->mouse_position_hook = NULL;
 
   return Qnil;
 }
@@ -2721,7 +2781,6 @@ frame's terminal). */)
 	  SET_FRAME_VISIBLE (f, true);
 	}
 
-      set_tty_hooks (t);
       init_sys_modes (t->display_info.tty);
 
       /* Run `resume-tty-functions'.  */
@@ -2729,8 +2788,6 @@ frame's terminal). */)
       XSETTERMINAL (term, t);
       CALLN (Frun_hook_with_args, Qresume_tty_functions, term);
     }
-
-  set_tty_hooks (t);
 
   return Qnil;
 }
@@ -4075,7 +4132,6 @@ tty_menu_new_item_coords (struct frame *f, int which, int *x, int *y)
     }
 }
 
-/* WINDOWSNT uses this as menu_show_hook, see w32console.c.  */
 Lisp_Object
 tty_menu_show (struct frame *f, int x, int y, int menuflags,
 	       Lisp_Object title, const char **error_name)
@@ -4554,84 +4610,6 @@ tty_free_image_graphics (struct frame *f, struct image *img)
     }
 }
 
-/* Delete frame F's face cache, and its tty-dependent part.  This is
-   installed as a delete_frame_hook.  */
-
-static void
-tty_free_frame_resources (struct frame *f)
-{
-  eassert (FRAME_TERMCAP_P (f));
-  free_frame_faces (f);
-  xfree (f->output_data.tty);
-
-  /* Deleting a child frame means we have to thoroughly redisplay its
-     root frame to make sure the child disappears from the display.  */
-  if (FRAME_PARENT_FRAME (f))
-    SET_FRAME_GARBAGED (root_frame (f));
-}
-
-/* Reset the hooks in TERMINAL.  */
-
-static void
-clear_tty_hooks (struct terminal *terminal)
-{
-  terminal->cursor_to_hook = 0;
-  terminal->raw_cursor_to_hook = 0;
-  terminal->clear_to_end_hook = 0;
-  terminal->clear_frame_hook = 0;
-  terminal->clear_end_of_line_hook = 0;
-  terminal->ins_del_lines_hook = 0;
-  terminal->insert_glyphs_hook = 0;
-  terminal->write_glyphs_hook = 0;
-  terminal->delete_glyphs_hook = 0;
-  terminal->ring_bell_hook = 0;
-  terminal->reset_terminal_modes_hook = 0;
-  terminal->set_terminal_modes_hook = 0;
-  terminal->update_end_hook = 0;
-  terminal->set_terminal_window_hook = 0;
-  /* Don't clear the defined_color_hook, as that makes it impossible
-     to unload or load a theme when some TTY frame is suspended.  */
-  /* terminal->defined_color_hook = 0; */
-  terminal->mouse_position_hook = 0;
-  terminal->frame_raise_lower_hook = 0;
-  terminal->menu_show_hook = 0;
-  terminal->read_socket_hook = 0;
-
-  /* Leave these two set, or suspended frames are not deleted
-     correctly.  */
-  terminal->delete_frame_hook = &tty_free_frame_resources;
-  terminal->delete_terminal_hook = &delete_tty;
-}
-
-/* Initialize hooks in TERMINAL with the values needed for a tty.  */
-
-static void
-set_tty_hooks (struct terminal *terminal)
-{
-  terminal->cursor_to_hook = &tty_cursor_to;
-  terminal->raw_cursor_to_hook = &tty_raw_cursor_to;
-  terminal->clear_to_end_hook = &tty_clear_to_end;
-  terminal->clear_frame_hook = &tty_clear_frame;
-  terminal->clear_end_of_line_hook = &tty_clear_end_of_line;
-  terminal->ins_del_lines_hook = &tty_ins_del_lines;
-  terminal->insert_glyphs_hook = &tty_insert_glyphs;
-  terminal->write_glyphs_hook = &tty_write_glyphs;
-  terminal->delete_glyphs_hook = &tty_delete_glyphs;
-  terminal->ring_bell_hook = &tty_ring_bell;
-  terminal->reset_terminal_modes_hook = &tty_reset_terminal_modes;
-  terminal->set_terminal_modes_hook = &tty_set_terminal_modes;
-  terminal->update_end_hook = &tty_update_end;
-  terminal->menu_show_hook = &tty_menu_show;
-  terminal->set_terminal_window_hook = &tty_set_terminal_window;
-  terminal->defined_color_hook = &tty_defined_color; /* xfaces.c */
-  terminal->read_socket_hook = &tty_read_avail_input; /* keyboard.c */
-  terminal->delete_frame_hook = &tty_free_frame_resources;
-  terminal->delete_terminal_hook = &delete_tty;
-
-  terminal->frame_raise_lower_hook = tty_raise_lower_frame;
-  /* Other hooks are NULL by default.  */
-}
-
 /* If FD is the controlling terminal, drop it.  */
 static void
 dissociate_if_controlling_tty (int fd)
@@ -4710,8 +4688,6 @@ init_tty (const char *name, const char *terminal_type, bool must_succeed)
 
   encode_terminal_src_size = 0;
   encode_terminal_dst_size = 0;
-
-  set_tty_hooks (terminal);
 
   {
     /* Open the terminal device.  */
@@ -5171,7 +5147,7 @@ fatal (const char *str, ...)
 
 /* Delete the given tty terminal, closing all frames on it.  */
 
-static void
+void
 delete_tty (struct terminal *terminal)
 {
   struct tty_display_info *tty;

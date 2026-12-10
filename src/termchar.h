@@ -266,10 +266,18 @@ extern struct tty_display_info *tty_list;
 
 #define CURTTY() FRAME_TTY (SELECTED_FRAME())
 
+/* True if output to frame F reaches a terminal: F is not the initial
+   frame, and its tty is not suspended.  */
+#define FRAME_TTY_ACTIVE_P(f)					\
+  (FRAME_TERMCAP_P (f) && FRAME_TTY (f)->output)
+
 struct input_event;
 extern Lisp_Object tty_handle_tab_bar_click (struct frame *, int, int, bool,
 					     struct input_event *);
 
 extern void tty_setup_colors (struct tty_display_info *tty, int mode);
+extern void tty_set_terminal_modes (struct terminal *);
+extern void tty_reset_terminal_modes (struct terminal *);
+extern void delete_tty (struct terminal *);
 
 #endif /* EMACS_TERMCHAR_H */

@@ -665,7 +665,8 @@ tty_lookup_color (struct frame *f, Lisp_Object color, Emacs_Color *tty_color,
     return false;
 }
 
-/* An implementation of defined_color_hook for tty frames.  */
+/* Decide if color named COLOR_NAME is valid for frame F; if so, return
+   the RGB values in COLOR_DEF.  */
 
 bool
 tty_defined_color (struct frame *f, const char *color_name,
@@ -738,7 +739,7 @@ face_color_gray_p (struct frame *f, const char *color_name)
   Emacs_Color color;
   bool gray_p;
 
-  if (FRAME_TERMINAL (f)->defined_color_hook
+  if (tty_defined_color
       (f, color_name, &color, false, true))
     gray_p = (/* Any color sufficiently close to black counts as gray.  */
 	      (color.red < 5000 && color.green < 5000 && color.blue < 5000)
@@ -822,9 +823,9 @@ load_color (struct frame *f, Lisp_Object name,
 	   || target_index == LFACE_STRIKE_THROUGH_INDEX
 	   || target_index == LFACE_BOX_INDEX);
 
-  /* if the color map is full, defined_color_hook will return a best match
+  /* if the color map is full, tty_defined_color will return a best match
      to the values in an existing cell. */
-  if (!FRAME_TERMINAL (f)->defined_color_hook
+  if (!tty_defined_color
       (f, SSDATA (name), &color, true, true))
     {
       add_to_log ("Unable to load color \"%s\"", name);
@@ -3311,7 +3312,7 @@ the triangle inequality.  */)
 
   if (!(CONSP (color1) && parse_rgb_list (color1, &cdef1))
       && !(STRINGP (color1)
-           && FRAME_TERMINAL (f)->defined_color_hook (f,
+           && tty_defined_color (f,
                                                       SSDATA (color1),
                                                       &cdef1,
                                                       false,
@@ -3319,7 +3320,7 @@ the triangle inequality.  */)
     signal_error ("Invalid color", color1);
   if (!(CONSP (color2) && parse_rgb_list (color2, &cdef2))
       && !(STRINGP (color2)
-           && FRAME_TERMINAL (f)->defined_color_hook (f,
+           && tty_defined_color (f,
                                                       SSDATA (color2),
                                                       &cdef2,
                                                       false,

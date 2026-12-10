@@ -41,8 +41,6 @@ static int next_terminal_id;
 /* The initial terminal device, created by initial_term_init.  */
 struct terminal *initial_terminal;
 
-static void delete_initial_terminal (struct terminal *);
-
 /* This setter is used only in this file, so it can be private.  */
 static void
 tset_param_alist (struct terminal *t, Lisp_Object val)
@@ -51,154 +49,6 @@ tset_param_alist (struct terminal *t, Lisp_Object val)
 }
 
 
-
-void
-ring_bell (struct frame *f)
-{
-  if (!NILP (Vring_bell_function))
-    {
-      Lisp_Object function;
-
-      /* Temporarily set the global variable to nil
-	 so that if we get an error, it stays nil
-	 and we don't call it over and over.
-
-	 We don't specbind it, because that would carefully
-	 restore the bad value if there's an error
-	 and make the loop of errors happen anyway.  */
-
-      function = Vring_bell_function;
-      Vring_bell_function = Qnil;
-
-      call0 (function);
-
-      Vring_bell_function = function;
-    }
-  else if (FRAME_TERMINAL (f)->ring_bell_hook)
-    (*FRAME_TERMINAL (f)->ring_bell_hook) (f);
-}
-
-void
-update_end (struct frame *f)
-{
-  if (FRAME_TERMINAL (f)->update_end_hook)
-    (*FRAME_TERMINAL (f)->update_end_hook) (f);
-}
-
-/* Specify how many text lines, from the top of the window,
-   should be affected by insert-lines and delete-lines operations.
-   This, and those operations, are used only within an update
-   that is bounded by a call to update_end.  */
-
-void
-set_terminal_window (struct frame *f, int size)
-{
-  if (FRAME_TERMINAL (f)->set_terminal_window_hook)
-    (*FRAME_TERMINAL (f)->set_terminal_window_hook) (f, size);
-}
-
-/* Move cursor to row/column position VPOS/HPOS.  HPOS/VPOS are
-   frame-relative coordinates.  */
-
-void
-cursor_to (struct frame *f, int vpos, int hpos)
-{
-  struct terminal *term = FRAME_TERMINAL (f);
-  if (term->cursor_to_hook)
-    {
-      int x, y;
-      root_xy (f, hpos, vpos, &x, &y);
-      term->cursor_to_hook (f, y, x);
-    }
-}
-
-/* Similar but don't take any account of the wasted characters.  */
-
-void
-raw_cursor_to (struct frame *f, int row, int col)
-{
-  struct terminal *term = FRAME_TERMINAL (f);
-  if (term->raw_cursor_to_hook)
-    {
-      int x, y;
-      root_xy (f, col, row, &x, &y);
-      term->raw_cursor_to_hook (f, y, x);
-    }
-}
-
-/* Erase operations.  */
-
-/* Clear from cursor to end of frame.  */
-void
-clear_to_end (struct frame *f)
-{
-  if (FRAME_TERMINAL (f)->clear_to_end_hook)
-    (*FRAME_TERMINAL (f)->clear_to_end_hook) (f);
-}
-
-/* Clear entire frame.  */
-
-void
-clear_frame (struct frame *f)
-{
-  if (FRAME_TERMINAL (f)->clear_frame_hook)
-    (*FRAME_TERMINAL (f)->clear_frame_hook) (f);
-}
-
-/* Clear from cursor to end of line.
-   Assume that the line is already clear starting at column first_unused_hpos.
-
-   Note that the cursor may be moved, on terminals lacking a `ce' string.  */
-
-void
-clear_end_of_line (struct frame *f, int first_unused_hpos)
-{
-  if (FRAME_TERMINAL (f)->clear_end_of_line_hook)
-    (*FRAME_TERMINAL (f)->clear_end_of_line_hook) (f, first_unused_hpos);
-}
-
-/* Output LEN glyphs starting at STRING at the nominal cursor position.
-   Advance the nominal cursor over the text.  */
-
-void
-write_glyphs (struct frame *f, struct glyph *string, int len)
-{
-  if (FRAME_TERMINAL (f)->write_glyphs_hook)
-    (*FRAME_TERMINAL (f)->write_glyphs_hook) (f, string, len);
-}
-
-/* Insert LEN glyphs from START at the nominal cursor position.
-
-   If start is zero, insert blanks instead of a string at start */
-
-void
-insert_glyphs (struct frame *f, struct glyph *start, int len)
-{
-  if (len <= 0)
-    return;
-
-  if (FRAME_TERMINAL (f)->insert_glyphs_hook)
-    (*FRAME_TERMINAL (f)->insert_glyphs_hook) (f, start, len);
-}
-
-/* Delete N glyphs at the nominal cursor position. */
-
-void
-delete_glyphs (struct frame *f, int n)
-{
-  if (FRAME_TERMINAL (f)->delete_glyphs_hook)
-    (*FRAME_TERMINAL (f)->delete_glyphs_hook) (f, n);
-}
-
-/* Insert N lines at vpos VPOS.  If N is negative, delete -N lines.  */
-
-void
-ins_del_lines (struct frame *f, int vpos, int n)
-{
-  if (FRAME_TERMINAL (f)->ins_del_lines_hook)
-    (*FRAME_TERMINAL (f)->ins_del_lines_hook) (f, vpos, n);
-}
-
 /* Return the terminal object specified by TERMINAL.  TERMINAL may
    be a terminal object, a frame, or nil for the terminal device of
    the current frame.  If TERMINAL is neither from the above or the
@@ -314,8 +164,8 @@ delete_terminal (struct terminal *terminal)
 {
   Lisp_Object tail, frame;
 
-  /* Protect against recursive calls.  delete_frame calls the
-     delete_terminal_hook when we delete our last frame.  */
+  /* Protect against recursive calls.  delete_frame deletes the
+     terminal when we delete its last frame.  */
   if (!terminal->name)
     return;
 
@@ -395,10 +245,10 @@ but if the second argument FORCE is non-nil, you may do so. */)
   else
     safe_calln (Qrun_hook_with_args, Qdelete_terminal_functions, terminal);
 
-  if (t->delete_terminal_hook)
-    (*t->delete_terminal_hook) (t);
+  if (t->type == output_termcap)
+    delete_tty (t);
   else
-    delete_terminal (t);
+    delete_initial_terminal (t);
 
   return Qnil;
 }
@@ -615,16 +465,6 @@ terminal_glyph_code (struct terminal *t, int ch)
   return Qnil;
 }
 
-/* Initial frame has no device-dependent output data, but has
-   face cache which should be freed when the frame is deleted.  */
-
-static void
-initial_free_frame_resources (struct frame *f)
-{
-  eassert (FRAME_INITIAL_P (f));
-  free_frame_faces (f);
-}
-
 /* Create the bootstrap display terminal for the initial frame.
    Returns a terminal of type output_initial.  */
 
@@ -637,18 +477,13 @@ init_initial_terminal (void)
   initial_terminal = create_terminal (output_initial);
   initial_terminal->name = xstrdup ("initial_terminal");
   initial_terminal->kboard = initial_kboard;
-  initial_terminal->delete_terminal_hook = &delete_initial_terminal;
-  initial_terminal->delete_frame_hook = &initial_free_frame_resources;
-  initial_terminal->defined_color_hook = &tty_defined_color; /* xfaces.c */
-  /* Other hooks are NULL by default.  */
 
   return initial_terminal;
 }
 
-/* Deletes the bootstrap terminal device.
-   Called through delete_terminal_hook. */
+/* Deletes the bootstrap terminal device.  */
 
-static void
+void
 delete_initial_terminal (struct terminal *terminal)
 {
   if (terminal != initial_terminal)

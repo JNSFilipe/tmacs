@@ -348,9 +348,6 @@ static Lisp_Object menu_bar_touch_id;
 #define READABLE_EVENTS_FILTER_EVENTS		(1 << 1)
 #define READABLE_EVENTS_IGNORE_SQUEEZABLES	(1 << 2)
 
-/* Function for init_keyboard to call with no args (if nonzero).  */
-static void (*keyboard_init_hook) (void);
-
 static bool get_input_pending (int);
 static bool readable_events (int);
 static Lisp_Object read_char_x_menu_prompt (Lisp_Object,
@@ -6325,7 +6322,7 @@ gobble_input (void)
     {
       struct terminal *next = t->next_terminal;
 
-      if (t->read_socket_hook)
+      if (t->type == output_termcap && t->display_info.tty->output)
         {
           int nr;
           struct input_event hold_quit;
@@ -6340,7 +6337,7 @@ gobble_input (void)
           hold_quit.kind = NO_EVENT;
 
           /* No need for FIONREAD or fcntl; just say don't wait.  */
-	  while ((nr = (*t->read_socket_hook) (t, &hold_quit)) > 0)
+	  while ((nr = tty_read_avail_input (t, &hold_quit)) > 0)
 	    nread += nr;
 
           if (nr == -1)          /* Not OK to read input now.  */
@@ -11332,10 +11329,6 @@ init_keyboard (void)
 
   pthread_sigmask (SIG_SETMASK, &empty_mask, 0);
   dribble = 0;
-
-  if (keyboard_init_hook)
-    (*keyboard_init_hook) ();
-
 }
 
 /* This type's only use is in syms_of_keyboard, to put properties on the

@@ -19,7 +19,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #ifndef MENU_H
 #define MENU_H
 
-/* Bit fields used by terminal-specific menu_show_hook.  */
+/* Bit fields used by tty_menu_show.  */
 
 enum {
   MENU_KEYMAPS = 0x1,

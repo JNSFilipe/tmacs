@@ -741,8 +741,8 @@ x_popup_menu_1 (Lisp_Object position, Lisp_Object menu)
       if (FRAME_TERMCAP_P (f) && !NILP (Vx_popup_menu_function))
 	selection  = calln (Vx_popup_menu_function, position, menu);
       else
-	selection = FRAME_TERMINAL (f)->menu_show_hook (f, xpos, ypos, menuflags,
-							title, &error_name);
+	selection = tty_menu_show (f, xpos, ypos, menuflags, title,
+				   &error_name);
     }
 
   unbind_to (specpdl_count, Qnil);

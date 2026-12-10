@@ -1142,8 +1142,7 @@ init_sys_modes (struct tty_display_info *tty_out)
 				 : BUFSIZ);
   setvbuf (tty_out->output, NULL, _IOFBF, buffer_size);
 
-  if (tty_out->terminal->set_terminal_modes_hook)
-    tty_out->terminal->set_terminal_modes_hook (tty_out->terminal);
+  tty_set_terminal_modes (tty_out->terminal);
 
   if (!tty_out->term_initted)
     {
@@ -1352,8 +1351,7 @@ reset_sys_modes (struct tty_display_info *tty_out)
   cmgoto (tty_out, FrameRows (tty_out) - 1, 0);
   fflush (tty_out->output);
 
-  if (tty_out->terminal->reset_terminal_modes_hook)
-    tty_out->terminal->reset_terminal_modes_hook (tty_out->terminal);
+  tty_reset_terminal_modes (tty_out->terminal);
 
   /* Avoid possible loss of output when changing terminal modes.  */
   while (tcdrain (fileno (tty_out->output)) != 0 && errno == EINTR)
