@@ -1722,7 +1722,7 @@ produce_image_cell_glyph (struct it *it)
    the explanation in dispextern.h, before the definition of the
    display_element_type enumeration.
 
-   produce_glyphs also stores the result of glyph width, ascent
+   produce_glyphs also stores the result of glyph width, height
    etc. computations in *IT.
 
    IT->glyph_row may be null, in which case produce_glyphs does not
@@ -1866,8 +1866,7 @@ produce_glyphs (struct it *it)
 	  && it->string_from_prefix_prop_p)
 	it->wrap_prefix_width = it->current_x;
     }
-  it->ascent = it->max_ascent = it->phys_ascent = it->max_phys_ascent = 0;
-  it->descent = it->max_descent = it->phys_descent = it->max_phys_descent = 1;
+  it->height = it->line_height = 1;
 }
 
 /* Append glyphs to IT's glyph_row for the composition IT->cmp_id.

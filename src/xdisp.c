@@ -1375,7 +1375,7 @@ window_box (struct window *w, enum glyph_row_area area, int *box_x,
 int
 line_bottom_y (struct it *it)
 {
-  int line_height = it->max_ascent + it->max_descent;
+  int line_height = it->line_height;
   int line_top_y = it->current_y;
 
   if (line_height == 0)
@@ -1385,9 +1385,7 @@ line_bottom_y (struct it *it)
       else if (IT_CHARPOS (*it) < ZV)
 	{
 	  move_it_by_lines (it, 1);
-	  line_height = (it->max_ascent || it->max_descent
-			 ? it->max_ascent + it->max_descent
-			 : last_height);
+	  line_height = it->line_height ? it->line_height : last_height;
 	}
       else
 	{
@@ -1399,7 +1397,7 @@ line_bottom_y (struct it *it)
 	  it->c = ' ';
 	  it->len = 1;
 	  PRODUCE_GLYPHS (it);
-	  line_height = it->ascent + it->descent;
+	  line_height = it->height;
 	  it->glyph_row = row;
 	}
     }
@@ -1891,17 +1889,7 @@ pos_visible_p (struct window *w, ptrdiff_t charpos, int *x, int *y,
 	    }
 
 	  *x = top_x;
-	  /* The condition below is a heuristic fix for the situation
-	     where move_it_to stops just after finishing the display
-	     of a fringe bitmap, which resets it.ascent to zero, and
-	     thus causes Y to be offset by it.max_ascent.  */
-	  if (it.ascent == 0 && it.what == IT_IMAGE
-	      && it.method != GET_FROM_IMAGE
-	      && it.image_id < 0
-	      && it.max_ascent > 0)
-	    *y = max (top_y, window_top_y);
-	  else
-	    *y = max (top_y + max (0, it.max_ascent - it.ascent), window_top_y);
+	  *y = max (top_y, window_top_y);
 	  *rtop = max (0, window_top_y - top_y);
 	  *rbot = max (0, bottom_y - it.last_visible_y);
 	  *rowh = max (0, (min (bottom_y, it.last_visible_y)
@@ -1929,17 +1917,11 @@ pos_visible_p (struct window *w, ptrdiff_t charpos, int *x, int *y,
 	  RESTORE_IT (&it2, &it2, it2data);
 	  move_it_to (&it2, charpos, -1, -1, -1, MOVE_TO_POS);
 	  *x = it2.current_x;
-	  if (it2.ascent == 0 && it2.what == IT_IMAGE
-	      && it2.method != GET_FROM_IMAGE
-	      && it2.image_id < 0
-	      && it2.max_ascent > 0)
-	    *y = it2.current_y;
-	  else
-	    *y = it2.current_y + it2.max_ascent - it2.ascent;
+	  *y = it2.current_y;
 	  *rtop = max (0, -it2.current_y);
-	  *rbot = max (0, ((it2.current_y + it2.max_ascent + it2.max_descent)
+	  *rbot = max (0, ((it2.current_y + it2.line_height)
 			   - it.last_visible_y));
-	  *rowh = max (0, (min (it2.current_y + it2.max_ascent + it2.max_descent,
+	  *rowh = max (0, (min (it2.current_y + it2.line_height,
 				it.last_visible_y)
 			   - max (max (it2.current_y,
 				       WINDOW_TAB_LINE_HEIGHT (w)),
@@ -2221,7 +2203,7 @@ x_y_to_hpos_vpos (struct window *w, int x, int y, int *hpos, int *vpos,
   if (dx)
     {
       *dx = x;
-      *dy = y - (row->y + row->ascent - glyph->ascent);
+      *dy = y - row->y;
     }
 
   *hpos = glyph - row->glyphs[*area];
@@ -2597,8 +2579,7 @@ init_iterator (struct it *it, struct window *w,
 
   /* Reset these values to zero because the produce_special_glyphs
      above has changed them.  */
-  it->pixel_width = it->ascent = it->descent = 0;
-  it->phys_ascent = it->phys_descent = 0;
+  it->pixel_width = it->height = 0;
 
   /* Set this after getting the dimensions of truncation and
      continuation glyphs, so that we don't produce glyphs when calling
@@ -3018,8 +2999,7 @@ start_display (struct it *it, struct window *w, struct text_pos pos)
 	  /* We're starting a new display line, not affected by the
 	     height of the continued line, so clear the appropriate
 	     fields in the iterator structure.  */
-	  it->max_ascent = it->max_descent = 0;
-	  it->max_phys_ascent = it->max_phys_descent = 0;
+	  it->line_height = 0;
 
 	  it->current_y = first_y;
 	  it->vpos = 0;
@@ -8675,12 +8655,11 @@ move_it_in_display_line_to (struct it *it,
 
   while (true)
     {
-      int x, i, ascent = 0, descent = 0;
+      int x, i, line_height = 0;
 
-/* Utility macro to reset an iterator with x, ascent, and descent.  */
-#define IT_RESET_X_ASCENT_DESCENT(IT)			\
-  ((IT)->current_x = x, (IT)->max_ascent = ascent,	\
-   (IT)->max_descent = descent)
+/* Utility macro to reset an iterator with x and line height.  */
+#define IT_RESET_X_LINE_HEIGHT(IT)			\
+  ((IT)->current_x = x, (IT)->line_height = line_height)
 
       /* Stop if we move beyond TO_CHARPOS (after an image or a
 	 display string or stretch glyph).  */
@@ -8792,8 +8771,7 @@ move_it_in_display_line_to (struct it *it,
 
       /* Remember the line height for the current line, in case
 	 the next element doesn't fit on the line.  */
-      ascent = it->max_ascent;
-      descent = it->max_descent;
+      line_height = it->line_height;
 
       /* The call to produce_glyphs will get the metrics of the
 	 display element IT is loaded with.  Record the x-position
@@ -8861,7 +8839,7 @@ move_it_in_display_line_to (struct it *it,
 		      if (atpos_it.sp < 0)
 			{
 			  SAVE_IT (atpos_it, *it, atpos_data);
-			  IT_RESET_X_ASCENT_DESCENT (&atpos_it);
+			  IT_RESET_X_LINE_HEIGHT (&atpos_it);
 #ifdef GLYPH_DEBUG
 			  atpos_flag = this_line_subject_to_line_prefix;
 #endif /* GLYPH_DEBUG */
@@ -8878,7 +8856,7 @@ move_it_in_display_line_to (struct it *it,
 		      if (atx_it.sp < 0)
 			{
 			  SAVE_IT (atx_it, *it, atx_data);
-			  IT_RESET_X_ASCENT_DESCENT (&atx_it);
+			  IT_RESET_X_LINE_HEIGHT (&atx_it);
 #ifdef GLYPH_DEBUG
 			  atx_flag = this_line_subject_to_line_prefix;
 #endif /* GLYPH_DEBUG */
@@ -8978,7 +8956,7 @@ move_it_in_display_line_to (struct it *it,
 			}
 		    }
 		  else
-		    IT_RESET_X_ASCENT_DESCENT (it);
+		    IT_RESET_X_LINE_HEIGHT (it);
 
 		  if (wrap_it.sp >= 0)
 		    {
@@ -9003,7 +8981,7 @@ move_it_in_display_line_to (struct it *it,
 #ifdef GLYPH_DEBUG
 		      atpos_flag = this_line_subject_to_line_prefix;
 #endif /* GLYPH_DEBUG */
-		      IT_RESET_X_ASCENT_DESCENT (&atpos_it);
+		      IT_RESET_X_LINE_HEIGHT (&atpos_it);
 		    }
 		}
 
@@ -9030,7 +9008,7 @@ move_it_in_display_line_to (struct it *it,
       else if (BUFFER_POS_REACHED_P ())
 	{
 	buffer_pos_reached:
-	  IT_RESET_X_ASCENT_DESCENT (it);
+	  IT_RESET_X_LINE_HEIGHT (it);
 	  result = MOVE_POS_MATCH_OR_ZV;
 	  break;
 	}
@@ -9086,8 +9064,7 @@ move_it_in_display_line_to (struct it *it,
 	      && result == MOVE_NEWLINE_OR_CR
 	      && it->char_to_display == '\n')
 	    {
-	      it->max_ascent = it->ascent;
-	      it->max_descent = it->descent;
+	      it->line_height = it->height;
 	    }
 	  break;
 	}
@@ -9161,7 +9138,7 @@ move_it_in_display_line_to (struct it *it,
 	  result = MOVE_LINE_TRUNCATED;
 	  break;
 	}
-#undef IT_RESET_X_ASCENT_DESCENT
+#undef IT_RESET_X_LINE_HEIGHT
     }
 
 #undef BUFFER_POS_REACHED_P
@@ -9348,7 +9325,7 @@ move_it_to (struct it *it, ptrdiff_t to_charpos, int to_x, int to_y, int to_vpos
 		 in the line.  We know this is the case if the already
 		 scanned glyphs make the line tall enough.  Otherwise,
 		 we must check by scanning the rest of the line.  */
-	      line_height = it->max_ascent + it->max_descent;
+	      line_height = it->line_height;
 	      if (to_y >= it->current_y
 		  && to_y < it->current_y + line_height)
 		{
@@ -9360,7 +9337,7 @@ move_it_to (struct it *it, ptrdiff_t to_charpos, int to_x, int to_y, int to_vpos
 	      skip2 = move_it_in_display_line_to (it, to_charpos, -1,
 						  op & MOVE_TO_POS);
 	      move_trace ("move_it: to %td\n", IT_CHARPOS (*it));
-	      line_height = it->max_ascent + it->max_descent;
+	      line_height = it->line_height;
 	      move_trace ("move_it: line_height = %d\n", line_height);
 
 	      if (to_y >= it->current_y
@@ -9369,17 +9346,14 @@ move_it_to (struct it *it, ptrdiff_t to_charpos, int to_x, int to_y, int to_vpos
 		  /* If TO_Y is in this line and TO_X was reached
 		     above, we scanned too far.  We have to restore
 		     IT's settings to the ones before skipping.  But
-		     keep the more accurate values of max_ascent and
-		     max_descent we've found while skipping the rest
-		     of the line, for the sake of callers, such as
-		     pos_visible_p, that need to know the line
-		     height.  */
-		  int max_ascent = it->max_ascent;
-		  int max_descent = it->max_descent;
+		     keep the more accurate line height we've found
+		     while skipping the rest of the line, for the sake
+		     of callers, such as pos_visible_p, that need to
+		     know the line height.  */
+		  int max_line_height = it->line_height;
 
 		  RESTORE_IT (it, &it_backup, backup_data);
-		  it->max_ascent = max_ascent;
-		  it->max_descent = max_descent;
+		  it->line_height = max_line_height;
 		  reached = 6;
 		}
 	      else
@@ -9400,12 +9374,10 @@ move_it_to (struct it *it, ptrdiff_t to_charpos, int to_x, int to_y, int to_vpos
 			  && ((IT_CHARPOS (it_backup) > to_charpos)
 			      == (IT_CHARPOS (*it) > to_charpos)))
 			{
-			  int max_ascent = it->max_ascent;
-			  int max_descent = it->max_descent;
+			  int max_line_height = it->line_height;
 
 			  RESTORE_IT (it, &it_backup, backup_data);
-			  it->max_ascent = max_ascent;
-			  it->max_descent = max_descent;
+			  it->line_height = max_line_height;
 			}
 		    }
 		}
@@ -9413,7 +9385,7 @@ move_it_to (struct it *it, ptrdiff_t to_charpos, int to_x, int to_y, int to_vpos
 	  else
 	    {
 	      /* Check whether TO_Y is in this line.  */
-	      line_height = it->max_ascent + it->max_descent;
+	      line_height = it->line_height;
 	      move_trace ("move_it: line_height = %d\n", line_height);
 
 	      if (to_y >= it->current_y
@@ -9535,10 +9507,10 @@ move_it_to (struct it *it, ptrdiff_t to_charpos, int to_x, int to_y, int to_vpos
       line_start_x = 0;
       it->hpos = 0;
       it->line_number_produced_p = false;
-      it->current_y += it->max_ascent + it->max_descent;
+      it->current_y += it->line_height;
       ++it->vpos;
-      last_height = it->max_ascent + it->max_descent;
-      it->max_ascent = it->max_descent = 0;
+      last_height = it->line_height;
+      it->line_height = 0;
     }
 
  out:
@@ -9560,11 +9532,11 @@ move_it_to (struct it *it, ptrdiff_t to_charpos, int to_x, int to_y, int to_vpos
       && it->vpos < it->w->window_end_vpos)
     {
       it->continuation_lines_width += it->current_x;
-      it->current_x = it->hpos = it->max_ascent = it->max_descent = 0;
+      it->current_x = it->hpos = it->line_height = 0;
       it->wrap_prefix_width = 0;
-      it->current_y += it->max_ascent + it->max_descent;
+      it->current_y += it->line_height;
       ++it->vpos;
-      last_height = it->max_ascent + it->max_descent;
+      last_height = it->line_height;
     }
 
   if (backup_data)
@@ -9630,7 +9602,7 @@ move_it_vertically_backward (struct it *it, int dy)
      height to be able to tell whether we reached the specified
      y-distance.  */
   SAVE_IT (it2, *it, it2data);
-  it2.max_ascent = it2.max_descent = 0;
+  it2.line_height = 0;
   ptrdiff_t to_pos = start_pos;
   do
     {
@@ -9942,7 +9914,7 @@ partial_line_height (struct it *it_origin)
   if (it.what == IT_EOB)
     {
       int vis_height = it.last_visible_y - it.current_y;
-      int height = it.ascent + it.descent;
+      int height = it.height;
       partial_height = (vis_height < height) ? vis_height : 0;
     }
   else
@@ -10248,13 +10220,11 @@ window_text_pixel_size (Lisp_Object window, Lisp_Object from, Lisp_Object to,
 	      /* If END-1 is on the previous screen line, we need to
                  account for the vertical dimensions of previous line.  */
 	      if (it.current_y < end_y)
-		doff = (max (it.max_ascent, it.ascent)
-			+ max (it.max_descent, it.descent));
+		doff = max (it.line_height, it.height);
 	    }
 	  else
 	    {
-	      it.max_ascent = max (it.max_ascent, it.ascent);
-	      it.max_descent = max (it.max_descent, it.descent);
+	      it.line_height = max (it.line_height, it.height);
 	    }
 	}
       else if (IT_CHARPOS (it) > end
@@ -10264,8 +10234,7 @@ window_text_pixel_size (Lisp_Object window, Lisp_Object from, Lisp_Object to,
           /* If the display property at END is at the beginning of the
              line, and the previous line was truncated, we are at END,
              but it.current_y is not yet updated to reflect that.  */
-          it.current_y += max (it.max_ascent, it.ascent)
-                          + max (it.max_descent, it.descent);
+          it.current_y += max (it.line_height, it.height);
 	}
     }
   else
@@ -10291,7 +10260,7 @@ window_text_pixel_size (Lisp_Object window, Lisp_Object from, Lisp_Object to,
 	 - WINDOW_TAB_LINE_HEIGHT (w)
 	 - WINDOW_HEADER_LINE_HEIGHT (w));
   else
-    y = (it.current_y + it.max_ascent + it.max_descent + doff
+    y = (it.current_y + it.line_height + doff
 	 - WINDOW_TAB_LINE_HEIGHT (w) - WINDOW_HEADER_LINE_HEIGHT (w));
 
   /* Don't return more than Y-LIMIT.  */
@@ -11641,7 +11610,7 @@ resize_mini_window (struct window *w, bool exact_p)
       move_it_to (&it, ZV, -1, -1, -1, MOVE_TO_POS);
       /* If move_it_to moved to the next visible line after EOB,
 	 account for the height of the last full line.  */
-      if (it.max_ascent == 0 && it.max_descent == 0)
+      if (it.line_height == 0)
 	{
 	  height = it.current_y;
 	  /* Don't add the last line's height if lines are truncated
@@ -11656,7 +11625,7 @@ resize_mini_window (struct window *w, bool exact_p)
 	    height += last_height;
 	}
       else
-	height = it.current_y + it.max_ascent + it.max_descent;
+	height = it.current_y + it.line_height;
 
       /* Compute a suitable window start.  */
       if (height > max_height)
@@ -15938,7 +15907,7 @@ compute_window_start_on_continuation_line (struct window *w)
 		  move_it_to (&it, ZV, it.last_visible_x, it.current_y, -1,
 			      MOVE_TO_POS | MOVE_TO_X | MOVE_TO_Y);
 		  move_it_to (&it, ZV, 0,
-			      it.current_y + it.max_ascent + it.max_descent, -1,
+			      it.current_y + it.line_height, -1,
 			      MOVE_TO_POS | MOVE_TO_X | MOVE_TO_Y);
 		}
 	      else
@@ -18891,11 +18860,11 @@ dump_glyph_row (struct glyph_row *row, int vpos, int glyphs)
 {
   if (glyphs != 1)
     {
-      fputs (("Row     Start       End Used oE><\\CTZFesm     X    Y    W    H    V    A    P\n"
-	      "==============================================================================\n"),
+      fputs (("Row     Start       End Used oE><\\CTZFesm     X    Y    W    H    V\n"
+	      "====================================================================\n"),
 	     stderr);
       fprintf (stderr, "%3d %9"pD"d %9"pD"d %4d %1.1d%1.1d%1.1d%1.1d\
-%1.1d%1.1d%1.1d%1.1d%1.1d%1.1d%1.1d%1.1d  %4d %4d %4d %4d %4d %4d %4d\n",
+%1.1d%1.1d%1.1d%1.1d%1.1d%1.1d%1.1d%1.1d  %4d %4d %4d %4d %4d\n",
 	       vpos,
 	       MATRIX_ROW_START_CHARPOS (row),
 	       MATRIX_ROW_END_CHARPOS (row),
@@ -18916,9 +18885,7 @@ dump_glyph_row (struct glyph_row *row, int vpos, int glyphs)
 	       row->y,
 	       row->pixel_width,
 	       row->height,
-	       row->visible_height,
-	       row->ascent,
-	       row->phys_ascent);
+	       row->visible_height);
       /* The next 3 lines should align to "Start" in the header.  */
       fprintf (stderr, "    %9"pD"d %9"pD"d\t%5d\n", row->start.overlay_string_index,
 	       row->end.overlay_string_index,
@@ -19312,14 +19279,12 @@ compute_line_metrics (struct it *it)
     row->pixel_width -= it->continuation_pixel_width;
   else if (row->truncated_on_right_p)
     row->pixel_width -= it->truncation_pixel_width;
-  row->ascent = row->phys_ascent = 0;
-  row->height = row->phys_height = row->visible_height = 1;
+  row->height = row->visible_height = 1;
 
   /* Compute a hash code for this row.  */
   row->hash = row_hash (row);
 
-  it->max_ascent = it->max_descent = 0;
-  it->max_phys_ascent = it->max_phys_descent = 0;
+  it->line_height = 0;
 }
 
 
@@ -20495,20 +20460,11 @@ maybe_produce_line_number (struct it *it)
 	{
 	  struct glyph_row *row = it->glyph_row;
 
-	  it->max_ascent = max (row->ascent, tem_it.max_ascent);
-	  it->max_descent = max (row->height - row->ascent, tem_it.max_descent);
-	  it->max_phys_ascent = max (row->phys_ascent, tem_it.max_phys_ascent);
-	  it->max_phys_descent = max (row->phys_height - row->phys_ascent,
-				      tem_it.max_phys_descent);
+	  it->line_height = max (row->height, tem_it.line_height);
 	}
       else
 	{
-	  it->max_ascent = max (it->max_ascent, tem_it.max_ascent);
-	  it->max_descent = max (it->max_descent, tem_it.max_descent);
-	  it->max_phys_ascent = max (it->max_phys_ascent,
-				     tem_it.max_phys_ascent);
-	  it->max_phys_descent = max (it->max_phys_descent,
-				      tem_it.max_phys_descent);
+	  it->line_height = max (it->line_height, tem_it.line_height);
 	}
     }
 
@@ -20588,8 +20544,7 @@ display_line (struct it *it, int cursor_vpos)
   bool may_wrap = false;
   int wrap_x UNINIT;
   int wrap_row_used = -1;
-  int wrap_row_ascent UNINIT, wrap_row_height UNINIT;
-  int wrap_row_phys_ascent UNINIT, wrap_row_phys_height UNINIT;
+  int wrap_row_height UNINIT;
   ptrdiff_t wrap_row_min_pos UNINIT, wrap_row_min_bpos UNINIT;
   ptrdiff_t wrap_row_max_pos UNINIT, wrap_row_max_bpos UNINIT;
   int wrap_face_id UNINIT, prev_face_id;
@@ -20726,10 +20681,7 @@ display_line (struct it *it, int cursor_vpos)
 
   /* Get the initial row height.  This is either the height of the
      text hscrolled, if there is any, or zero.  */
-  row->ascent = it->max_ascent;
-  row->height = it->max_ascent + it->max_descent;
-  row->phys_ascent = it->max_phys_ascent;
-  row->phys_height = it->max_phys_ascent + it->max_phys_descent;
+  row->height = it->line_height;
 
 /* Utility macro to record max and min buffer positions seen until now.  */
 #define RECORD_MAX_MIN_POS(IT)					\
@@ -20763,7 +20715,7 @@ display_line (struct it *it, int cursor_vpos)
     {
       int n_glyphs_before, hpos_before, x_before;
       int x, nglyphs;
-      int ascent = 0, descent = 0, phys_ascent = 0, phys_descent = 0;
+      int line_height = 0;
 
       /* Retrieve the next thing to display.  Value is false if end of
 	 buffer reached.  */
@@ -20820,10 +20772,7 @@ display_line (struct it *it, int cursor_vpos)
 	 fit on the line.  */
       if (it->line_wrap != TRUNCATE)
 	{
-	  ascent = it->max_ascent;
-	  descent = it->max_descent;
-	  phys_ascent = it->max_phys_ascent;
-	  phys_descent = it->max_phys_descent;
+	  line_height = it->line_height;
 
 	  if (it->line_wrap == WORD_WRAP && it->area == TEXT_AREA)
 	    {
@@ -20839,10 +20788,7 @@ display_line (struct it *it, int cursor_vpos)
 		  SAVE_IT (wrap_it, *it, wrap_data);
 		  wrap_x = x;
 		  wrap_row_used = row->used[TEXT_AREA];
-		  wrap_row_ascent = row->ascent;
 		  wrap_row_height = row->height;
-		  wrap_row_phys_ascent = row->phys_ascent;
-		  wrap_row_phys_height = row->phys_height;
 		  wrap_row_min_pos = min_pos;
 		  wrap_row_min_bpos = min_bpos;
 		  wrap_row_max_pos = max_pos;
@@ -20868,11 +20814,7 @@ display_line (struct it *it, int cursor_vpos)
       if (it->area != TEXT_AREA)
 	{
 	  enum glyph_row_area area = it->area;
-	  row->ascent = max (row->ascent, it->max_ascent);
-	  row->height = max (row->height, it->max_ascent + it->max_descent);
-	  row->phys_ascent = max (row->phys_ascent, it->max_phys_ascent);
-	  row->phys_height = max (row->phys_height,
-				  it->max_phys_ascent + it->max_phys_descent);
+	  row->height = max (row->height, it->line_height);
 	  set_iterator_to_next (it, true);
 	  /* TTY frames cannot clip character glyphs that extend past the
 	     end of the marginal areas, so we must do that here "by hand".  */
@@ -20930,11 +20872,7 @@ display_line (struct it *it, int cursor_vpos)
 		  && this_line_subject_to_line_prefix)))
 	{
 	  it->hpos += nglyphs;
-	  row->ascent = max (row->ascent, it->max_ascent);
-	  row->height = max (row->height, it->max_ascent + it->max_descent);
-	  row->phys_ascent = max (row->phys_ascent, it->max_phys_ascent);
-	  row->phys_height = max (row->phys_height,
-				  it->max_phys_ascent + it->max_phys_descent);
+	  row->height = max (row->height, it->line_height);
 	  if (it->current_x - it->pixel_width < it->first_visible_x
 	      /* When line numbers are displayed, row->x should not be
 		 offset, as the first glyph after the line number can
@@ -21048,10 +20986,7 @@ display_line (struct it *it, int cursor_vpos)
 
 		      /* Restore the height to what it was before the
 			 element not fitting on the line.  */
-		      it->max_ascent = ascent;
-		      it->max_descent = descent;
-		      it->max_phys_ascent = phys_ascent;
-		      it->max_phys_descent = phys_descent;
+		      it->line_height = line_height;
 		      if (WINDOW_LEFT_MARGIN_WIDTH (it->w) > 0
 			  || WINDOW_RIGHT_MARGIN_WIDTH (it->w) > 0)
 			extend_face_to_end_of_line (it);
@@ -21067,10 +21002,7 @@ display_line (struct it *it, int cursor_vpos)
 		      eassert (wrap_face_id >= 0);
 		      RESTORE_IT (it, &prev_it, prev_data);
 		      row->used[TEXT_AREA] = wrap_row_used;
-		      row->ascent = wrap_row_ascent;
 		      row->height = wrap_row_height;
-		      row->phys_ascent = wrap_row_phys_ascent;
-		      row->phys_height = wrap_row_phys_height;
 		      min_pos = wrap_row_min_pos;
 		      min_bpos = wrap_row_min_bpos;
 		      max_pos = wrap_row_max_pos;
@@ -21110,10 +21042,7 @@ display_line (struct it *it, int cursor_vpos)
 
 		      /* Restore the height to what it was before the
 			 element not fitting on the line.  */
-		      it->max_ascent = ascent;
-		      it->max_descent = descent;
-		      it->max_phys_ascent = phys_ascent;
-		      it->max_phys_descent = phys_descent;
+		      it->line_height = line_height;
 		    }
 
 		  break;
@@ -21165,11 +21094,7 @@ display_line (struct it *it, int cursor_vpos)
 	  if (it->bidi_p && nglyphs == 0)
 	    RECORD_MAX_MIN_POS (it);
 
-	  row->ascent = max (row->ascent, it->max_ascent);
-	  row->height = max (row->height, it->max_ascent + it->max_descent);
-	  row->phys_ascent = max (row->phys_ascent, it->max_phys_ascent);
-	  row->phys_height = max (row->phys_height,
-				  it->max_phys_ascent + it->max_phys_descent);
+	  row->height = max (row->height, it->line_height);
 
 	  /* End of this display line if row is continued.  */
 	  if (row->continued_p || row->ends_at_zv_p)
@@ -24452,10 +24377,7 @@ display_string (const char *string, Lisp_Object lisp_string, Lisp_Object face_st
     move_it_in_display_line_to (it, 100000, it->first_visible_x,
 				MOVE_TO_POS | MOVE_TO_X);
 
-  row->ascent = it->max_ascent;
-  row->height = it->max_ascent + it->max_descent;
-  row->phys_ascent = it->max_phys_ascent;
-  row->phys_height = it->max_phys_ascent + it->max_phys_descent;
+  row->height = it->line_height;
 
   if (STRINGP (it->string))
     it_charpos = IT_STRING_CHARPOS (*it);
@@ -24521,11 +24443,7 @@ display_string (const char *string, Lisp_Object lisp_string, Lisp_Object face_st
 	      emacs_abort ();
 	    }
 
-	  row->ascent = max (row->ascent, it->max_ascent);
-	  row->height = max (row->height, it->max_ascent + it->max_descent);
-	  row->phys_ascent = max (row->phys_ascent, it->max_phys_ascent);
-	  row->phys_height = max (row->phys_height,
-				  it->max_phys_ascent + it->max_phys_descent);
+	  row->height = max (row->height, it->line_height);
 	  x += glyph->pixel_width;
 	  ++i;
 	}

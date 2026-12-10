@@ -358,9 +358,6 @@ struct glyph
   /* Width in pixels.  */
   short pixel_width;
 
-  /* Ascent and descent in pixels.  */
-  short ascent, descent;
-
   /* Which kind of glyph this is---character, image etc.  Value
      should be an enumerator of type enum glyph_type.  */
   unsigned type : 3;
@@ -743,14 +740,8 @@ struct glyph_row
      and continuation glyphs at the end of a row on ttys.  */
   int pixel_width;
 
-  /* Logical ascent/height of this line.  The value of ascent is zero
-     and height is 1 on terminal frames.  */
-  int ascent, height;
-
-  /* Physical ascent/height of this line.  If max_ascent > ascent,
-     this line overlaps the line above it on the display.  Otherwise,
-     if max_height > height, this line overlaps the line beneath it.  */
-  int phys_ascent, phys_height;
+  /* Height of this line.  This is 1 on terminal frames.  */
+  int height;
 
   /* Portion of row that is visible.  Partially visible rows may be
      found at the top and bottom of a window.  This is 1 for tty
@@ -1022,17 +1013,6 @@ struct glyph_row *matrix_row (struct glyph_matrix *, int);
       || (ROW)->starts_in_middle_of_char_p		\
       || ((ROW)->start.overlay_string_index >= 0	\
 	  && (ROW)->start.string_pos.charpos > 0))
-
-/* True means ROW overlaps its predecessor.  */
-
-#define MATRIX_ROW_OVERLAPS_PRED_P(ROW) \
-     ((ROW)->phys_ascent > (ROW)->ascent)
-
-/* True means ROW overlaps its successor.  */
-
-#define MATRIX_ROW_OVERLAPS_SUCC_P(ROW)		\
-      ((ROW)->phys_height - (ROW)->phys_ascent	\
-       > (ROW)->height - (ROW)->ascent)
 
 /* A glyph for a space.  */
 
@@ -2138,10 +2118,11 @@ struct it
      produce_glyphs.  */
   int pixel_width;
 
-  /* Current, maximum logical, and maximum physical line height
-     information.  Result of produce_glyphs.  */
-  int ascent, descent, max_ascent, max_descent;
-  int phys_ascent, phys_descent, max_phys_ascent, max_phys_descent;
+  /* Height of the display element, and height of the display line
+     so far, in pixels.  Results of produce_glyphs.  Both are 1 on
+     terminal frames once a glyph was produced, and the line height is
+     0 at the start of a line.  */
+  int height, line_height;
 
   /* Current x pixel position within the display line.  This value
      does not include the width of continuation lines in front of the

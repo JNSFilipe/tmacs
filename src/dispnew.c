@@ -846,8 +846,7 @@ blank_row (struct window *w, struct glyph_row *row, int y)
 
   clear_glyph_row (row);
   row->y = y;
-  row->ascent = row->phys_ascent = 0;
-  row->height = row->phys_height = 1;
+  row->height = 1;
   row->visible_height = row->height;
 
   if (row->y < min_y)
@@ -4483,10 +4482,9 @@ buffer_posn_from_coords (struct window *w, int *x, int *y, struct display_pos *p
       if (it.hpos < row->used[TEXT_AREA])
 	{
 	  struct glyph *glyph = row->glyphs[TEXT_AREA] + it.hpos;
-	  {
-	    *width = glyph->pixel_width;
-	    *height = glyph->ascent + glyph->descent;
-	  }
+	  *width = glyph->pixel_width;
+	  /* Terminal glyphs record no height.  */
+	  *height = 0;
 	}
       else
 	{
@@ -4548,7 +4546,7 @@ mode_line_string (struct window *w, enum window_part part,
 	  string = glyph->object;
 	  *charpos = glyph->charpos;
 	  *width = glyph->pixel_width;
-	  *height = glyph->ascent + glyph->descent;
+	  *height = 0;
 	}
       else
 	{
@@ -4620,7 +4618,7 @@ marginal_area_string (struct window *w, enum window_part part,
 	  string = glyph->object;
 	  *charpos = glyph->charpos;
 	  *width = glyph->pixel_width;
-	  *height = glyph->ascent + glyph->descent;
+	  *height = 0;
 	}
       else
 	{
