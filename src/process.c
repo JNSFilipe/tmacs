@@ -495,13 +495,6 @@ add_read_fd (int fd, fd_callback func, void *data)
   fd_callback_info[fd].data = data;
 }
 
-void
-add_non_keyboard_read_fd (int fd, fd_callback func, void *data)
-{
-  add_read_fd (fd, func, data);
-  fd_callback_info[fd].flags &= ~KEYBOARD_FD;
-}
-
 static void
 add_process_read_fd (int fd)
 {

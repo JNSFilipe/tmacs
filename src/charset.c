@@ -1435,39 +1435,6 @@ if CHARSET is designated instead.  */)
 }
 
 
-/* Return information about charsets in the text at PTR of NBYTES
-   bytes, which are NCHARS characters.  The value is:
-
-	0: Each character is represented by one byte.  This is always
-	   true for a unibyte string.  For a multibyte string, true if
-	   it contains only ASCII characters.
-
-	1: No charsets other than ascii, control-1, and latin-1 are
-	   found.
-
-	2: Otherwise.
-*/
-
-int
-string_xstring_p (Lisp_Object string)
-{
-  const unsigned char *p = SDATA (string);
-  const unsigned char *endp = p + SBYTES (string);
-
-  if (SCHARS (string) == SBYTES (string))
-    return 0;
-
-  while (p < endp)
-    {
-      int c = string_char_advance (&p);
-
-      if (c >= 0x100)
-	return 2;
-    }
-  return 1;
-}
-
-
 /* Find charsets in the string at PTR of NCHARS and NBYTES.
 
    CHARSETS is a vector.  If Nth element is non-nil, it means the

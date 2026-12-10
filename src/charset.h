@@ -556,7 +556,6 @@ extern Lisp_Object charset_attributes (int);
 
 extern int decode_char (struct charset *, unsigned);
 extern unsigned encode_char (struct charset *, int);
-extern int string_xstring_p (Lisp_Object);
 
 extern void map_charset_chars (void (*) (Lisp_Object, Lisp_Object),
                                Lisp_Object, Lisp_Object,

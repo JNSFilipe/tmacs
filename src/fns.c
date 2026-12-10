@@ -4630,19 +4630,6 @@ check_hash_table (Lisp_Object obj)
 }
 
 
-/* Value is the next integer I >= N, N >= 0 which is "almost" a prime
-   number.  A number is "almost" a prime number if it is not divisible
-   by any integer in the range 2 .. (NEXT_ALMOST_PRIME_LIMIT - 1).  */
-
-EMACS_INT
-next_almost_prime (EMACS_INT n)
-{
-  static_assert (NEXT_ALMOST_PRIME_LIMIT == 11);
-  for (n |= 1; ; n += 2)
-    if (n % 3 != 0 && n % 5 != 0 && n % 7 != 0)
-      return n;
-}
-
 /* Return a Lisp vector which has the same contents as VEC but has
    at least INCR_MIN more entries, where INCR_MIN is positive.
    If NITEMS_MAX is not -1, do not grow the vector to be any larger

@@ -514,16 +514,6 @@ check_uinteger_max (Lisp_Object x, uintmax_t hi)
   return i;
 }
 
-/* Check that X is a Lisp integer no greater than INT_MAX,
-   and return its value or zero, whichever is greater.  */
-
-int
-check_int_nonnegative (Lisp_Object x)
-{
-  CHECK_INTEGER (x);
-  return NILP (Fnatnump (x)) ? 0 : check_integer_range (x, 0, INT_MAX);
-}
-
 /* Return a random mp_limb_t.  */
 
 static mp_limb_t

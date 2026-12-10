@@ -1794,37 +1794,6 @@ internal_condition_case_n (Lisp_Object (*bfun) (ptrdiff_t, Lisp_Object *),
     }
 }
 
-static Lisp_Object Qcatch_all_memory_full;
-
-/* Like a combination of internal_condition_case_1 and internal_catch.
-   Catches all signals and throws.  Never exits nonlocally; returns
-   Qcatch_all_memory_full if no handler could be allocated.  */
-
-Lisp_Object
-internal_catch_all (Lisp_Object (*function) (void *), void *argument,
-                    Lisp_Object (*handler) (enum nonlocal_exit, Lisp_Object))
-{
-  struct handler *c = push_handler_nosignal (Qt, CATCHER_ALL);
-  if (c == NULL)
-    return Qcatch_all_memory_full;
-
-  if (sys_setjmp (c->jmp) == 0)
-    {
-      Lisp_Object val = function (argument);
-      eassert (handlerlist == c);
-      handlerlist = c->next;
-      return val;
-    }
-  else
-    {
-      eassert (handlerlist == c);
-      enum nonlocal_exit type = c->nonlocal_exit;
-      Lisp_Object val = c->val;
-      handlerlist = c->next;
-      return handler (type, val);
-    }
-}
-
 struct handler *
 push_handler (Lisp_Object tag_ch_val, enum handlertype handlertype)
 {
@@ -4603,13 +4572,6 @@ alist of active lexical bindings.  */);
   Vautoload_queue = Qnil;
   staticpro (&Vsignaling_function);
   Vsignaling_function = Qnil;
-
-  staticpro (&Qcatch_all_memory_full);
-  /* Make sure Qcatch_all_memory_full is a unique object.  We could
-     also use something like Fcons (Qnil, Qnil), but json.c treats any
-     cons cell as error data, so use an uninterned symbol instead.  */
-  Qcatch_all_memory_full
-    = Fmake_symbol (build_string ("catch-all-memory-full"));
 
   staticpro (&list_of_t);
   list_of_t = list1 (Qt);

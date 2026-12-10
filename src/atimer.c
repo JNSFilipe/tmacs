@@ -34,11 +34,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 static struct atimer *free_atimers;
 
-/* List of currently not running timers due to a call to
-   lock_atimer.  */
-
-static struct atimer *stopped_atimers;
-
 /* List of active atimers, sorted by expiration time.  The timer that
    will become ripe next is always at the front of this list.  */
 
@@ -79,8 +74,6 @@ unblock_atimers (sigset_t const *oldset)
 
 static void set_alarm (void);
 static void schedule_atimer (struct atimer *);
-static struct atimer *append_atimer_lists (struct atimer *,
-                                           struct atimer *);
 
 /* Start a new atimer of type TYPE.  TIMESTAMP specifies when the timer is
    ripe.  FN is the function to call when the timer fires.
@@ -164,125 +157,33 @@ start_atimer (enum atimer_type type, struct timespec timestamp,
 void
 cancel_atimer (struct atimer *timer)
 {
-  int i;
+  struct atimer *t, *prev;
   sigset_t oldset;
 
   block_atimers (&oldset);
 
-  for (i = 0; i < 2; ++i)
-    {
-      struct atimer *t, *prev;
-      struct atimer **list = i ? &stopped_atimers : &atimers;
+  /* See if TIMER is active.  */
+  for (t = atimers, prev = NULL; t && t != timer; prev = t, t = t->next)
+    ;
 
-      /* See if TIMER is active or stopped.  */
-      for (t = *list, prev = NULL; t && t != timer; prev = t, t = t->next)
-	;
+  /* We shouldn't be called with timers which aren't on the list.  */
+  eassert (t);
 
-      /* If it is, take it off its list, and put in on the free-list.
-	 We don't bother to arrange for setting a different alarm time,
-	 since a too early one doesn't hurt.  */
-      if (t)
-	{
-	  if (prev)
-	    prev->next = t->next;
-	  else
-	    *list = t->next;
-
-	  t->next = free_atimers;
-	  free_atimers = t;
-	  break;
-	}
-    }
-
-  /* We shouldn't be called with timers which aren't on either list.  */
-  eassert (i != 2);
-
-  unblock_atimers (&oldset);
-}
-
-
-/* Append two lists of atimers LIST_1 and LIST_2 and return the
-   result list.  */
-
-static struct atimer *
-append_atimer_lists (struct atimer *list_1, struct atimer *list_2)
-{
-  if (list_1 == NULL)
-    return list_2;
-  else if (list_2 == NULL)
-    return list_1;
-  else
-    {
-      struct atimer *p;
-
-      for (p = list_1; p->next; p = p->next)
-	;
-      p->next = list_2;
-      return list_1;
-    }
-}
-
-
-/* Stop all timers except timer T.  T null means stop all timers.  */
-
-void
-stop_other_atimers (struct atimer *t)
-{
-  sigset_t oldset;
-  block_atimers (&oldset);
-
+  /* If it is, take it off the list, and put in on the free-list.
+     We don't bother to arrange for setting a different alarm time,
+     since a too early one doesn't hurt.  */
   if (t)
     {
-      struct atimer *p, *prev;
-
-      /* See if T is active.  */
-      for (p = atimers, prev = NULL; p && p != t; prev = p, p = p->next)
-	;
-
-      if (p == t)
-	{
-	  if (prev)
-	    prev->next = t->next;
-	  else
-	    atimers = t->next;
-	  t->next = NULL;
-	}
+      if (prev)
+	prev->next = t->next;
       else
-	/* T is not active.  Let's handle this like T == 0.  */
-	t = NULL;
+	atimers = t->next;
+
+      t->next = free_atimers;
+      free_atimers = t;
     }
 
-  stopped_atimers = append_atimer_lists (atimers, stopped_atimers);
-  atimers = t;
   unblock_atimers (&oldset);
-}
-
-
-/* Run all timers again, if some have been stopped with a call to
-   stop_other_atimers.  */
-
-void
-run_all_atimers (void)
-{
-  if (stopped_atimers)
-    {
-      struct atimer *t = atimers;
-      struct atimer *next;
-      sigset_t oldset;
-
-      block_atimers (&oldset);
-      atimers = stopped_atimers;
-      stopped_atimers = NULL;
-
-      while (t)
-	{
-	  next = t->next;
-	  schedule_atimer (t);
-	  t = next;
-	}
-
-      unblock_atimers (&oldset);
-    }
 }
 
 
@@ -595,7 +496,7 @@ init_atimer (void)
   alarm_timer_ok
     = timer_create (CLOCK_REALTIME, &sigev, &alarm_timer) == 0;
 #endif
-  free_atimers = stopped_atimers = atimers = NULL;
+  free_atimers = atimers = NULL;
 
   /* pending_signals is initialized in init_keyboard.  */
   struct sigaction action;
