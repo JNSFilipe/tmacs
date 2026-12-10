@@ -1148,7 +1148,6 @@ static enum move_it_result
 				   enum move_operation_enum);
 static void get_visually_first_element (struct it *);
 static void compute_stop_pos (struct it *);
-static int face_before_or_after_it_pos (struct it *, bool);
 static int handle_display_spec (struct it *, Lisp_Object, Lisp_Object,
 				Lisp_Object, struct text_pos *, ptrdiff_t, bool);
 static int handle_single_display_spec (struct it *, Lisp_Object, Lisp_Object,
@@ -1156,15 +1155,11 @@ static int handle_single_display_spec (struct it *, Lisp_Object, Lisp_Object,
 				       ptrdiff_t, int, bool, bool);
 static int underlying_face_id (const struct it *);
 
-#define face_before_it_pos(IT) face_before_or_after_it_pos (IT, true)
-#define face_after_it_pos(IT)  face_before_or_after_it_pos (IT, false)
-
 static void produce_special_glyphs (struct it *, enum display_element_type,
 				    bidi_dir_t direction, bool left_edge_p);
 static void pad_mode_line (struct it *, bool);
 static void show_mouse_face (Mouse_HLInfo *, enum draw_glyphs_face, bool);
 static bool coords_in_mouse_face_p (struct window *, int, int);
-static void reset_box_start_end_flags (struct it *);
 
 
 
@@ -1525,29 +1520,6 @@ window_hscroll_limited (struct window *w)
     window_hscroll = INT_MAX - window_text_width - 1;
 
   return window_hscroll;
-}
-
-/* Reset the box-face start and end flags in the iterator.  This is
-   called after producing glyphs, such that we reset these flags only
-   after producing a glyph with the flag set.  */
-
-static void
-reset_box_start_end_flags (struct it *it)
-{
-  /* Don't reset if we've drawn the glyph in the display margins --
-     those don't count as "produced glyphs".  */
-  if (it->area == TEXT_AREA
-      /* Don't reset if we displayed a fringe bitmap.  */
-      && !(it->what == IT_IMAGE && it->image_id < 0))
-    {
-      /* Don't reset if the face is not a box face: that might mean we
-	 are iterating some overlay or display string, and the first
-	 character to have the box face is yet to be seen, when we pop
-	 the iterator stack. */
-      if (it->face_box_p)
-	it->start_of_box_run_p = false;
-      it->end_of_box_run_p = false;
-    }
 }
 
 /* Return true if position CHARPOS is visible in window W.
@@ -2692,28 +2664,9 @@ init_iterator (struct it *it, struct window *w,
       && body_height != w->old_body_pixel_height)
     FRAME_WINDOW_CHANGE (it->f) = true;
 
-  /* For mode lines and alike, arrange for the first glyph having a
-     left box line if the face specifies a box.  */
+  /* Mode lines and alike start with their own face.  */
   if (base_face_id != DEFAULT_FACE_ID)
-    {
-      struct face *face;
-
-      it->face_id = remapped_base_face_id;
-
-      /* If we have a boxed mode line, make the first character appear
-	 with a left box line.  */
-      face = FACE_FROM_ID_OR_NULL (it->f, remapped_base_face_id);
-      if (face && face->box != FACE_NO_BOX)
-	{
-	  int box_thickness = face->box_vertical_line_width;
-	  it->face_box_p = true;
-	  it->start_of_box_run_p = true;
-	  /* Make sure we will have enough horizontal space to add the
-	     right box line at the end.  */
-	  if (box_thickness > 0)
-	    it->last_visible_x -= box_thickness;
-	}
-    }
+    it->face_id = remapped_base_face_id;
 
   /* If a buffer position was specified, set the iterator there,
      getting overlays and face properties from that position.  */
@@ -4049,47 +4002,8 @@ handle_face_prop (struct it *it)
      this is called when redisplaying a non-selected window, with
      point temporarily moved to window-point.  */
   specbind (Qinhibit_quit, Qt);
-  const int new_face_id = face_at_pos (it, 0);
+  it->face_id = face_at_pos (it, 0);
   unbind_to (count, Qnil);
-
-
-  /* Is this a start of a run of characters with box face?
-     Caveat: this can be called for a freshly initialized
-     iterator; face_id is -1 in this case.  We know that the new
-     face will not change until limit, i.e. if the new face has a
-     box, all characters up to limit will have one.  But, as
-     usual, we don't know whether limit is really the end.  */
-  if (new_face_id != it->face_id)
-    {
-      struct face *new_face = FACE_FROM_ID (it->f, new_face_id);
-      /* If it->face_id is -1, old_face below will be NULL, see
-	 the definition of FACE_FROM_ID_OR_NULL.  This will happen
-	 if this is the initial call that gets the face.  */
-      struct face *old_face = FACE_FROM_ID_OR_NULL (it->f, it->face_id);
-
-      /* If the value of face_id of the iterator is -1, we have to
-	 look in front of IT's position and see whether there is a
-	 face there that's different from new_face_id.  */
-      if (!STRINGP (it->string)
-          && !old_face
-          && IT_CHARPOS (*it) > BEG)
-	{
-	  const int prev_face_id = face_before_it_pos (it);
-
-	  old_face = FACE_FROM_ID_OR_NULL (it->f, prev_face_id);
-	}
-
-      /* If the new face has a box, but the old face does not,
-	 this is the start of a run of characters with box face,
-	 i.e. this character has a shadow on the left side.  */
-      it->face_id = new_face_id;
-      /* Don't reset the start_of_box_run_p flag, only set it if
-	 needed.  */
-      if (!(it->start_of_box_run_p && old_face && old_face->box))
-	it->start_of_box_run_p = (new_face->box != FACE_NO_BOX
-				  && (old_face == NULL || !old_face->box));
-      it->face_box_p = new_face->box != FACE_NO_BOX;
-    }
 
   return HANDLED_NORMALLY;
 }
@@ -4115,199 +4029,6 @@ underlying_face_id (const struct it *it)
 }
 
 
-/* Compute the face one character before or after the current position
-   of IT, in the visual order.  BEFORE_P means get the face
-   in front (to the left in L2R paragraphs, to the right in R2L
-   paragraphs) of IT's screen position.  Value is the ID of the face.  */
-
-static int
-face_before_or_after_it_pos (struct it *it, bool before_p)
-{
-  int face_id, limit;
-  ptrdiff_t next_check_charpos;
-  struct it it_copy;
-  void *it_copy_data = NULL;
-
-  eassert (it->s == NULL);
-
-  if (STRINGP (it->string))
-    {
-      ptrdiff_t bufpos, charpos;
-      int base_face_id;
-
-      /* No face change past the end of the string (for the case we
-	 are padding with spaces).  No face change before the string
-	 start.  Ignore face changes before the first visible
-	 character on this display line.  */
-      if (IT_STRING_CHARPOS (*it) >= SCHARS (it->string)
-	  || (IT_STRING_CHARPOS (*it) == 0 && before_p)
-	  || it->current_x <= it->first_visible_x)
-	return it->face_id;
-
-      if (!it->bidi_p)
-	{
-	  /* Set charpos to the position before or after IT's current
-	     position, in the logical order, which in the non-bidi
-	     case is the same as the visual order.  */
-	  if (before_p)
-	    charpos = IT_STRING_CHARPOS (*it) - 1;
-	  else if (it->what == IT_COMPOSITION)
-	    /* For composition, we must check the character after the
-	       composition.  */
-	    charpos = IT_STRING_CHARPOS (*it) + it->cmp_it.nchars;
-	  else
-	    charpos = IT_STRING_CHARPOS (*it) + 1;
-	}
-      else
-	{
-	  /* With bidi iteration, the character before the current in
-	     the visual order cannot be found by simple iteration,
-	     because "reverse" reordering is not supported.  Instead,
-	     we need to start from the string beginning and go all the
-	     way to the current string position, remembering the
-	     visually-previous position.  We need to start from the
-	     string beginning for the character after the current as
-	     well, since the iterator state in IT may have been
-	     pushed, and the bidi cache is no longer coherent with the
-	     string's text.  */
-	  SAVE_IT (it_copy, *it, it_copy_data);
-	  IT_STRING_CHARPOS (it_copy) = 0;
-	  bidi_init_it (0, 0, tty_graphics_p (it_copy.f), &it_copy.bidi_it);
-	  it_copy.bidi_it.scan_dir = 0;
-
-	  do
-	    {
-	      charpos = it_copy.bidi_it.charpos;
-	      if (charpos >= SCHARS (it->string))
-		break;
-	      bidi_move_to_visually_next (&it_copy.bidi_it);
-	    }
-	  while (it_copy.bidi_it.charpos != IT_STRING_CHARPOS (*it));
-
-	  if (!before_p)
-	    {
-	      /* Set charpos to the string position of the character
-		 that comes after IT's current position in the visual
-		 order.  */
-	      int n = (it->what == IT_COMPOSITION ? it->cmp_it.nchars : 1);
-	      /* If this is the first string character,
-		 bidi_move_to_visually_next will deliver character at
-		 current position without moving, so we need to enlarge N.  */
-	      if (it_copy.bidi_it.first_elt)
-		n++;
-	      while (n--)
-		bidi_move_to_visually_next (&it_copy.bidi_it);
-
-	      charpos = it_copy.bidi_it.charpos;
-	    }
-
-	  RESTORE_IT (it, it, it_copy_data);
-	}
-      eassert (0 <= charpos && charpos <= SCHARS (it->string));
-
-      if (it->current.overlay_string_index >= 0)
-	bufpos = IT_CHARPOS (*it);
-      else
-	bufpos = 0;
-
-      base_face_id = underlying_face_id (it);
-
-      /* Get the face for ASCII, or unibyte.  */
-      face_id = face_at_string_position (it->w, it->string, charpos,
-                                         bufpos, &next_check_charpos,
-                                         base_face_id, false, 0);
-    }
-  else
-    {
-      struct text_pos pos;
-
-      if ((IT_CHARPOS (*it) >= ZV && !before_p)
-	  || (IT_CHARPOS (*it) <= BEGV && before_p))
-	return it->face_id;
-
-      limit = IT_CHARPOS (*it) + TEXT_PROP_DISTANCE_LIMIT;
-      pos = it->current.pos;
-
-      if (!it->bidi_p)
-	{
-	  if (before_p)
-	    DEC_TEXT_POS (pos, it->multibyte_p);
-	  else
-	    {
-	      if (it->what == IT_COMPOSITION)
-		{
-		  /* For composition, we must check the position after
-		     the composition.  */
-		  pos.charpos += it->cmp_it.nchars;
-		  pos.bytepos += it->cmp_it.nbytes;
-		}
-	      else
-		INC_TEXT_POS (pos, it->multibyte_p);
-	    }
-	}
-      else
-	{
-	  if (before_p)
-	    {
-	      int current_x;
-
-	      /* With bidi iteration, the character before the current
-		 in the visual order cannot be found by simple
-		 iteration, because "reverse" reordering is not
-		 supported.  Instead, we need to use the move_it_*
-		 family of functions, and move to the previous
-		 character starting from the beginning of the visual
-		 line.  */
-	      /* Ignore face changes before the first visible
-		 character on this display line.  */
-	      if (it->current_x <= it->first_visible_x)
-		return it->face_id;
-	      SAVE_IT (it_copy, *it, it_copy_data);
-	      /* Implementation note: Since move_it_in_display_line
-		 works in the iterator geometry, and thinks the first
-		 character is always the leftmost, even in R2L lines,
-		 we don't need to distinguish between the R2L and L2R
-		 cases here.  */
-	      current_x = it_copy.current_x;
-	      move_it_vertically_backward (&it_copy, 0);
-	      move_it_in_display_line (&it_copy, ZV, current_x - 1, MOVE_TO_X);
-	      pos = it_copy.current.pos;
-	      RESTORE_IT (it, it, it_copy_data);
-	    }
-	  else
-	    {
-	      /* Set charpos to the buffer position of the character
-		 that comes after IT's current position in the visual
-		 order.  */
-	      int n = (it->what == IT_COMPOSITION ? it->cmp_it.nchars : 1);
-
-	      it_copy = *it;
-	      /* If this is the first display element,
-		 bidi_move_to_visually_next will deliver character at
-		 current position without moving, so we need to enlarge N.  */
-	      if (it->bidi_it.first_elt)
-		n++;
-	      while (n--)
-		bidi_move_to_visually_next (&it_copy.bidi_it);
-
-	      SET_TEXT_POS (pos,
-			    it_copy.bidi_it.charpos, it_copy.bidi_it.bytepos);
-	    }
-	}
-      eassert (BEGV <= CHARPOS (pos) && CHARPOS (pos) <= ZV);
-
-      /* Determine face for CHARSET_ASCII, or unibyte.  */
-      face_id = face_at_buffer_position (it->w,
-					 CHARPOS (pos),
-					 &next_check_charpos,
-                                         limit, false, -1, 0);
-    }
-
-  return face_id;
-}
-
-
-
 /***********************************************************************
 			    Invisible text
  ***********************************************************************/
@@ -6412,27 +6133,6 @@ iterate_out_of_display_property (struct it *it)
     it->current.string_pos = it->position;
 }
 
-/* Restore the IT->face_box_p flag, since it could have been
-   overwritten by the face of the object that we just finished
-   displaying.  Also, set the IT->start_of_box_run_p flag if the
-   change in faces requires that.  */
-static void
-restore_face_box_flags (struct it *it, int prev_face_id)
-{
-  struct face *face = FACE_FROM_ID_OR_NULL (it->f, it->face_id);
-
-  if (face)
-    {
-      struct face *prev_face = FACE_FROM_ID_OR_NULL (it->f, prev_face_id);
-
-      if (!(it->start_of_box_run_p && prev_face && prev_face->box))
-	it->start_of_box_run_p = (face->box != FACE_NO_BOX
-				  && (prev_face == NULL
-				      || prev_face->box == FACE_NO_BOX));
-      it->face_box_p = face->box != FACE_NO_BOX;
-    }
-}
-
 /* Restore IT's settings from IT->stack.  Called, for example, when no
    more overlay strings must be processed, and we return to delivering
    display elements from a buffer, or when the end of a string from a
@@ -6445,7 +6145,6 @@ pop_it (struct it *it)
   struct iterator_stack_entry *p;
   bool from_display_prop = it->from_disp_prop_p;
   ptrdiff_t prev_pos = IT_CHARPOS (*it);
-  int prev_face_id = it->face_id;
 
   eassert (it->sp > 0);
   --it->sp;
@@ -6476,16 +6175,10 @@ pop_it (struct it *it)
       it->object = p->u.stretch.object;
       break;
     case GET_FROM_BUFFER:
-      {
-	restore_face_box_flags (it, prev_face_id);
-	it->object = it->w->contents;
-      }
+      it->object = it->w->contents;
       break;
     case GET_FROM_STRING:
-      {
-	restore_face_box_flags (it, prev_face_id);
-	it->object = it->string;
-      }
+      it->object = it->string;
       break;
     case GET_FROM_DISPLAY_VECTOR:
       if (it->s)
@@ -7677,131 +7370,6 @@ get_next_display_element (struct it *it)
     }
 
  done:
-  /* Is this character the last one of a run of characters with
-     box?  If yes, set IT->end_of_box_run_p to true.  */
-  if (it->face_box_p
-      && it->s == NULL)
-    {
-      if (it->method == GET_FROM_STRING && it->sp)
-	{
-	  int face_id = underlying_face_id (it);
-	  struct face *face = FACE_FROM_ID_OR_NULL (it->f, face_id);
-
-	  if (face)
-	    {
-	      if (face->box == FACE_NO_BOX)
-		{
-		  /* If the box comes from face properties in a
-		     display string, check faces in that string.  */
-		  int string_face_id = face_after_it_pos (it);
-		  if (FACE_FROM_ID (it->f, string_face_id)->box == FACE_NO_BOX)
-		    it->end_of_box_run_p = true;
-		}
-	      /* Otherwise, the box comes from the underlying face.
-		 If this is the last string character displayed, check
-		 the next buffer location.  */
-	      else if (((IT_STRING_CHARPOS (*it) >= SCHARS (it->string) - 1)
-			/* For a composition, see if the string ends
-			   at the last character included in the
-			   composition.  */
-			|| (it->what == IT_COMPOSITION
-			    && (IT_STRING_CHARPOS (*it) + it->cmp_it.nchars
-				>= SCHARS (it->string))))
-		       /* n_overlay_strings is unreliable unless
-			  overlay_string_index is non-negative.  */
-		       && ((it->current.overlay_string_index >= 0
-			    && (it->current.overlay_string_index
-				== it->n_overlay_strings - 1))
-			   /* A string from display property.  */
-			   || it->from_disp_prop_p))
-		{
-		  ptrdiff_t ignore;
-		  int next_face_id;
-		  bool text_from_string = false;
-		  /* Normally, the next buffer location is stored in
-		     IT->current.pos...  */
-		  struct text_pos pos = it->current.pos;
-
-		  /* ...but for a string from a display property, the
-		     next buffer position is stored in the 'position'
-		     member of the iteration stack slot below the
-		     current one, see handle_single_display_spec.  By
-		     contrast, it->current.pos was not yet updated to
-		     point to that buffer position; that will happen
-		     in pop_it, after we finish displaying the current
-		     string.  Note that we already checked above that
-		     it->sp is positive, so subtracting one from it is
-		     safe.  */
-		  if (it->from_disp_prop_p)
-		    {
-		      int stackp = it->sp - 1;
-
-		      /* Find the stack level with data from buffer.  */
-		      while (stackp >= 0
-			     && STRINGP ((it->stack + stackp)->string))
-			stackp--;
-		      if (stackp < 0)
-			{
-			  /* If no stack slot was found for iterating
-			     a buffer, we are displaying text from a
-			     string, most probably the mode line or
-			     the header line, and that string has a
-			     display string on some of its
-			     characters.  */
-			  text_from_string = true;
-			  pos = it->stack[it->sp - 1].position;
-			}
-		      else
-			pos = (it->stack + stackp)->position;
-		    }
-		  else
-		    INC_TEXT_POS (pos, it->multibyte_p);
-
-		  if (text_from_string)
-		    {
-		      Lisp_Object base_string = it->stack[it->sp - 1].string;
-
-		      if (CHARPOS (pos) >= SCHARS (base_string) - 1)
-			it->end_of_box_run_p = true;
-		      else
-			{
-			  next_face_id
-			    = face_at_string_position (it->w, base_string,
-						       CHARPOS (pos), 0,
-						       &ignore, face_id,
-			                               false, 0);
-			  if (FACE_FROM_ID (it->f, next_face_id)->box
-			      == FACE_NO_BOX)
-			    it->end_of_box_run_p = true;
-			}
-		    }
-		  else if (CHARPOS (pos) >= ZV)
-		    it->end_of_box_run_p = true;
-		  else
-		    {
-		      next_face_id =
-			face_at_buffer_position (it->w, CHARPOS (pos),
-			                         &ignore,
-						 CHARPOS (pos)
-						 + TEXT_PROP_DISTANCE_LIMIT,
-			                         false, -1, 0);
-		      if (FACE_FROM_ID (it->f, next_face_id)->box
-			  == FACE_NO_BOX)
-			it->end_of_box_run_p = true;
-		    }
-		}
-	    }
-	}
-      /* next_element_from_display_vector sets this flag according to
-	 faces of the display vector glyphs, see there.  */
-      else if (it->method != GET_FROM_DISPLAY_VECTOR)
-	{
-	  int face_id = face_after_it_pos (it);
-	  if (face_id != it->face_id
-	      && FACE_FROM_ID (it->f, face_id)->box == FACE_NO_BOX)
-	    it->end_of_box_run_p = true;
-	}
-    }
   /* If we reached the end of the object we've been iterating (e.g., a
      display string or an overlay string), and there's something on
      IT->stack, proceed with what's on the stack.  It doesn't make
@@ -8199,8 +7767,6 @@ static bool
 next_element_from_display_vector (struct it *it)
 {
   Lisp_Object gc;
-  int prev_face_id = it->face_id;
-  int next_face_id;
 
   /* Precondition.  */
   eassert (it->dpvec && it->current.dpvec_index >= 0);
@@ -8212,8 +7778,6 @@ next_element_from_display_vector (struct it *it)
   if (it->dpend - it->dpvec > 0	/* empty dpvec[] is invalid */
       && (gc = it->dpvec[it->current.dpvec_index], GLYPH_CODE_P (gc)))
     {
-      struct face *this_face, *prev_face, *next_face;
-
       it->c = GLYPH_CODE_CHAR (gc);
       it->len = CHAR_BYTES (it->c);
       /* The character code in the display vector could be non-ASCII, in
@@ -8239,41 +7803,6 @@ next_element_from_display_vector (struct it *it)
 	    it->face_id = merge_faces (it->w, Qt, lface_id,
 				       it->saved_face_id);
 	}
-
-      /* Glyphs in the display vector could have the box face, so we
-	 need to set the related flags in the iterator, as
-	 appropriate.  */
-      this_face = FACE_FROM_ID_OR_NULL (it->f, it->face_id);
-      prev_face = FACE_FROM_ID_OR_NULL (it->f, prev_face_id);
-
-      /* Is this character the first character of a box-face run?  */
-      it->start_of_box_run_p = (this_face && this_face->box != FACE_NO_BOX
-				&& (!prev_face
-				    || prev_face->box == FACE_NO_BOX));
-
-      /* For the last character of the box-face run, we need to look
-	 either at the next glyph from the display vector, or at the
-	 face we saw before the display vector.  */
-      next_face_id = it->saved_face_id;
-      if (it->current.dpvec_index < it->dpend - it->dpvec - 1)
-	{
-	  if (it->dpvec_face_id >= 0)
-	    next_face_id = it->dpvec_face_id;
-	  else
-	    {
-              Lisp_Object gc = it->dpvec[it->current.dpvec_index + 1];
-              int lface_id = GLYPH_CODE_P (gc) ? GLYPH_CODE_FACE (gc) : 0;
-
-              if (lface_id > 0)
-		next_face_id = merge_faces (it->w, Qt, lface_id,
-					    it->saved_face_id);
-	    }
-	}
-      next_face = FACE_FROM_ID_OR_NULL (it->f, next_face_id);
-      if (this_face && this_face->box != FACE_NO_BOX
-	  && (!next_face || next_face->box == FACE_NO_BOX))
-	it->end_of_box_run_p = true;
-      it->face_box_p = this_face && this_face->box != FACE_NO_BOX;
     }
   else
     /* Display table entry is invalid.  Return a space.  */
@@ -9063,8 +8592,6 @@ move_it_in_display_line_to (struct it *it,
   bool saw_smaller_pos = prev_pos < to_charpos;
   bool line_number_pending = false;
   int this_line_subject_to_line_prefix = 0;
-  bool moved_to_next = false;
-  bool saved_start_of_box_run = it->start_of_box_run_p;
 
 #ifdef GLYPH_DEBUG
   /* atx_flag, atpos_flag and wrap_flag are assigned but never used;
@@ -9145,8 +8672,6 @@ move_it_in_display_line_to (struct it *it,
 
   if (IT_CHARPOS (*it) < CHARPOS (this_line_min_pos))
     SET_TEXT_POS (this_line_min_pos, IT_CHARPOS (*it), IT_BYTEPOS (*it));
-
-  saved_start_of_box_run = it->start_of_box_run_p;
 
   while (true)
     {
@@ -9276,11 +8801,7 @@ move_it_in_display_line_to (struct it *it,
 	 line.  */
       x = it->current_x;
 
-      /* We will record the start_of_box_run_p flag to restore it before
-         exiting if we never move from this glyph.  */
-      saved_start_of_box_run = it->start_of_box_run_p;
       PRODUCE_GLYPHS (it);
-      moved_to_next = false;
 
       if (it->area != TEXT_AREA)
 	{
@@ -9288,7 +8809,6 @@ move_it_in_display_line_to (struct it *it,
 	  if (it->method == GET_FROM_BUFFER)
 	    prev_pos = IT_CHARPOS (*it);
 	  set_iterator_to_next (it, true);
-	  moved_to_next = true;
 	  if (IT_CHARPOS (*it) < CHARPOS (this_line_min_pos))
 	    SET_TEXT_POS (this_line_min_pos,
 			  IT_CHARPOS (*it), IT_BYTEPOS (*it));
@@ -9419,7 +8939,6 @@ move_it_in_display_line_to (struct it *it,
 			  if (it->method == GET_FROM_BUFFER)
 			    prev_pos = IT_CHARPOS (*it);
 			  set_iterator_to_next (it, true);
-			  moved_to_next = true;
 			  if (IT_CHARPOS (*it) < CHARPOS (this_line_min_pos))
 			    SET_TEXT_POS (this_line_min_pos,
 					  IT_CHARPOS (*it), IT_BYTEPOS (*it));
@@ -9580,7 +9099,6 @@ move_it_in_display_line_to (struct it *it,
       /* The current display element has been consumed.  Advance to
 	 the next.  */
       set_iterator_to_next (it, true);
-      moved_to_next = true;
 
       /* If IT has just finished producing glyphs for the wrap prefix
 	 and is proceeding to the next method, there might not be
@@ -9689,13 +9207,6 @@ move_it_in_display_line_to (struct it *it,
     bidi_unshelve_cache (wrap_data, true);
   if (ppos_data)
     bidi_unshelve_cache (ppos_data, true);
-
-  /* Restore the start_of_box_run_p flag, if we haven't moved from the
-     position where it might have been set by get_next_display_element.
-     This is so the following iteration picks up this flag instead of
-     losing it (because PRODUCE_GLYPHS resets it).   */
-  if (!moved_to_next)
-    it->start_of_box_run_p = saved_start_of_box_run;
 
   /* Restore the iterator settings altered at the beginning of this
      function.  */
@@ -19319,74 +18830,38 @@ dump_glyph_matrix (struct glyph_matrix *matrix, int glyphs)
 void
 dump_glyph (struct glyph_row *row, struct glyph *glyph, int area)
 {
-  if (glyph->type == CHAR_GLYPH
-      || glyph->type == GLYPHLESS_GLYPH)
-    {
-      fprintf (stderr,
-	       "  %5"pD"d     %c %9"pD"d   %c %3d 0x%06x      %c %4d %1.1d%1.1d\n",
-	       glyph - row->glyphs[TEXT_AREA],
-	       (glyph->type == CHAR_GLYPH
-		? 'C'
-		: 'G'),
-	       glyph->charpos,
-	       (BUFFERP (glyph->object)
-		? 'B'
-		: (STRINGP (glyph->object)
-		   ? 'S'
-		   : (NILP (glyph->object)
-		      ? '0'
-		      : '-'))),
-	       glyph->pixel_width,
-	       glyph->u.ch,
-	       (glyph->u.ch < 0x80 && glyph->u.ch >= ' '
-		? (int) glyph->u.ch
-		: '.'),
-	       glyph->face_id,
-	       glyph->left_box_line_p,
-	       glyph->right_box_line_p);
-    }
-  else if (glyph->type == STRETCH_GLYPH)
-    {
-      fprintf (stderr,
-	       "  %5"pD"d     %c %9"pD"d   %c %3d 0x%06x      %c %4d %1.1d%1.1d\n",
-	       glyph - row->glyphs[TEXT_AREA],
-	       'S',
-	       glyph->charpos,
-	       (BUFFERP (glyph->object)
-		? 'B'
-		: (STRINGP (glyph->object)
-		   ? 'S'
-		   : (NILP (glyph->object)
-		      ? '0'
-		      : '-'))),
-	       glyph->pixel_width,
-	       0u,
-	       ' ',
-	       glyph->face_id,
-	       glyph->left_box_line_p,
-	       glyph->right_box_line_p);
-    }
+  char object = (BUFFERP (glyph->object)
+		 ? 'B'
+		 : (STRINGP (glyph->object)
+		    ? 'S'
+		    : (NILP (glyph->object)
+		       ? '0'
+		       : '-')));
+
+  if (glyph->type == CHAR_GLYPH)
+    fprintf (stderr,
+	     "  %5"pD"d     %c %9"pD"d   %c %3d 0x%06x      %c %4d\n",
+	     glyph - row->glyphs[TEXT_AREA],
+	     'C',
+	     glyph->charpos,
+	     object,
+	     glyph->pixel_width,
+	     glyph->u.ch,
+	     (glyph->u.ch < 0x80 && glyph->u.ch >= ' '
+	      ? (int) glyph->u.ch
+	      : '.'),
+	     glyph->face_id);
   else if (glyph->type == IMAGE_GLYPH)
-    {
-      fprintf (stderr,
-	       "  %5"pD"d     %c %9"pD"d   %c %3d 0x%06x      %c %4d %1.1d%1.1d\n",
-	       glyph - row->glyphs[TEXT_AREA],
-	       'I',
-	       glyph->charpos,
-	       (BUFFERP (glyph->object)
-		? 'B'
-		: (STRINGP (glyph->object)
-		   ? 'S'
-		   : (NILP (glyph->object)
-		      ? '0'
-		      : '-'))),
-	       glyph->pixel_width,
-	       (unsigned int) glyph->u.img_id,
-	       '.',
-	       glyph->face_id,
-	       glyph->left_box_line_p,
-	       glyph->right_box_line_p);
-    }
+    fprintf (stderr,
+	     "  %5"pD"d     %c %9"pD"d   %c %3d 0x%06x      %c %4d\n",
+	     glyph - row->glyphs[TEXT_AREA],
+	     'I',
+	     glyph->charpos,
+	     object,
+	     glyph->pixel_width,
+	     (unsigned int) glyph->u.img_id,
+	     '.',
+	     glyph->face_id);
   else if (glyph->type == COMPOSITE_GLYPH)
     {
       fprintf (stderr,
@@ -19394,27 +18869,14 @@ dump_glyph (struct glyph_row *row, struct glyph *glyph, int area)
 	       glyph - row->glyphs[TEXT_AREA],
 	       '+',
 	       glyph->charpos,
-	       (BUFFERP (glyph->object)
-		? 'B'
-		: (STRINGP (glyph->object)
-		   ? 'S'
-		   : (NILP (glyph->object)
-		      ? '0'
-		      : '-'))),
+	       object,
 	       glyph->pixel_width,
 	       (unsigned int) glyph->u.cmp.id);
       if (glyph->u.cmp.automatic)
 	fprintf (stderr,
 		 "[%d-%d]",
 		 glyph->slice.cmp.from, glyph->slice.cmp.to);
-      fprintf (stderr, " . %4d %1.1d%1.1d\n",
-	       glyph->face_id,
-	       glyph->left_box_line_p,
-	       glyph->right_box_line_p);
-    }
-  else if (glyph->type == XWIDGET_GLYPH)
-    {
-      eassume (false);
+      fprintf (stderr, " . %4d\n", glyph->face_id);
     }
 }
 
@@ -19482,7 +18944,7 @@ dump_glyph_row (struct glyph_row *row, int vpos, int glyphs)
 	    ++glyph_end;
 
 	  if (glyph < glyph_end)
-	    fputs (" Glyph#  Type       Pos   O   W     Code      C Face LR\n",
+	    fputs (" Glyph#  Type       Pos   O   W     Code      C Face\n",
 		   stderr);
 
 	  for (; glyph < glyph_end; ++glyph)
@@ -19897,7 +19359,6 @@ append_space_for_newline (struct it *it, bool default_face_p)
       int saved_char_to_display = it->char_to_display;
       int saved_x = it->current_x;
       const int saved_face_id = it->face_id;
-      bool saved_box_end = it->end_of_box_run_p;
       struct text_pos saved_pos = it->position;
       Lisp_Object saved_object = it->object;
 
@@ -19916,8 +19377,6 @@ append_space_for_newline (struct it *it, bool default_face_p)
 
       const int indicator_column =
 	fill_column_indicator_column (it, char_width);
-      int saved_end_of_box_run = it->end_of_box_run_p;
-      bool should_keep_end_of_box_run = false;
 
       if (it->current_x == indicator_column)
 	{
@@ -19928,24 +19387,8 @@ append_space_for_newline (struct it *it, bool default_face_p)
 	                   0, saved_face_id);
 	}
       else
-	{
-	  it->c = it->char_to_display = ' ';
-	  /* In R2L rows, we will prepend a stretch glyph that will
-	     have the end_of_box_run_p flag set for it, so there's no
-	     need for the appended newline glyph to have that flag
-	     set.  */
-	  if (!(it->glyph_row->reversed_p
-		/* But if the appended newline glyph goes all the way to
-		   the end of the row, there will be no stretch glyph,
-		   so leave the box flag set.  */
-		&& saved_x + 1 < it->last_visible_x))
-	    should_keep_end_of_box_run = true;
-	}
+	it->c = it->char_to_display = ' ';
       PRODUCE_GLYPHS (it);
-      /* Restore the end_of_box_run_p flag which was reset by
-	 PRODUCE_GLYPHS.  */
-      if (should_keep_end_of_box_run)
-	it->end_of_box_run_p = saved_end_of_box_run;
       it->current_x = saved_x;
       it->object = saved_object;
       it->position = saved_pos;
@@ -19954,7 +19397,6 @@ append_space_for_newline (struct it *it, bool default_face_p)
       it->len = saved_len;
       it->c = saved_c;
       it->char_to_display = saved_char_to_display;
-      it->end_of_box_run_p = saved_box_end;
       return true;
     }
 
@@ -20212,27 +19654,25 @@ highlight_trailing_whitespace (struct it *it)
       if (!row->reversed_p)
 	{
 	  while (glyph >= start
-	         && (glyph->type == CHAR_GLYPH
-	             || glyph->type == STRETCH_GLYPH)
+	         && glyph->type == CHAR_GLYPH
 		 && NILP (glyph->object))
 	    --glyph;
 	}
       else
 	{
 	  while (glyph <= start
-		 && (glyph->type == CHAR_GLYPH || glyph->type == STRETCH_GLYPH)
+		 && glyph->type == CHAR_GLYPH
 		 && NILP (glyph->object))
 	    ++glyph;
 	}
 
-      /* If last glyph is a space or stretch, and it's trailing
-	 whitespace, set the face of all trailing whitespace glyphs in
-	 IT->glyph_row to `trailing-whitespace'.  */
+      /* If last glyph is a space, and it's trailing whitespace, set
+	 the face of all trailing whitespace glyphs in IT->glyph_row to
+	 `trailing-whitespace'.  */
       if ((row->reversed_p ? glyph <= start : glyph >= start)
 	  && BUFFERP (glyph->object)
-	  && (glyph->type == STRETCH_GLYPH
-	      || (glyph->type == CHAR_GLYPH
-		  && glyph->u.ch == ' '))
+	  && glyph->type == CHAR_GLYPH
+	  && glyph->u.ch == ' '
 	  && trailing_whitespace_p (glyph->charpos))
 	{
 	  int face_id = lookup_named_face (it->w, it->f, Qtrailing_whitespace, false);
@@ -20243,8 +19683,7 @@ highlight_trailing_whitespace (struct it *it)
 	    {
 	      while (glyph >= start
 		     && BUFFERP (glyph->object)
-		     && (glyph->type == STRETCH_GLYPH
-			 || (glyph->type == CHAR_GLYPH && glyph->u.ch == ' ')))
+		     && glyph->type == CHAR_GLYPH && glyph->u.ch == ' ')
 		{
 		  glyph->frame = it->f;
 		  (glyph--)->face_id = face_id;
@@ -20254,9 +19693,7 @@ highlight_trailing_whitespace (struct it *it)
 	    {
 	      while (glyph <= start
 		     && BUFFERP (glyph->object)
-		     && (glyph->type == STRETCH_GLYPH
-			 || (glyph->type == CHAR_GLYPH
-			     && glyph->u.ch == ' ')))
+		     && glyph->type == CHAR_GLYPH && glyph->u.ch == ' ')
 		{
 		  glyph->frame = it->f;
 		  (glyph++)->face_id = face_id;
@@ -22430,10 +21867,6 @@ Value is the new character position of point.  */)
 		  if (BUFFERP (g->object)
 		      || (ROW_GLYPH_NEWLINE_P (row, g)
 			  && g->charpos > 0)
-		      /* Empty R2L lines on GUI frames have the buffer
-			 position of the newline stored in the stretch
-			 glyph.  */
-		      || g->type == STRETCH_GLYPH
 		      || (row->ends_at_zv_p
 			  && row->reversed_p
 			  && NILP (g->object)
@@ -23144,7 +22577,6 @@ static int
 display_mode_line (struct window *w, enum face_id face_id, Lisp_Object format)
 {
   struct it it;
-  struct face *face;
   specpdl_ref count = SPECPDL_INDEX ();
 
   init_iterator (&it, w, -1, -1, NULL, face_id);
@@ -23301,25 +22733,7 @@ display_mode_line (struct window *w, enum face_id face_id, Lisp_Object format)
   it.glyph_row->truncated_on_left_p = false;
   it.glyph_row->truncated_on_right_p = false;
 
-  /* Make a 3D mode-line have a shadow at its right end.  */
-  face = FACE_FROM_ID (it.f, face_id);
   extend_face_to_end_of_line (&it);
-  if (face->box != FACE_NO_BOX)
-    {
-      struct glyph *last = (it.glyph_row->glyphs[TEXT_AREA]
-			    + it.glyph_row->used[TEXT_AREA] - 1);
-      int box_thickness = face->box_vertical_line_width;
-      last->right_box_line_p = true;
-      /* Add back the space for the right box line we subtracted in
-	 init_iterator, since the right_box_line_p flag will make the
-	 glyph wider.  We actually add only as much space as is
-	 available for the last glyph of the modeline and whatever
-	 space is left beyond it, since that glyph could be only
-	 partially visible.  */
-      if (box_thickness > 0)
-	last->pixel_width += max (0, (box_thickness
-				      - (it.current_x - it.last_visible_x)));
-    }
 
   unbind_to (count, Qnil);
 
@@ -25004,13 +24418,10 @@ display_string (const char *string, Lisp_Object lisp_string, Lisp_Object face_st
   if (STRINGP (face_string))
     {
       ptrdiff_t endptr;
-      struct face *face;
 
       it->face_id
 	= face_at_string_position (it->w, face_string, face_string_pos,
 	                           0, &endptr, it->base_face_id, false, 0);
-      face = FACE_FROM_ID (it->f, it->face_id);
-      it->face_box_p = face->box != FACE_NO_BOX;
 
       /* If we have a display spec, but there's no Lisp string being
 	 displayed, then check whether we've got one from the
@@ -27076,15 +26487,7 @@ note_mouse_highlight (struct frame *f, int x, int y)
 	     and continuation glyphs and blanks beyond the end of
 	     line's text on text terminals.  If we are over such a
 	     glyph, we are not over any text.  */
-	  || NILP (glyph->object)
-	  /* R2L rows have a stretch glyph at their front, which
-	     stands for no text, whereas L2R rows have no glyphs at
-	     all beyond the end of text.  Treat such stretch glyphs
-	     like we do with NULL glyphs in L2R rows.  */
-	  || (MATRIX_ROW (w->current_matrix, vpos)->reversed_p
-	      && glyph == MATRIX_ROW_GLYPH_START (w->current_matrix, vpos)
-	      && glyph->type == STRETCH_GLYPH
-	      && glyph->avoid_cursor_p))
+	  || NILP (glyph->object))
 	{
 	  if (clear_mouse_face (hlinfo))
 	    cursor = No_Cursor;

@@ -301,17 +301,8 @@ enum glyph_type
   /* Glyph describes a static or automatic composition.  */
   COMPOSITE_GLYPH,
 
-  /* Glyph describes a glyphless character.  */
-  GLYPHLESS_GLYPH,
-
   /* Glyph describes an image.  */
-  IMAGE_GLYPH,
-
-  /* Glyph is a space of fractional width and/or height.  */
-  STRETCH_GLYPH,
-
-  /* Glyph is an external widget drawn by the GUI toolkit.  */
-  XWIDGET_GLYPH
+  IMAGE_GLYPH
 };
 
 
@@ -378,12 +369,6 @@ struct glyph
      means it was produced from unibyte text, i.e. charsets aren't
      applicable, and encoding is not performed.  */
   bool_bf multibyte_p : 1;
-
-  /* True means draw a box line at the left or right side of this
-     glyph.  This is part of the implementation of the face attribute
-     `:box'.  */
-  bool_bf left_box_line_p : 1;
-  bool_bf right_box_line_p : 1;
 
   /* For terminal frames, true means glyph is a padding glyph.  Padding
      glyphs are used for characters whose visual shape consists of
@@ -482,8 +467,6 @@ struct glyph
       && (X)->face_id == (Y)->face_id				\
       && (X)->frame == (Y)->frame				\
       && (X)->padding_p == (Y)->padding_p			\
-      && (X)->left_box_line_p == (Y)->left_box_line_p		\
-      && (X)->right_box_line_p == (Y)->right_box_line_p		\
       && (X)->pixel_width == (Y)->pixel_width)
 
 /* Are character codes, faces, padding_ps of glyphs *X and *Y equal?  */
@@ -1268,23 +1251,6 @@ enum lface_attribute_index
 };
 
 
-/* Box types of faces.  */
-
-enum face_box_type
-{
-  /* No box around text.  */
-  FACE_NO_BOX,
-
-  /* Simple box of specified width and color.  Default width is 1, and
-     default color is the foreground color of the face.  */
-  FACE_SIMPLE_BOX,
-
-  /* Boxes with 3D shadows.  Color equals the background color of the
-     face.  Width is specified.  */
-  FACE_RAISED_BOX,
-  FACE_SUNKEN_BOX
-};
-
 /* Underline type. */
 
 enum face_underline_type
@@ -1324,28 +1290,8 @@ struct face
   /* Pixel value or color index of background color.  */
   unsigned long background;
 
-  /* Pixel value or color index of underline, overlined,
-     strike-through, or box color.  */
+  /* Color index of underline color.  */
   unsigned long underline_color;
-
-  /* Non-zero means characters in this face have a box of that
-     thickness around them. Vertical (left and right) and horizontal
-     (top and bottom) borders size can be set separately using an
-     associated list of two ints in the form
-     (vertical_size . horizontal_size). In case one of the value is
-     negative, its absolute value indicates the thickness, and the
-     borders of box are drawn inside of the character glyphs' area
-     potentially over the glyph itself but the glyph drawing size is
-     not increase. If a (signed) int N is use instead of a list, it
-     is the same as setting ( abs(N) . N ) values. */
-  int box_vertical_line_width;
-
-  /* Type of box drawn.  A value of FACE_NO_BOX means no box is drawn
-     around text in this face.  A value of FACE_SIMPLE_BOX means a box
-     of width box_line_width is drawn in color box_color.  A value of
-     FACE_RAISED_BOX or FACE_SUNKEN_BOX means a 3D box is drawn with
-     shadow colors derived from the background color of the face.  */
-  ENUM_BF (face_box_type) box : 2;
 
   /* Style of underlining. */
   ENUM_BF (face_underline_type) underline : 3;
@@ -2057,17 +2003,6 @@ struct it
      where the `^' can be replaced by a display table entry.  */
   bool_bf ctl_arrow_p : 1;
 
-  /* True means that the current face has a box.  */
-  bool_bf face_box_p : 1;
-
-  /* Non-null means that the current character is the first in a run
-     of characters with box face.  */
-  bool_bf start_of_box_run_p : 1;
-
-  /* True means that the current character is the last in a run
-     of characters with box face.  */
-  bool_bf end_of_box_run_p : 1;
-
   /* True means overlay strings at end_charpos have been processed.  */
   bool_bf overlay_strings_at_end_processed_p : 1;
 
@@ -2318,8 +2253,7 @@ struct it
       (IT)->glyph_row->reversed_p = (IT)->bidi_it.paragraph_dir == R2L; \
     produce_glyphs (IT);				\
     if ((IT)->glyph_row != NULL)                        \
-      inhibit_free_realized_faces =true;		\
-    reset_box_start_end_flags (IT);			\
+      inhibit_free_realized_faces = true;		\
   } while (false)
 
 /* Bit-flags indicating what operation move_it_to should perform.  */
