@@ -370,10 +370,6 @@ struct glyph
   /* Ascent and descent in pixels.  */
   short ascent, descent;
 
-  /* Vertical offset.  If < 0, the glyph is displayed raised, if > 0
-     the glyph is displayed lowered.  */
-  short voffset;
-
   /* Which kind of glyph this is---character, image etc.  Value
      should be an enumerator of type enum glyph_type.  */
   unsigned type : 3;
@@ -389,11 +385,6 @@ struct glyph
   bool_bf left_box_line_p : 1;
   bool_bf right_box_line_p : 1;
 
-  /* True means this glyph's physical ascent or descent is greater
-     than its logical ascent/descent, i.e. it may potentially overlap
-     glyphs above or below it.  */
-  bool_bf overlaps_vertically_p : 1;
-
   /* For terminal frames, true means glyph is a padding glyph.  Padding
      glyphs are used for characters whose visual shape consists of
      more than one glyph (e.g. Asian characters).  All but the first
@@ -405,11 +396,6 @@ struct glyph
      font is 0, but 1-pixel is padded on displaying for correct cursor
      displaying.  The member `pixel_width' above is set to 1.  */
   bool_bf padding_p : 1;
-
-  /* True means the actual glyph is not available, draw using `struct
-     glyphless' below instead.  This can happen when a font couldn't
-     be loaded, or a character doesn't have a glyph in a font.  */
-  bool_bf glyph_not_available_p : 1;
 
   /* True means don't display cursor here.  */
   bool_bf avoid_cursor_p : 1;
@@ -430,12 +416,6 @@ struct glyph
      an index in the face cache of the frame.  */
   unsigned face_id : FACE_ID_BITS;
 
-  /* Type of font used to display the character glyph.  May be used to
-     determine which set of functions to use to obtain font metrics
-     for the glyph.  On W32, value should be an enumerator of the type
-     w32_char_font_type.  Otherwise it equals FONT_TYPE_UNKNOWN.  */
-  unsigned font_type : 3;
-
   /* A union of sub-structures for different glyph types.  */
   union
   {
@@ -444,11 +424,6 @@ struct glyph
     /* Start and end indices of glyphs of a grapheme cluster of a
        composition (type == COMPOSITE_GLYPH).  */
     struct { int from, to; } cmp;
-    /* Pixel offsets for upper and lower part of the acronym.  */
-    struct {
-      short upper_xoff, upper_yoff;
-      short lower_xoff, lower_yoff;
-    } glyphless;
   } slice;
 
   /* A union of sub-structures for different glyph types.  */
@@ -469,39 +444,11 @@ struct glyph
     /* Image ID for image glyphs (type == IMAGE_GLYPH).  */
     int img_id;
 
-    /* Sub-structure for type == STRETCH_GLYPH.  */
-    struct
-    {
-      /* The height of the glyph.  */
-      unsigned height  : 16;
-
-      /* The ascent of the glyph.  */
-      unsigned ascent  : 16;
-    }
-    stretch;
-
-    /* Sub-stretch for type == GLYPHLESS_GLYPH.  */
-    struct
-    {
-      /* Value is an enum of the type glyphless_display_method.  */
-      unsigned method : 2;
-      /* True iff this glyph is for a character of no font. */
-      bool_bf for_no_font : 1;
-      /* Length of acronym or hexadecimal code string (at most 8).  */
-      unsigned len : 4;
-      /* Character to display.  Actually we need only 22 bits.  */
-      unsigned ch : 25;
-    } glyphless;
-
     /* Used to compare all bit-fields above in one step.  */
     unsigned val;
   } u;
 };
 
-
-/* Default value of the glyph font_type field.  */
-
-#define FONT_TYPE_UNKNOWN	0
 
 /* Is GLYPH a space in default face on frame FRAME?  */
 
@@ -537,7 +484,6 @@ struct glyph
       && (X)->padding_p == (Y)->padding_p			\
       && (X)->left_box_line_p == (Y)->left_box_line_p		\
       && (X)->right_box_line_p == (Y)->right_box_line_p		\
-      && (X)->voffset == (Y)->voffset				\
       && (X)->pixel_width == (Y)->pixel_width)
 
 /* Are character codes, faces, padding_ps of glyphs *X and *Y equal?  */
@@ -828,13 +774,6 @@ struct glyph_row
      frames.  It may be < 0 in case of completely invisible rows.  */
   int visible_height;
 
-  /* Extra line spacing added after this row.  Do not consider this
-     in last row when checking if row is fully visible.  */
-  int extra_line_spacing;
-
-  /* Part of extra_line_spacing that should go above the line.  */
-  int extra_line_spacing_above;
-
   /* First position in this row.  This is the text position, including
      overlay position information etc, where the display of this row
      started, and can thus be less than the position of the first
@@ -905,9 +844,6 @@ struct glyph_row
   /* True means row is a tab-line.  */
   bool_bf tab_line_p : 1;
 
-  /* True in a current row means this row is overlapped by another row.  */
-  bool_bf overlapped_p : 1;
-
   /* True means this line ends in the middle of a character consisting
      of more than one glyph.  Some glyphs have been put in this row,
      the rest are put in rows below this one.  */
@@ -918,47 +854,18 @@ struct glyph_row
      previous row, the rest are put in this row.  */
   bool_bf starts_in_middle_of_char_p : 1;
 
-  /* True in a current row means this row overlaps others.  */
-  bool_bf overlapping_p : 1;
-
   /* True means some glyphs in this row are displayed in mouse-face.  */
   bool_bf mouse_face_p : 1;
 
   /* True means this row was ended by a newline from a string.  */
   bool_bf ends_in_newline_from_string_p : 1;
 
-  /* True means this row width is exactly the width of the window, and the
-     final newline character is hidden in the right fringe.  */
-  bool_bf exact_window_width_line_p : 1;
-
-  /* True means this row currently shows the cursor in the right fringe.  */
-  bool_bf cursor_in_fringe_p : 1;
-
   /* True means the last glyph in the row is part of an ellipsis.  */
   bool_bf ends_in_ellipsis_p : 1;
-
-  /* True means display a bitmap on X frames indicating that this
-     the first line of the buffer.  */
-  bool_bf indicate_bob_p : 1;
-
-  /* True means display a bitmap on X frames indicating that this
-     the top line of the window, but not start of the buffer.  */
-  bool_bf indicate_top_line_p : 1;
-
-  /* True means display a bitmap on X frames indicating that this
-     the last line of the buffer.  */
-  bool_bf indicate_eob_p : 1;
-
-  /* True means display a bitmap on X frames indicating that this
-     the bottom line of the window, but not end of the buffer.  */
-  bool_bf indicate_bottom_line_p : 1;
 
   /* True means the row was reversed to display text in a
      right-to-left paragraph.  */
   bool_bf reversed_p : 1;
-
-  /* Whether or not a stipple was drawn in this row at some point.  */
-  bool_bf stipple_p : 1;
 
   /* Continuation lines width at the start of the row.  */
   int continuation_lines_width;
@@ -1073,8 +980,7 @@ struct glyph_row *matrix_row (struct glyph_matrix *, int);
   ((ROW)->y < WINDOW_TAB_LINE_HEIGHT (W) + WINDOW_HEADER_LINE_HEIGHT (W))
 
 #define MR_PARTIALLY_VISIBLE_AT_BOTTOM(W, ROW)  \
-  (((ROW)->y + (ROW)->height - (ROW)->extra_line_spacing) \
-   > WINDOW_BOX_HEIGHT_NO_MODE_LINE (W))
+  ((ROW)->y + (ROW)->height > WINDOW_BOX_HEIGHT_NO_MODE_LINE (W))
 
 /* Non-zero if ROW is not completely visible in window W.  */
 
@@ -1421,10 +1327,6 @@ struct face
   /* Pixel value or color index of underline, overlined,
      strike-through, or box color.  */
   unsigned long underline_color;
-  unsigned long overline_color;
-  unsigned long strike_through_color;
-  unsigned long box_color;
-
 
   /* Non-zero means characters in this face have a box of that
      thickness around them. Vertical (left and right) and horizontal
@@ -1437,13 +1339,6 @@ struct face
      not increase. If a (signed) int N is use instead of a list, it
      is the same as setting ( abs(N) . N ) values. */
   int box_vertical_line_width;
-  int box_horizontal_line_width;
-
-
-  /* The amount of pixels above the descent line the underline should
-     be displayed.  It does not take effect unless
-     `underline_at_descent_line_p` is t.  */
-  int underline_pixels_above_descent_line;
 
   /* Type of box drawn.  A value of FACE_NO_BOX means no box is drawn
      around text in this face.  A value of FACE_SIMPLE_BOX means a box
@@ -1455,32 +1350,6 @@ struct face
   /* Style of underlining. */
   ENUM_BF (face_underline_type) underline : 3;
 
-  /* If `box' above specifies a 3D type, true means use box_color for
-     drawing shadows.  */
-  bool_bf use_box_color_for_shadows_p : 1;
-
-  /* Non-zero if text in this face should be underlined, overlined,
-     strike-through or have a box drawn around it.  */
-  bool_bf overline_p : 1;
-  bool_bf strike_through_p : 1;
-
-  /* True means that the colors specified for this face could not be
-     loaded, and were replaced by default colors, so they shouldn't be
-     freed.  */
-  bool_bf foreground_defaulted_p : 1;
-  bool_bf background_defaulted_p : 1;
-
-  /* True means that either no color is specified for the corresponding
-     attribute or that the specified color couldn't be loaded.
-     Use the foreground color when drawing in that case. */
-  bool_bf underline_defaulted_p : 1;
-  bool_bf overline_color_defaulted_p : 1;
-  bool_bf strike_through_color_defaulted_p : 1;
-  bool_bf box_color_defaulted_p : 1;
-
-  /* True means the underline should be drawn at the descent line.  */
-  bool_bf underline_at_descent_line_p : 1;
-
   /* TTY appearances.  Colors are found in `lface' with empty color
      string meaning the default color of the TTY.  */
   bool_bf tty_bold_p : 1;
@@ -1488,16 +1357,6 @@ struct face
   bool_bf tty_reverse_p : 1;
   bool_bf tty_strike_through_p : 1;
   bool_bf tty_overline_p : 1;
-
-  /* True means that colors of this face may not be freed because they
-     have been copied bitwise from a base face.  */
-  bool_bf colors_copied_bitwise_p : 1;
-
-  /* If non-zero, use overstrike (to simulate bold-face).  */
-  bool_bf overstrike : 1;
-
-/* NOTE: this is not used yet, but eventually this impl should be done
-         similarly to overstrike */
 
   /* The hash value of this face.  */
   uintptr_t hash;
@@ -2173,9 +2032,7 @@ struct it
 
     /* Properties from display property that are reset by another display
        property.  */
-    short voffset;
     Lisp_Object space_width;
-    Lisp_Object font_height;
   }
   stack[IT_STACK_SIZE];
 
@@ -2218,9 +2075,6 @@ struct it
      already been processed.  */
   bool_bf ignore_overlay_strings_at_pos_p : 1;
 
-  /* True means the actual glyph is not available in the current
-     system.  */
-  bool_bf glyph_not_available_p : 1;
 
   /* True means the next line in display_line continues a character
      consisting of more than one glyph, and some glyphs of this
@@ -2230,10 +2084,6 @@ struct it
   /* If true, saved_face_id contains the id of the face in front of text
      skipped due to selective display.  */
   bool_bf face_before_selective_p : 1;
-
-  /* If true, adjust current glyph so it does not increase current row
-     descent/ascent (line-height property).  Reset after this glyph.  */
-  bool_bf constrain_row_ascent_descent_p : 1;
 
   /* If true, glyphs for line number display were already produced for
      the current row.  */
@@ -2296,14 +2146,8 @@ struct it
   /* Value of the `space-width' property, if any; nil if none.  */
   Lisp_Object space_width;
 
-  /* Computed from the value of the `raise' property.  */
-  short voffset;
-
   /* Number of columns per \t.  */
   short tab_width;
-
-  /* Value of the `height' property, if any; nil if none.  */
-  Lisp_Object font_height;
 
   /* Object and position where the current display element came from.
      Object is normally the buffer which is being rendered, but it can
@@ -2343,21 +2187,6 @@ struct it
   /* Last visible y-position + 1 in the display area without a mode
      line, if the window has one.  */
   int last_visible_y;
-
-  /* Default amount of additional space in pixels between lines (for
-     window systems only.)  */
-  int extra_line_spacing;
-
-  /* Default amount of additional space in pixels above lines (for
-     window systems only).  */
-  int extra_line_spacing_above;
-
-  /* Max extra line spacing added in this row.  */
-  int max_extra_line_spacing;
-
-  /* Override font height information for this glyph.
-     Used if override_ascent >= 0.  Cleared after this glyph.  */
-  int override_ascent, override_descent, override_boff;
 
   /* If non-null, glyphs are produced in glyph_row with each call to
      produce_glyphs.  */

@@ -503,7 +503,6 @@ static Lisp_Object list_of_error;
 static void restore_selected_window (Lisp_Object);
 static void restore_frame_selected_window (Lisp_Object);
 
-#define IT_OVERFLOW_NEWLINE_INTO_FRINGE(it) false
 
 /* Test if the display element loaded in IT, or the underlying buffer
    or string character, is a space or a TAB character.  This is used
@@ -2551,8 +2550,6 @@ init_iterator (struct it *it, struct window *w,
     init_frame_faces (it->f);
   if (FRAME_FACE_CACHE (it->f)->used == 0)
     recompute_basic_faces (it->f);
-
-  it->override_ascent = -1;
 
   /* Are control characters displayed as `^C'?  */
   it->ctl_arrow_p = !NILP (BVAR (current_buffer, ctl_arrow));
@@ -5026,8 +5023,6 @@ handle_display_prop (struct it *it)
   /* Reset those iterator values set from display property values.  */
   it->slice.x = it->slice.y = it->slice.width = it->slice.height = Qnil;
   it->space_width = Qnil;
-  it->font_height = Qnil;
-  it->voffset = 0;
 
   /* We don't support recursive `display' properties, i.e. string
      values that have a string `display' property, that have a string
@@ -6369,8 +6364,6 @@ push_it (struct it *it, struct text_pos *position)
   p->multibyte_p = it->multibyte_p;
   p->avoid_cursor_p = it->avoid_cursor_p;
   p->space_width = it->space_width;
-  p->font_height = it->font_height;
-  p->voffset = it->voffset;
   p->string_from_display_prop_p = it->string_from_display_prop_p;
   p->string_from_prefix_prop_p = it->string_from_prefix_prop_p;
   p->display_ellipsis_p = false;
@@ -6516,8 +6509,6 @@ pop_it (struct it *it)
   it->multibyte_p = p->multibyte_p;
   it->avoid_cursor_p = p->avoid_cursor_p;
   it->space_width = p->space_width;
-  it->font_height = p->font_height;
-  it->voffset = p->voffset;
   it->string_from_display_prop_p = p->string_from_display_prop_p;
   it->string_from_prefix_prop_p = p->string_from_prefix_prop_p;
   it->line_wrap = p->line_wrap;
@@ -9387,8 +9378,6 @@ move_it_in_display_line_to (struct it *it,
 			 beyond the confines of the line.  */
 		      || (i != 0 && x > it->last_visible_x)))
 		{
-		  bool moved_forward = false;
-
 		  if (/* IT->hpos == 0 (modulo line-number width) means
 			 the very first glyph doesn't fit on the line,
 			 e.g., a wide image.  */
@@ -9406,38 +9395,8 @@ move_it_in_display_line_to (struct it *it,
 			     now that we know it fits in this row.  */
 			  if (BUFFER_POS_REACHED_P ())
 			    {
-			      bool can_wrap = true;
-
-			      /* If the previous character says we can
-				 wrap after it, but the current
-				 character says we can't wrap before
-				 it, then we can't wrap here.  */
-			      if (it->line_wrap == WORD_WRAP
-				  && wrap_it.sp >= 0
-				  && may_wrap
-				  && IT_OVERFLOW_NEWLINE_INTO_FRINGE (it))
-				{
-				  struct it tem_it;
-				  void *tem_data = NULL;
-
-				  SAVE_IT (tem_it, *it, tem_data);
-				  set_iterator_to_next (it, true);
-				  if (get_next_display_element (it)
-				      && !char_can_wrap_before (it))
-				    can_wrap = false;
-				  RESTORE_IT (it, &tem_it, tem_data);
-				}
 			      if (it->line_wrap != WORD_WRAP
-				  || wrap_it.sp < 0
-				  /* If we've just found whitespace
-				     where we can wrap, effectively
-				     ignore the previous wrap point --
-				     it is no longer relevant, but we
-				     won't have an opportunity to
-				     update it, since we've reached
-				     the edge of this screen line.  */
-				  || (may_wrap && can_wrap
-				      && IT_OVERFLOW_NEWLINE_INTO_FRINGE (it)))
+				  || wrap_it.sp < 0)
 				{
 				  it->hpos = hpos_before_this_char;
 				  it->current_x = x_before_this_char;
@@ -9471,7 +9430,6 @@ move_it_in_display_line_to (struct it *it,
 			      result = MOVE_POS_MATCH_OR_ZV;
 			      break;
 			    }
-			  moved_forward = true;
 			  if (BUFFER_POS_REACHED_P ())
 			    {
 			      if (ITERATOR_AT_END_OF_LINE_P (it))
@@ -9493,8 +9451,7 @@ move_it_in_display_line_to (struct it *it,
 			    }
 			  if (ITERATOR_AT_END_OF_LINE_P (it)
 			      && (it->line_wrap != WORD_WRAP
-				  || wrap_it.sp < 0
-				  || IT_OVERFLOW_NEWLINE_INTO_FRINGE (it)))
+				  || wrap_it.sp < 0))
 			    {
 			      result = MOVE_NEWLINE_OR_CR;
 			      break;
@@ -9504,32 +9461,7 @@ move_it_in_display_line_to (struct it *it,
 		  else
 		    IT_RESET_X_ASCENT_DESCENT (it);
 
-		  /* If the screen line ends with whitespace (or
-		     wrap-able character), and we are under word-wrap,
-		     don't use wrap_it: it is no longer relevant, but
-		     we won't have an opportunity to update it, since
-		     we are done with this screen line.  */
-		  if (may_wrap && IT_OVERFLOW_NEWLINE_INTO_FRINGE (it)
-		      /* If the character after the one which set the
-			 may_wrap flag says we can't wrap before it,
-			 we can't wrap here.  Therefore, wrap_it
-			 (previously found wrap-point) _is_ relevant
-			 in that case.  */
-		      && (!moved_forward || char_can_wrap_before (it)))
-		    {
-		      /* If we've found TO_X, go back there, as we now
-			 know the last word fits on this screen line.  */
-		      if ((op & MOVE_TO_X) && new_x == it->last_visible_x
-			  && atx_it.sp >= 0)
-			{
-			  RESTORE_IT (it, &atx_it, atx_data);
-			  atpos_it.sp = -1;
-			  atx_it.sp = -1;
-			  result = MOVE_X_REACHED;
-			  break;
-			}
-		    }
-		  else if (wrap_it.sp >= 0)
+		  if (wrap_it.sp >= 0)
 		    {
 		      RESTORE_IT (it, &wrap_it, wrap_data);
 		      atpos_it.sp = -1;
@@ -9638,11 +9570,6 @@ move_it_in_display_line_to (struct it *it,
 	      it->max_ascent = it->ascent;
 	      it->max_descent = it->descent;
 	    }
-	  /* If we've processed the newline, make sure this flag is
-	     reset, as it must only be set when the newline itself is
-	     processed.  */
-	  if (result == MOVE_NEWLINE_OR_CR)
-	    it->constrain_row_ascent_descent_p = false;
 	  break;
 	}
 
@@ -10031,8 +9958,6 @@ move_it_to (struct it *it, ptrdiff_t to_charpos, int to_x, int to_y, int to_vpos
 
 	case MOVE_NEWLINE_OR_CR:
 	  max_current_x = max (it->current_x, max_current_x);
-	  if (!IT_OVERFLOW_NEWLINE_INTO_FRINGE (it))
-	    it->override_ascent = -1;
 	  set_iterator_to_next (it, true);
 	  it->continuation_lines_width = 0;
 	  break;
@@ -12176,7 +12101,6 @@ resize_mini_window (struct window *w, bool exact_p)
   else
     {
       struct it it;
-      int unit;
       int height, max_height;
       struct text_pos start;
       struct buffer *old_current_buffer = NULL;
@@ -12190,19 +12114,16 @@ resize_mini_window (struct window *w, bool exact_p)
 
       init_iterator (&it, w, BEGV, BEGV_BYTE, NULL, DEFAULT_FACE_ID);
 
-      /* Unit includes line spacing if line spacing is added above */
-      unit = 1 + (it.extra_line_spacing_above ? it.extra_line_spacing : 0);
-
       /* Compute the max. number of lines specified by the user.  */
       if (FLOATP (Vmax_mini_window_height))
 	max_height = XFLOAT_DATA (Vmax_mini_window_height) * windows_height;
       else if (FIXNUMP (Vmax_mini_window_height))
-	max_height = XFIXNUM (Vmax_mini_window_height) * unit;
+	max_height = XFIXNUM (Vmax_mini_window_height);
       else
 	max_height = windows_height / 4;
 
       /* Correct that max. height if it's bogus.  */
-      max_height = clip_to_bounds (unit, max_height, windows_height);
+      max_height = clip_to_bounds (1, max_height, windows_height);
 
       /* Find out the height of the text in the window.  */
       last_height = 0;
@@ -12226,18 +12147,14 @@ resize_mini_window (struct window *w, bool exact_p)
       else
 	height = it.current_y + it.max_ascent + it.max_descent;
 
-      /* Remove final line spacing in the mini-window */
-      if (!it.extra_line_spacing_above)
-        height -= min (it.extra_line_spacing, it.max_extra_line_spacing);
-
       /* Compute a suitable window start.  */
       if (height > max_height)
 	{
-	  height = (max_height / unit) * unit;
+	  height = max_height;
 	  if (redisplay_adhoc_scroll_in_resize_mini_windows)
 	    {
 	      init_iterator (&it, w, ZV, ZV_BYTE, NULL, DEFAULT_FACE_ID);
-	      move_it_vertically_backward (&it, height - unit);
+	      move_it_vertically_backward (&it, height - 1);
               /* The following move is usually a no-op when the stuff
                  displayed in the mini-window comes entirely from buffer
                  text, but it is needed when some of it comes from overlay
@@ -12266,13 +12183,13 @@ resize_mini_window (struct window *w, bool exact_p)
 	  /* Let it grow only, until we display an empty message, in which
 	     case the window shrinks again.  */
 	  if (height > old_height)
-	    grow_mini_window (w, height - old_height, unit);
+	    grow_mini_window (w, height - old_height);
 	  else if (height < old_height && (exact_p || BEGV == ZV))
-	    shrink_mini_window (w, unit);
+	    shrink_mini_window (w);
 	}
       else if (height != old_height)
 	/* Always resize to exact size needed.  */
-	grow_mini_window (w, height - old_height, unit);
+	grow_mini_window (w, height - old_height);
 
       if (old_current_buffer)
 	set_buffer_internal (old_current_buffer);
@@ -18325,8 +18242,7 @@ find_last_unchanged_at_beg_row (struct window *w)
 	     row is not unchanged because it may be no longer
 	     continued.  */
 	  && !(MATRIX_ROW_END_CHARPOS (row) == first_changed_pos
-	       && (row->continued_p
-		   || row->exact_window_width_line_p))
+	       && row->continued_p)
 	  /* If ROW->end is beyond ZV, then ROW->end is outdated and
 	     needs to be recomputed, so don't consider this row as
 	     unchanged.  This happens when the last line was
@@ -19936,7 +19852,6 @@ compute_line_metrics (struct it *it)
     row->pixel_width -= it->truncation_pixel_width;
   row->ascent = row->phys_ascent = 0;
   row->height = row->phys_height = row->visible_height = 1;
-  row->extra_line_spacing = 0;
 
   /* Compute a hash code for this row.  */
   row->hash = row_hash (row);
@@ -20031,8 +19946,6 @@ append_space_for_newline (struct it *it, bool default_face_p)
 	 PRODUCE_GLYPHS.  */
       if (should_keep_end_of_box_run)
 	it->end_of_box_run_p = saved_end_of_box_run;
-      it->override_ascent = -1;
-      it->constrain_row_ascent_descent_p = false;
       it->current_x = saved_x;
       it->object = saved_object;
       it->position = saved_pos;
@@ -21240,7 +21153,6 @@ display_line (struct it *it, int cursor_vpos)
   int wrap_row_used = -1;
   int wrap_row_ascent UNINIT, wrap_row_height UNINIT;
   int wrap_row_phys_ascent UNINIT, wrap_row_phys_height UNINIT;
-  int wrap_row_extra_line_spacing UNINIT;
   ptrdiff_t wrap_row_min_pos UNINIT, wrap_row_min_bpos UNINIT;
   ptrdiff_t wrap_row_max_pos UNINIT, wrap_row_max_bpos UNINIT;
   int wrap_face_id UNINIT, prev_face_id;
@@ -21381,7 +21293,6 @@ display_line (struct it *it, int cursor_vpos)
   row->height = it->max_ascent + it->max_descent;
   row->phys_ascent = it->max_phys_ascent;
   row->phys_height = it->max_phys_ascent + it->max_phys_descent;
-  row->extra_line_spacing = it->max_extra_line_spacing;
 
 /* Utility macro to record max and min buffer positions seen until now.  */
 #define RECORD_MAX_MIN_POS(IT)					\
@@ -21426,12 +21337,10 @@ display_line (struct it *it, int cursor_vpos)
 	     display the cursor there under X.  Set the charpos of the
 	     first glyph of blank lines not corresponding to any text
 	     to -1.  */
-	  if (IT_OVERFLOW_NEWLINE_INTO_FRINGE (it))
-	    row->exact_window_width_line_p = true;
-	  else if ((append_space_for_newline (it, true)
-		    && row->used[TEXT_AREA] == 1)
-		   || row->used[TEXT_AREA] == 0
-		   || (row_has_glyphs = row_text_area_empty (row)))
+	  if ((append_space_for_newline (it, true)
+	       && row->used[TEXT_AREA] == 1)
+	      || row->used[TEXT_AREA] == 0
+	      || (row_has_glyphs = row_text_area_empty (row)))
 	    {
 	      row->glyphs[TEXT_AREA]->charpos = -1;
 	      /* Don't reset the displays_text_p flag if we are
@@ -21445,12 +21354,6 @@ display_line (struct it *it, int cursor_vpos)
 	    }
 
 	  it->continuation_lines_width = 0;
-	  /* Reset those iterator values set from display property
-	     values.  This is for the case when the display property
-	     ends at ZV, and is not a replacing property, so pop_it is
-	     not called.  */
-	  it->font_height = Qnil;
-	  it->voffset = 0;
 	  row->ends_at_zv_p = true;
 	  /* A row that displays right-to-left text must always have its
 	     last face extended all the way to the end of line, even if
@@ -21503,7 +21406,6 @@ display_line (struct it *it, int cursor_vpos)
 		  wrap_row_height = row->height;
 		  wrap_row_phys_ascent = row->phys_ascent;
 		  wrap_row_phys_height = row->phys_height;
-		  wrap_row_extra_line_spacing = row->extra_line_spacing;
 		  wrap_row_min_pos = min_pos;
 		  wrap_row_min_bpos = min_bpos;
 		  wrap_row_max_pos = max_pos;
@@ -21534,8 +21436,6 @@ display_line (struct it *it, int cursor_vpos)
 	  row->phys_ascent = max (row->phys_ascent, it->max_phys_ascent);
 	  row->phys_height = max (row->phys_height,
 				  it->max_phys_ascent + it->max_phys_descent);
-	  row->extra_line_spacing = max (row->extra_line_spacing,
-					 it->max_extra_line_spacing);
 	  set_iterator_to_next (it, true);
 	  /* TTY frames cannot clip character glyphs that extend past the
 	     end of the marginal areas, so we must do that here "by hand".  */
@@ -21598,8 +21498,6 @@ display_line (struct it *it, int cursor_vpos)
 	  row->phys_ascent = max (row->phys_ascent, it->max_phys_ascent);
 	  row->phys_height = max (row->phys_height,
 				  it->max_phys_ascent + it->max_phys_descent);
-	  row->extra_line_spacing = max (row->extra_line_spacing,
-					 it->max_extra_line_spacing);
 	  if (it->current_x - it->pixel_width < it->first_visible_x
 	      /* When line numbers are displayed, row->x should not be
 		 offset, as the first glyph after the line number can
@@ -21660,8 +21558,7 @@ display_line (struct it *it, int cursor_vpos)
 			{
 			  /* If line-wrap is on, check if a previous
 			     wrap point was found.  */
-			  if (!IT_OVERFLOW_NEWLINE_INTO_FRINGE (it)
-			      && wrap_row_used > 0 /* Found.  */
+			  if (wrap_row_used > 0 /* Found.  */
 			      /* Even if there is a previous wrap
 				 point, continue the line here as
 				 usual, if (i) the previous character
@@ -21681,38 +21578,6 @@ display_line (struct it *it, int cursor_vpos)
 			  if (it->bidi_p)
 			    RECORD_MAX_MIN_POS (it);
 			  set_iterator_to_next (it, true);
-			  if (IT_OVERFLOW_NEWLINE_INTO_FRINGE (it))
-			    {
-			      if (!get_next_display_element (it))
-				{
-				  row->exact_window_width_line_p = true;
-				  it->continuation_lines_width = 0;
-				  it->font_height = Qnil;
-				  it->voffset = 0;
-				  row->continued_p = false;
-				  row->ends_at_zv_p = true;
-				}
-			      else if (ITERATOR_AT_END_OF_LINE_P (it))
-				{
-				  row->continued_p = false;
-				  row->exact_window_width_line_p = true;
-				}
-			      /* If line-wrap is on, check if a
-				 previous wrap point was found.  */
-			      else if (wrap_row_used > 0
-				       /* Even if there is a previous
-					  wrap point, continue the
-					  line here as usual, if (i)
-					  the previous character was a
-					  space or tab AND (ii) the
-					  current character is not,
-					  AND (iii) the current
-					  character allows wrapping
-					  before it.  */
-				       && (!may_wrap || !char_can_wrap_before (it)))
-				goto back_to_wrap;
-
-			    }
 			}
 		      else if (it->bidi_p)
 			RECORD_MAX_MIN_POS (it);
@@ -21769,14 +21634,12 @@ display_line (struct it *it, int cursor_vpos)
 		      row->height = wrap_row_height;
 		      row->phys_ascent = wrap_row_phys_ascent;
 		      row->phys_height = wrap_row_phys_height;
-		      row->extra_line_spacing = wrap_row_extra_line_spacing;
 		      min_pos = wrap_row_min_pos;
 		      min_bpos = wrap_row_min_bpos;
 		      max_pos = wrap_row_max_pos;
 		      max_bpos = wrap_row_max_bpos;
 		      row->continued_p = true;
 		      row->ends_at_zv_p = false;
-		      row->exact_window_width_line_p = false;
 		      /* Make sure that a non-default face is extended
 			 up to the right margin of the window.  */
 		      extend_face_to_end_of_line (it);
@@ -21870,8 +21733,6 @@ display_line (struct it *it, int cursor_vpos)
 	  row->phys_ascent = max (row->phys_ascent, it->max_phys_ascent);
 	  row->phys_height = max (row->phys_height,
 				  it->max_phys_ascent + it->max_phys_descent);
-	  row->extra_line_spacing = max (row->extra_line_spacing,
-					 it->max_extra_line_spacing);
 
 	  /* End of this display line if row is continued.  */
 	  if (row->continued_p || row->ends_at_zv_p)
@@ -21889,8 +21750,7 @@ display_line (struct it *it, int cursor_vpos)
 
 	  /* Add a space at the end of the line that is used to
 	     display the cursor there.  */
-	  if (!IT_OVERFLOW_NEWLINE_INTO_FRINGE (it))
-	    append_space_for_newline (it, false);
+	  append_space_for_newline (it, false);
 
 	  /* Extend the face to the end of the line.  */
 	  extend_face_to_end_of_line (it);
@@ -25185,7 +25045,6 @@ display_string (const char *string, Lisp_Object lisp_string, Lisp_Object face_st
   row->height = it->max_ascent + it->max_descent;
   row->phys_ascent = it->max_phys_ascent;
   row->phys_height = it->max_phys_ascent + it->max_phys_descent;
-  row->extra_line_spacing = it->max_extra_line_spacing;
 
   if (STRINGP (it->string))
     it_charpos = IT_STRING_CHARPOS (*it);
@@ -25256,8 +25115,6 @@ display_string (const char *string, Lisp_Object lisp_string, Lisp_Object face_st
 	  row->phys_ascent = max (row->phys_ascent, it->max_phys_ascent);
 	  row->phys_height = max (row->phys_height,
 				  it->max_phys_ascent + it->max_phys_descent);
-	  row->extra_line_spacing = max (row->extra_line_spacing,
-					 it->max_extra_line_spacing);
 	  x += glyph->pixel_width;
 	  ++i;
 	}

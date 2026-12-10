@@ -5551,11 +5551,11 @@ resize_mini_window_apply (struct window *w, int delta)
  * line of text.
  */
 void
-grow_mini_window (struct window *w, int delta, int unit)
+grow_mini_window (struct window *w, int delta)
 {
   struct frame *f = XFRAME (w->frame);
   int old_height = window_body_height (w, WINDOW_BODY_IN_PIXELS);
-  int min_height = unit;
+  int min_height = 1;
 
   eassert (MINI_WINDOW_P (w));
 
@@ -5582,8 +5582,7 @@ grow_mini_window (struct window *w, int delta, int unit)
 	  && window_resize_check (r, false))
 	resize_mini_window_apply (w, -XFIXNUM (grow));
     }
-  FRAME_WINDOWS_FROZEN (f)
-    = window_body_height (w, WINDOW_BODY_IN_PIXELS) > unit;
+  FRAME_WINDOWS_FROZEN (f) = window_body_height (w, WINDOW_BODY_IN_PIXELS) > 1;
 }
 
 /**
@@ -5593,10 +5592,10 @@ grow_mini_window (struct window *w, int delta, int unit)
  * line of text.
  */
 void
-shrink_mini_window (struct window *w, int unit)
+shrink_mini_window (struct window *w)
 {
   struct frame *f = XFRAME (w->frame);
-  int delta = (window_body_height (w, WINDOW_BODY_IN_PIXELS) - unit);
+  int delta = window_body_height (w, WINDOW_BODY_IN_PIXELS) - 1;
 
   eassert (MINI_WINDOW_P (w));
 
@@ -5615,10 +5614,9 @@ shrink_mini_window (struct window *w, int unit)
   else if (delta < 0)
     /* delta can be less than zero after adding horizontal scroll
        bar.  */
-    grow_mini_window (w, -delta, unit);
+    grow_mini_window (w, -delta);
 
-  FRAME_WINDOWS_FROZEN (f)
-    = window_body_height (w, WINDOW_BODY_IN_PIXELS) > unit;
+  FRAME_WINDOWS_FROZEN (f) = window_body_height (w, WINDOW_BODY_IN_PIXELS) > 1;
 }
 
 DEFUN ("resize-mini-window-internal", Fresize_mini_window_internal,
@@ -6488,7 +6486,6 @@ and redisplay normally--don't erase and redraw the frame.  */)
 	  struct it it;
 	  struct text_pos pt;
 	  ptrdiff_t nlines = min (PTRDIFF_MAX, -iarg);
-	  int extra_line_spacing;
 	  int h = window_box_height (w);
 	  int ht = window_internal_height (w);
 	  void *itdata = bidi_shelve_cache ();
@@ -6518,17 +6515,10 @@ and redisplay normally--don't erase and redraw the frame.  */)
 	      it.vpos++;
 	    }
 
-	  /* Don't reserve space for extra line spacing of last line.  */
-	  extra_line_spacing = it.max_extra_line_spacing;
-
 	  /* If we can't move down NLINES lines because we hit
 	     the end of the buffer, count in some empty lines.  */
 	  if (it.vpos < nlines)
-	    {
-	      nlines -= it.vpos;
-	      extra_line_spacing = it.extra_line_spacing;
-	      h -= nlines * (1 + extra_line_spacing);
-	    }
+	    h -= nlines - it.vpos;
 	  if (h <= 0)
 	    {
 	      bidi_unshelve_cache (itdata, false);
@@ -6541,14 +6531,9 @@ and redisplay normally--don't erase and redraw the frame.  */)
 	  it.current_y = 0;
 	  move_it_vertically_backward (&it, h);
 
-	  /* If extra line spacing is present, we may move too far
-	     back.  This causes the last line to be only partially
-	     visible (which triggers redisplay to recenter that line
-	     in the middle), so move forward.
-	     But ignore extra line spacing on last line, as it is not
-	     considered to be part of the visible height of the line.
-	  */
-	  h += extra_line_spacing;
+	  /* If we moved too far back, the last line would be only
+	     partially visible (which triggers redisplay to recenter that
+	     line in the middle), so move forward.  */
 	  while (-it.current_y > h && it.what != IT_EOB)
 	    move_it_by_lines (&it, 1);
 
