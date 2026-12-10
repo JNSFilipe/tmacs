@@ -5732,11 +5732,7 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	    timeout = short_timeout;
 #endif
 
-	  /* Android requires using a replacement for pselect in
-	     android.c to poll for events.  */
-
-	  /* Non-macOS HAVE_GLIB builds call thread_select in
-	     xgselect.c.  */
+	  /* HAVE_GLIB builds call thread_select in xgselect.c.  */
 #ifdef HAVE_GLIB
 	  nfds = xg_select (max_desc + 1,
 			    &Available, (check_write ? &Writeok : 0),

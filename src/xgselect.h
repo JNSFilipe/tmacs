@@ -27,8 +27,6 @@ struct timespec;
 
 extern int xg_select (int, fd_set *, fd_set *, fd_set *,
 		      struct timespec *, sigset_t *);
-extern void suppress_xg_select (void);
-extern void release_xg_select (void);
 
 extern void release_select_lock (void);
 

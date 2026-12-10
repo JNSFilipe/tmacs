@@ -33,9 +33,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 static ptrdiff_t threads_holding_glib_lock;
 static GMainContext *glib_main_context;
 
-/* The depth of xg_select suppression.  */
-static int xg_select_suppress_count;
-
 void
 release_select_lock (void)
 {
@@ -72,25 +69,8 @@ acquire_select_lock (GMainContext *context)
 #endif
 }
 
-/* Call this to not use xg_select when using it would be a bad idea,
-   i.e. during drag-and-drop.  */
-void
-suppress_xg_select (void)
-{
-  ++xg_select_suppress_count;
-}
-
-void
-release_xg_select (void)
-{
-  if (!xg_select_suppress_count)
-    emacs_abort ();
-
-  --xg_select_suppress_count;
-}
-
 /* `xg_select' is a `pselect' replacement.  Why do we need a separate function?
-   1. Timeouts.  Glib and Gtk rely on timer events.  If we did pselect
+   1. Timeouts.  Glib relies on timer events.  If we did pselect
       with a greater timeout then the one scheduled by Glib, we would
       not allow Glib to process its timer events.  We want Glib to
       work smoothly, so we need to reduce our timeout to match Glib.
@@ -115,10 +95,6 @@ xg_select (int fds_lim, fd_set *rfds, fd_set *wfds, fd_set *efds,
   int gfds_size = countof (gfds_buf);
   int n_gfds, retval = 0, our_fds = 0, max_fds = fds_lim - 1;
   int i, nfds, tmo_in_millisec, must_free = 0;
-  bool need_to_dispatch;
-
-  if (xg_select_suppress_count)
-    return pselect (fds_lim, rfds, wfds, efds, timeout, sigmask);
 
   context = g_main_context_default ();
   acquire_select_lock (context);
@@ -201,35 +177,18 @@ xg_select (int fds_lim, fd_set *rfds, fd_set *wfds, fd_set *efds,
         }
     }
 
-  /* If Gtk+ is in use eventually gtk_main_iteration will be called,
-     unless retval is zero.  */
-  need_to_dispatch = true;
+  acquire_select_lock (context);
 
-  /* xwidgets make heavy use of GLib subprocesses, which add their own
-     SIGCHLD handler at arbitrary locations.  That doesn't play well
-     with Emacs's own handler, so once GLib does its thing with its
-     subprocesses we restore our own SIGCHLD handler (which chains the
-     GLib handler) here.
-
-     There is an obvious race condition, but we can't really do
-     anything about that, except hope a SIGCHLD arrives soon to clear
-     up the situation.  */
-
-  if (need_to_dispatch)
-    {
-      acquire_select_lock (context);
-
-      int pselect_errno = errno;
-      /* Prevent g_main_dispatch recursion, that would occur without
-         block_input wrapper, because event handlers call
-         unblock_input.  Event loop recursion was causing Bug#15801.  */
-      block_input ();
-      while (g_main_context_pending (context))
-        g_main_context_dispatch (context);
-      unblock_input ();
-      errno = pselect_errno;
-      release_select_lock ();
-    }
+  int pselect_errno = errno;
+  /* Prevent g_main_dispatch recursion, that would occur without
+     block_input wrapper, because event handlers call
+     unblock_input.  Event loop recursion was causing Bug#15801.  */
+  block_input ();
+  while (g_main_context_pending (context))
+    g_main_context_dispatch (context);
+  unblock_input ();
+  errno = pselect_errno;
+  release_select_lock ();
 
   /* To not have to recalculate timeout, return like this.  */
   if ((our_fds > 0 || (nfds == 0 && tmop == &tmo)) && (retval == 0))
