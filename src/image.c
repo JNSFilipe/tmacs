@@ -103,7 +103,6 @@ static void image_edge_detection (struct frame *, struct image *, Lisp_Object,
 static double image_compute_scale (struct frame *f, Lisp_Object spec,
 				   struct image *img);
 
-static void init_color_table (void);
 static unsigned long lookup_rgb_color (struct frame *f, int r, int g, int b);
 
 #if defined (HAVE_WEBP) || defined (HAVE_GIF)
@@ -721,7 +720,6 @@ make_image (Lisp_Object spec, EMACS_UINT hash)
   img->spec = spec;
   img->lisp_data = Qnil;
   img->tty_layout = Qnil;
-  img->ascent = DEFAULT_IMAGE_ASCENT;
   img->hash = hash;
   img->corners[BOT_CORNER] = -1;  /* Full image */
   return img;
@@ -907,13 +905,10 @@ image_background_transparent (struct image *img, struct frame *f,
 /* Clear X resources of image IMG on frame F according to FLAGS.
    FLAGS is bitwise-or of the following masks:
    CLEAR_IMAGE_PIXMAP free the pixmap if any.
-   CLEAR_IMAGE_MASK means clear the mask pixmap if any.
-   CLEAR_IMAGE_COLORS means free colors allocated for the image, if
-     any.  */
+   CLEAR_IMAGE_MASK means clear the mask pixmap if any.  */
 
 #define CLEAR_IMAGE_PIXMAP	(1 << 0)
 #define CLEAR_IMAGE_MASK	(1 << 1)
-#define CLEAR_IMAGE_COLORS	(1 << 2)
 
 static void
 image_clear_image_1 (struct frame *f, struct image *img, int flags)
@@ -938,13 +933,6 @@ image_clear_image_1 (struct frame *f, struct image *img, int flags)
 	}
     }
 
-  if ((flags & CLEAR_IMAGE_COLORS) && img->ncolors)
-    {
-      xfree (img->colors);
-      img->colors = NULL;
-      img->ncolors = 0;
-    }
-
   if (flags & (CLEAR_IMAGE_PIXMAP | CLEAR_IMAGE_MASK))
     {
       xfree (img->rgba);
@@ -962,9 +950,7 @@ image_clear_image (struct frame *f, struct image *img)
   img->lisp_data = Qnil;
   block_input ();
   image_clear_image_1 (f, img,
-		       (CLEAR_IMAGE_PIXMAP
-			| CLEAR_IMAGE_MASK
-			| CLEAR_IMAGE_COLORS));
+		       CLEAR_IMAGE_PIXMAP | CLEAR_IMAGE_MASK);
   unblock_input ();
 }
 
@@ -1006,36 +992,19 @@ image_rgba_data (struct image *img, int *width, int *height)
 }
 
 
-/* Allocate color COLOR_NAME for image IMG on frame F.  If color
-   cannot be allocated, use DFLT.  Add a newly allocated color to
-   IMG->colors, so that it can be freed again.  Value is the pixel
-   color.  */
+/* Return the pixel color of COLOR_NAME for image IMG on frame F, or
+   DFLT if COLOR_NAME is not a known color.  */
 
 static unsigned long
 image_alloc_image_color (struct frame *f, struct image *img,
                          Lisp_Object color_name, unsigned long dflt)
 {
   Emacs_Color color;
-  unsigned long result;
 
   eassert (STRINGP (color_name));
 
-  if (image_defined_color (f, SSDATA (color_name), &color)
-      && img->ncolors < min (min (PTRDIFF_MAX, SIZE_MAX) / sizeof *img->colors,
-			     INT_MAX))
-    {
-      /* This isn't called frequently so we get away with simply
-	 reallocating the color vector to the needed size, here.  */
-      ptrdiff_t ncolors = img->ncolors + 1;
-      img->colors = xrealloc (img->colors, ncolors * sizeof *img->colors);
-      img->colors[ncolors - 1] = color.pixel;
-      img->ncolors = ncolors;
-      result = color.pixel;
-    }
-  else
-    result = dflt;
-
-  return result;
+  return (image_defined_color (f, SSDATA (color_name), &color)
+	  ? color.pixel : dflt);
 }
 
 
@@ -1811,16 +1780,10 @@ lookup_image (struct frame *f, Lisp_Object spec, int face_id)
       else
 	{
 	  /* Handle image type independent image attributes
-	     `:ascent ASCENT', `:margin MARGIN', `:relief RELIEF',
-	     `:background COLOR'.  */
-	  Lisp_Object ascent, margin, relief, bg;
+	     `:margin MARGIN', `:relief RELIEF', `:background COLOR'.
+	     The relief is not drawn, but takes up room like a margin.  */
+	  Lisp_Object margin, relief, bg;
 	  int relief_bound;
-
-	  ascent = image_spec_value (spec, QCascent, NULL);
-	  if (FIXNUMP (ascent))
-	    img->ascent = XFIXNUM (ascent);
-	  else if (EQ (ascent, Qcenter))
-	    img->ascent = CENTERED_IMAGE_ASCENT;
 
 	  margin = image_spec_value (spec, QCmargin, NULL);
 	  if (FIXNUMP (margin))
@@ -1835,9 +1798,8 @@ lookup_image (struct frame *f, Lisp_Object spec, int face_id)
 	  relief_bound = INT_MAX - max (img->hmargin, img->vmargin);
 	  if (RANGED_FIXNUMP (- relief_bound, relief, relief_bound))
 	    {
-	      img->relief = XFIXNUM (relief);
-	      img->hmargin += eabs (img->relief);
-	      img->vmargin += eabs (img->relief);
+	      img->hmargin += eabs (XFIXNUM (relief));
+	      img->vmargin += eabs (XFIXNUM (relief));
 	    }
 
 	  if (! img->background_valid)
@@ -1851,14 +1813,8 @@ lookup_image (struct frame *f, Lisp_Object spec, int face_id)
 		}
 	    }
 
-	  /* Store the original width and height before transforming the image.  */
-	  img->original_width = img->width;
-	  img->original_height = img->height;
-
-	  /* Do image transformations and compute masks, unless we
-	     don't have the image yet.  */
-	  if (!EQ (builtin_lisp_symbol (img->type->type), Qpostscript))
-	    postprocess_image (f, img);
+	  /* Do image transformations and compute masks.  */
+	  postprocess_image (f, img);
 
           /* postprocess_image above may modify the image or the mask,
              relying on the image's real width and height, so
@@ -3778,10 +3734,6 @@ lookup_rgb_color (struct frame *f, int r, int g, int b)
   return RGB_TO_ULONG (r >> 8, g >> 8, b >> 8);
 }
 
-static void
-init_color_table (void)
-{
-}
 
 
 /***********************************************************************
@@ -3866,9 +3818,7 @@ image_from_emacs_colors (struct frame *f, struct image *img, Emacs_Color *colors
 
   ximage = NULL;
 
-  init_color_table ();
-
-  image_clear_image_1 (f, img, CLEAR_IMAGE_PIXMAP | CLEAR_IMAGE_COLORS);
+  image_clear_image_1 (f, img, CLEAR_IMAGE_PIXMAP);
   ximage = image_create_pixmap (img, img->width, img->height, false);
   p = colors;
   for (y = 0; y < img->height; ++y)
@@ -4365,8 +4315,6 @@ pbm_load (struct frame *f, struct image *img)
 
   ximg = image_create_pixmap (img, width, height, false);
 
-  /* Initialize the color hash table.  */
-  init_color_table ();
 
   if (type == PBM_MONO)
     {
@@ -4889,8 +4837,6 @@ png_load_body (struct frame *f, struct image *img, struct png_load_context *c)
     mask_img = image_create_pixmap (img, width, height, true);
 
   /* Fill the X image and mask from PNG data.  */
-  init_color_table ();
-
   for (y = 0; y < height; ++y)
     {
       png_byte *p = rows[y];
@@ -5383,8 +5329,6 @@ jpeg_load_body (struct frame *f, struct image *img,
   row_stride = width * ncomp;
   buffer = mgr->cinfo.mem->alloc_sarray ((j_common_ptr) &mgr->cinfo,
 					 JPOOL_IMAGE, row_stride, 1);
-  init_color_table ();
-
   /* Fill the X image from JPEG data.  */
   for (y = 0; y < height; ++y)
     {
@@ -5758,8 +5702,6 @@ tiff_load (struct frame *f, struct image *img)
       return 0;
     }
 
-  /* Initialize the color table.  */
-  init_color_table ();
 
   /* Process the pixel raster.  Origin is in the lower-left corner.  */
   for (y = 0; y < height; ++y)
@@ -6193,8 +6135,6 @@ gif_load (struct frame *f, struct image *img)
     }
 
   /* Read the GIF image into the X image.   */
-
-  init_color_table ();
 
   unsigned long bgcolor UNINIT;
   if (STRINGP (specified_bg))
@@ -6741,8 +6681,6 @@ webp_load (struct frame *f, struct image *img)
 
   /* Fill the X image from WebP data.  */
 
-  init_color_table ();
-
   img->corners[TOP_CORNER] = 0;
   img->corners[LEFT_CORNER] = 0;
   img->corners[BOT_CORNER]
@@ -7015,7 +6953,6 @@ non-numeric, there is no explicit limit on the size of images.  */);
   DEFSYM (Qedge_detection, "edge-detection");
   DEFSYM (Qheuristic, "heuristic");
 
-  DEFSYM (Qpostscript, "postscript");
   DEFSYM (QCmax_width, ":max-width");
   DEFSYM (QCmax_height, ":max-height");
 

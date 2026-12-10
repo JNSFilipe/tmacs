@@ -467,15 +467,6 @@ wset_next_buffers (struct window *w, Lisp_Object val)
 /* True if W is a minibuffer window.  */
 #define MINI_WINDOW_P(W) ((W)->mini)
 
-/* True if W is a minibuffer window on a frame that contains at least
-   one other window.  */
-#define MINI_NON_ONLY_WINDOW_P(W)	 \
-  (MINI_WINDOW_P (W) && !NILP ((W)->prev))
-
-/* True if W is a minibuffer window that is alone on its frame.  */
-#define MINI_ONLY_WINDOW_P(W)		 \
-  (MINI_WINDOW_P (W) && NILP ((W)->prev))
-
 /* General window layout:
 
    LEFT_EDGE_COL         RIGHT_EDGE_COL
@@ -531,13 +522,6 @@ wset_next_buffers (struct window *w, Lisp_Object val)
    ? (W)->contents				\
    : Qnil)
 
-/* Local value of variable V in window W's buffer.  Nil if W has no
-   buffer.  */
-#define WINDOW_BUFFER_LOCAL_VALUE(V, W)		\
-  (BUFFERP ((W)->contents)			\
-   ? buffer_local_value(V, (W)->contents)	\
-   : Qnil)
-
 
 /* Return the pixel width of window W.  This includes dividers, scroll
    bars, fringes and margins, if any.  */
@@ -565,26 +549,10 @@ wset_next_buffers (struct window *w, Lisp_Object val)
 
 #define MIN_SAFE_WINDOW_HEIGHT (1)
 
-/* True if window W has no other windows to its left on its frame.  */
-#define WINDOW_LEFTMOST_P(W)			\
-  (WINDOW_LEFT_PIXEL_EDGE (W) == 0)
-
-/* True if window W has no other windows above it on its frame.  */
-#define WINDOW_TOPMOST_P(W)			\
-  (WINDOW_TOP_PIXEL_EDGE (W) == 0)
-
 /* True if window W has no other windows to its right on its frame.  */
 #define WINDOW_RIGHTMOST_P(W)					\
   (WINDOW_RIGHT_PIXEL_EDGE (W)					\
    == (WINDOW_RIGHT_PIXEL_EDGE					\
-       (XWINDOW (FRAME_ROOT_WINDOW (WINDOW_XFRAME (W))))))
-
-/* True if window W has no other windows below it on its frame (the
-   minibuffer window is not counted in this respect unless W itself is a
-   minibuffer window).  */
-#define WINDOW_BOTTOMMOST_P(W)					\
-  (WINDOW_BOTTOM_PIXEL_EDGE (W)					\
-   == (WINDOW_BOTTOM_PIXEL_EDGE					\
        (XWINDOW (FRAME_ROOT_WINDOW (WINDOW_XFRAME (W))))))
 
 /* True if window W takes up the full width of its frame.  */
@@ -596,11 +564,6 @@ wset_next_buffers (struct window *w, Lisp_Object val)
 /* Return the canonical frame column at which window W starts.
    This includes a left-hand scroll bar, if any.  */
 #define WINDOW_LEFT_EDGE_COL(W) (W)->left_col
-
-/* Return the canonical frame column before which window W ends.
-   This includes a right-hand scroll bar, if any.  */
-#define WINDOW_RIGHT_EDGE_COL(W) \
-  (WINDOW_LEFT_EDGE_COL (W) + WINDOW_TOTAL_COLS (W))
 
 /* Return the canonical frame line at which window W starts.
    This includes a header/tab line, if any.  */
@@ -645,9 +608,6 @@ wset_next_buffers (struct window *w, Lisp_Object val)
    ? CURRENT_MODE_LINE_HEIGHT (W)	\
    : 0)
 
-#define WINDOW_MODE_LINE_LINES(W)	\
-  window_wants_mode_line (W)
-
 /* Height in pixels of the header line.
    Zero if W doesn't have a header line.  */
 #define WINDOW_HEADER_LINE_HEIGHT(W)	\
@@ -655,18 +615,12 @@ wset_next_buffers (struct window *w, Lisp_Object val)
    ? CURRENT_HEADER_LINE_HEIGHT (W)	\
    : 0)
 
-#define WINDOW_HEADER_LINE_LINES(W)	\
-  window_wants_header_line (W)
-
 /* Height in pixels of the tab line.
    Zero if W doesn't have a tab line.  */
 #define WINDOW_TAB_LINE_HEIGHT(W)	\
   (window_wants_tab_line (W)		\
    ? CURRENT_TAB_LINE_HEIGHT (W)	\
    : 0)
-
-#define WINDOW_TAB_LINE_LINES(W)	\
-  window_wants_tab_line (W)
 
 /* Pixel height of window W without mode line.  */
 #define WINDOW_BOX_HEIGHT_NO_MODE_LINE(W)	\
@@ -679,26 +633,13 @@ wset_next_buffers (struct window *w, Lisp_Object val)
    - WINDOW_HEADER_LINE_HEIGHT (W)	\
    - WINDOW_TAB_LINE_HEIGHT (W))
 
-/* Convert window W relative pixel X to frame pixel coordinates.  */
-#define WINDOW_TO_FRAME_PIXEL_X(W, X)	\
-  ((X) + WINDOW_LEFT_PIXEL_EDGE (W))
-
 /* Convert window W relative pixel Y to frame pixel coordinates.  */
 #define WINDOW_TO_FRAME_PIXEL_Y(W, Y)		\
   ((Y) + WINDOW_TOP_PIXEL_EDGE (W))
 
-/* Convert frame relative pixel X to window relative pixel X.  */
-#define FRAME_TO_WINDOW_PIXEL_X(W, X)		\
-  ((X) - WINDOW_LEFT_PIXEL_EDGE (W))
-
 /* Convert frame relative pixel Y to window relative pixel Y.  */
 #define FRAME_TO_WINDOW_PIXEL_Y(W, Y)		\
   ((Y) - WINDOW_TOP_PIXEL_EDGE (W))
-
-/* Convert a text area relative x-position in window W to frame X
-   pixel coordinates.  */
-#define WINDOW_TEXT_TO_FRAME_PIXEL_X(W, X)	\
-  window_box_left (W, TEXT_AREA) + (X)
 
 /* This is the window in which the terminal's cursor should be left when
    nothing is being done with it.  This must always be a leaf window, and its

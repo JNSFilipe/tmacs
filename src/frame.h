@@ -458,7 +458,6 @@ default_pixels_per_inch_y (void)
 
 #define FRAME_RES_X(f)	default_pixels_per_inch_x ()
 #define FRAME_RES_Y(f)	default_pixels_per_inch_y ()
-#define FRAME_RES(f)	default_pixels_per_inch_y ()
 
 /* Return a pointer to the structure holding information about the
    region of text, if any, that is currently shown in mouse-face on
@@ -596,20 +595,6 @@ FRAME_PARENT_FRAME (struct frame *f)
        (CONSP (list_var)			 \
 	&& (frame_var = XCAR (list_var), true)); \
        list_var = XCDR (list_var))
-
-/* Reflect mouse movement when a complete frame update is performed.  */
-#define FRAME_MOUSE_UPDATE(frame)				\
-  do {								\
-    Mouse_HLInfo *hlinfo = MOUSE_HL_INFO (frame);		\
-    if (frame == hlinfo->mouse_face_mouse_frame)		\
-      {								\
-	block_input ();						\
-	note_mouse_highlight (hlinfo->mouse_face_mouse_frame,	\
-			      hlinfo->mouse_face_mouse_x,	\
-			      hlinfo->mouse_face_mouse_y);	\
-	unblock_input ();					\
-      }								\
-  } while (false)
 
 /* Handy macro to construct an argument to Fmodify_frame_parameters.  */
 #define AUTO_FRAME_ARG(name, parameter, value)		\

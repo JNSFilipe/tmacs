@@ -62,12 +62,6 @@ typedef struct
   unsigned long background;
 } Emacs_GC;
 
-/* Mask values to select foreground/background.  */
-/* FIXME: The GC handling in w32 really should be redesigned as to not
-   need these.  */
-#define GCForeground 0x01
-#define GCBackground 0x02
-
 INLINE_HEADER_BEGIN
 
 #include <c-strcase.h>
@@ -153,32 +147,6 @@ struct text_pos
 
 #define SET_TEXT_POS(POS, CHARPOS, BYTEPOS) \
      ((POS).charpos = (CHARPOS), (POS).bytepos = BYTEPOS)
-
-/* Increment text position POS.  */
-
-#define INC_TEXT_POS(POS, MULTIBYTE_P)		\
-     do						\
-       {					\
-	 ++(POS).charpos;			\
-         if (MULTIBYTE_P)			\
-	   (POS).bytepos += next_char_len ((POS).bytepos); \
-	 else					\
-	   ++(POS).bytepos;			\
-       }					\
-     while (false)
-
-/* Decrement text position POS.  */
-
-#define DEC_TEXT_POS(POS, MULTIBYTE_P)		\
-     do						\
-       {					\
-	 --(POS).charpos;			\
-         if (MULTIBYTE_P)			\
-	   (POS).bytepos -= prev_char_len ((POS).bytepos); \
-	 else					\
-	   --(POS).bytepos;			\
-       }					\
-     while (false)
 
 /* Set text position POS from marker MARKER.  */
 
@@ -924,11 +892,6 @@ struct glyph_row *matrix_row (struct glyph_matrix *, int);
       + (MATRIX)->nrows					\
       - (window_wants_mode_line (W) ? 1 : 0))
 
-/* Non-zero if the face of the last glyph in ROW's text area has
-   to be drawn to the end of the text area.  */
-
-#define MATRIX_ROW_EXTENDS_FACE_P(ROW) ((ROW)->fill_line_p)
-
 /* Set and query the enabled_p flag of glyph row ROW in MATRIX.  */
 
 #define SET_MATRIX_ROW_ENABLED_P(MATRIX, ROW, VALUE) \
@@ -969,21 +932,9 @@ struct glyph_row *matrix_row (struct glyph_matrix *, int);
   (MR_PARTIALLY_VISIBLE (ROW)					\
    && MR_PARTIALLY_VISIBLE_AT_TOP (W, ROW))
 
-/* Non-zero if ROW is partially visible at the bottom of window W.  */
-
-#define MATRIX_ROW_PARTIALLY_VISIBLE_AT_BOTTOM_P(W, ROW)	\
-  (MR_PARTIALLY_VISIBLE (ROW)					\
-   && MR_PARTIALLY_VISIBLE_AT_BOTTOM (W, ROW))
-
 /* Return the bottom Y + 1 of ROW.   */
 
 #define MATRIX_ROW_BOTTOM_Y(ROW) ((ROW)->y + (ROW)->height)
-
-/* Is ROW the last visible one in the display described by the
-   iterator structure pointed to by IT?.  */
-
-#define MATRIX_ROW_LAST_VISIBLE_P(ROW, IT) \
-     (MATRIX_ROW_BOTTOM_Y (ROW) >= (IT)->last_visible_y)
 
 /* Non-zero if ROW displays a continuation line.  */
 
@@ -998,11 +949,6 @@ struct glyph_row *matrix_row (struct glyph_matrix *, int);
      ((ROW)->end.dpvec_index > 0			\
       || (ROW)->end.overlay_string_index >= 0		\
       || (ROW)->ends_in_middle_of_char_p)
-
-/* Non-zero if ROW ends in the middle of an overlay string.  */
-
-#define MATRIX_ROW_ENDS_IN_OVERLAY_STRING_P(ROW) \
-     ((ROW)->end.overlay_string_index >= 0)
 
 /* Non-zero if ROW starts in the middle of a character.  See above.  */
 
@@ -1373,9 +1319,6 @@ struct face_cache
      changed.  */
   bool_bf menu_face_changed_p : 1;
 };
-
-#define FACE_EXTENSIBLE_P(F)			\
-  (!NILP (F->lface[LFACE_EXTEND_INDEX]))
 
 /* True if FACE is suitable for displaying ASCII characters.  */
 INLINE bool
@@ -2359,10 +2302,6 @@ struct image
      terminal frame, or nil.  See tty_image_layout_string.  */
   Lisp_Object tty_layout;
 
-  /* Colors allocated for this image, if any.  Allocated via xmalloc.  */
-  unsigned long *colors;
-  int ncolors;
-
   /* A single `background color' for this image, for the use of anyone that
      cares about such a thing.  Only valid if the `background_valid' field
      is true.  This should generally be accessed by calling the accessor
@@ -2398,10 +2337,6 @@ struct image
      Right now it is only used by canvas images.  */
   uint32_t refresh;
 
-  /* The original width and height of the image before transformations
-     like scaling or rotation.  */
-  int original_width, original_height;
-
   /* Width and height of the image.  These values depend on
      the :scale or :rotation image parameters.  */
   int width, height;
@@ -2423,13 +2358,6 @@ struct image
 #define BOT_CORNER 2
 #define RIGHT_CORNER 3
 
-  /* Percent of image height used as ascent.  A value of
-     CENTERED_IMAGE_ASCENT means draw the image centered on the
-     line.  */
-  int ascent;
-#define DEFAULT_IMAGE_ASCENT 50
-#define CENTERED_IMAGE_ASCENT -1
-
   /* Lisp specification of this image.  */
   Lisp_Object spec;
 
@@ -2437,9 +2365,6 @@ struct image
      Typically will just contain the name of the image file.
      Used to allow fine-grained cache flushing.  */
   Lisp_Object dependencies;
-
-  /* Relief to draw around the image.  */
-  int relief;
 
   /* Optional margins around the image.  This includes the relief.  */
   int hmargin, vmargin;
@@ -2530,10 +2455,6 @@ enum tab_bar_item_idx
 
 #define DEFAULT_TAB_BAR_BUTTON_MARGIN 1
 #define DEFAULT_TAB_BAR_BUTTON_RELIEF 1
-
-/* The height in pixels of the default tab-bar images.  */
-
-#define DEFAULT_TAB_BAR_IMAGE_HEIGHT 18
 
 
 /***********************************************************************
