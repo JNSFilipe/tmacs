@@ -47,8 +47,6 @@ typedef struct
   int bits_per_pixel;		/* bits per pixel (ZPixmap) */
 } *Emacs_Pix_Container;
 typedef Emacs_Pix_Container Emacs_Pixmap;
-typedef Emacs_Pix_Container Emacs_Pix_Context;
-#define PIX_CONTAINER_TO_CONTEXT(c) (c)
 
 /* XRectangle-like struct used by non-X GUI code.  */
 typedef struct
@@ -2692,9 +2690,9 @@ int image_tty_rows (struct frame *, struct image *);
 #define RGB_PIXEL_COLOR unsigned long
 
 RGB_PIXEL_COLOR image_background (struct image *, struct frame *,
-                                  Emacs_Pix_Context img);
+                                  Emacs_Pix_Container img);
 int image_background_transparent (struct image *, struct frame *,
-                                  Emacs_Pix_Context mask);
+                                  Emacs_Pix_Container mask);
 
 
 /* Returns the background color of IMG, calculating one heuristically if

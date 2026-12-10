@@ -137,7 +137,7 @@ image_pix_container_put_pixel (Emacs_Pix_Container image,
 }
 
 static unsigned long
-image_pix_context_get_pixel (Emacs_Pix_Context image, int x, int y)
+image_pix_context_get_pixel (Emacs_Pix_Container image, int x, int y)
 {
   if (image->bits_per_pixel == 32)
     return ((uint32_t *)(image->data + y * image->bytes_per_line))[x];
@@ -292,24 +292,6 @@ image_tty_rows (struct frame *f, struct image *img)
   return max (1, (height + cell_height - 1) / cell_height);
 }
 
-typedef int image_fd;
-
-/* Required for the definition of image_create_x_image_and_pixmap_1 below.  */
-typedef void Picture;
-
-static bool image_create_x_image_and_pixmap_1 (struct frame *, int, int, int,
-                                               Emacs_Pix_Container *,
-                                               Emacs_Pixmap *, Picture *);
-static void image_destroy_x_image (Emacs_Pix_Container);
-
-static Emacs_Pix_Container image_get_x_image (struct frame *, struct image *,
-                                              bool);
-static void image_unget_x_image (struct image *, bool, Emacs_Pix_Container);
-#define image_get_x_image_or_dc(f, img, mask_p, dummy)	\
-  image_get_x_image (f, img, mask_p)
-#define image_unget_x_image_or_dc(img, mask_p, ximg, dummy)	\
-  image_unget_x_image (img, mask_p, ximg)
-
 /***********************************************************************
 			    Image types
  ***********************************************************************/
@@ -332,8 +314,6 @@ struct image_type
 
   /* Free such resources of image IMG as are used on frame F.  */
   void (*free_img) (struct frame *f, struct image *img);
-
-#  define IMAGE_TYPE_INIT(f)
 };
 
 /* Forward function prototypes.  */
@@ -810,11 +790,10 @@ check_image_size (struct frame *f, int width, int height)
 
 /* Image background colors.  */
 
-/* Find the "best" corner color of a bitmap.
-   On W32, PIMG is assumed to a device context with the bitmap selected.  */
+/* Find the "best" corner color of a bitmap.  */
 
 static RGB_PIXEL_COLOR
-four_corners_best (Emacs_Pix_Context pimg, int *corners,
+four_corners_best (Emacs_Pix_Container pimg, int *corners,
 		   unsigned long width, unsigned long height)
 {
   RGB_PIXEL_COLOR corner_pixels[4];
@@ -867,20 +846,17 @@ make_color_name (unsigned int red, unsigned int green, unsigned int blue)
 }
 
 /* Return the `background' field of IMG.  If IMG doesn't have one yet,
-   it is guessed heuristically.  If non-zero, XIMG is an existing
-   Emacs_Pix_Context object (device context with the image selected on
-   W32) to use for the heuristic.  */
+   it is guessed heuristically from PIMG, or from IMG's pixmap if PIMG
+   is null.  */
 
 RGB_PIXEL_COLOR
-image_background (struct image *img, struct frame *f, Emacs_Pix_Context pimg)
+image_background (struct image *img, struct frame *f, Emacs_Pix_Container pimg)
 {
   if (! img->background_valid)
     /* IMG doesn't have a background yet, try to guess a reasonable value.  */
     {
-      bool free_pimg = !pimg;
-
-      if (free_pimg)
-	pimg = image_get_x_image_or_dc (f, img, 0, &prev);
+      if (!pimg)
+	pimg = img->pixmap;
 
       RGB_PIXEL_COLOR bg
 	= four_corners_best (pimg, img->corners, img->width, img->height);
@@ -890,9 +866,6 @@ image_background (struct image *img, struct frame *f, Emacs_Pix_Context pimg)
       bg = image_alloc_image_color (f, img, color_name, 0);
       img->background = bg;
 
-      if (free_pimg)
-	image_unget_x_image_or_dc (img, 0, pimg, prev);
-
       img->background_valid = 1;
     }
 
@@ -900,29 +873,23 @@ image_background (struct image *img, struct frame *f, Emacs_Pix_Context pimg)
 }
 
 /* Return the `background_transparent' field of IMG.  If IMG doesn't
-   have one yet, it is guessed heuristically.  If non-zero, MASK is an
-   existing Emacs_Pix_Context (XImage* on X) object to use for the
-   heuristic.  */
+   have one yet, it is guessed heuristically from MASK, or from IMG's
+   mask if MASK is null.  */
 
 int
 image_background_transparent (struct image *img, struct frame *f,
-                              Emacs_Pix_Context mask)
+                              Emacs_Pix_Container mask)
 {
   if (! img->background_transparent_valid)
     /* IMG doesn't have a background yet, try to guess a reasonable value.  */
     {
       if (img->mask)
 	{
-	  bool free_mask = !mask;
-
-	  if (free_mask)
-	    mask = image_get_x_image_or_dc (f, img, 1, &prev);
+	  if (!mask)
+	    mask = img->mask;
 
 	  img->background_transparent
 	    = (four_corners_best (mask, img->corners, img->width, img->height) == PIX_MASK_RETAIN);
-
-	  if (free_mask)
-	    image_unget_x_image_or_dc (img, 1, mask, prev);
 	}
       else
 	img->background_transparent = 0;
@@ -957,7 +924,6 @@ image_clear_image_1 (struct frame *f, struct image *img, int flags)
 	{
 	  image_free_pix_container (img->pixmap);
 	  img->pixmap = NO_PIXMAP;
-	  /* NOTE (HAVE_NS): background color is NOT an indexed color! */
 	  img->background_valid = 0;
 	}
     }
@@ -974,7 +940,6 @@ image_clear_image_1 (struct frame *f, struct image *img, int flags)
 
   if ((flags & CLEAR_IMAGE_COLORS) && img->ncolors)
     {
-      /* W32_TODO: color table support.  */
       xfree (img->colors);
       img->colors = NULL;
       img->ncolors = 0;
@@ -2119,128 +2084,23 @@ mark_image_cache (struct image_cache *c)
 
 
 /***********************************************************************
-			  X / NS / W32 support code
-             Most of this code is shared with Android to make
-             it easier to maintain.
+			      Pixel buffers
  ***********************************************************************/
 
-/* Return true if XIMG's size WIDTH x HEIGHT doesn't break the
-   windowing system.
-   WIDTH and HEIGHT must both be positive.
-   If XIMG is null, assume it is a bitmap.  */
-
-static bool
-image_check_image_size (Emacs_Pix_Container ximg, int width, int height)
-{
-  /* FIXME: Implement this check for the HAVE_NS and HAVE_NTGUI cases.
-     For now, assume that every image size is allowed on these systems.  */
-  return 1;
-}
-
-/* Create an Emacs_Pix_Container and a pixmap of size WIDTH x
-   HEIGHT for use on frame F.  Set *PIMG and *PIXMAP to the
-   Emacs_Pix_Container and Emacs_Pixmap created.  Set (*PIMG)->data
-   to a raster of WIDTH x HEIGHT pixels allocated via xmalloc.  Print
-   error messages via image_error if an error occurs.  Value is true
-   if successful.
-
-   On W32, a DEPTH of zero signifies a 24 bit image, otherwise DEPTH
-   should indicate the bit depth of the image.  */
-
-static bool
-image_create_x_image_and_pixmap_1 (struct frame *f, int width, int height, int depth,
-                                   Emacs_Pix_Container *pimg,
-                                   Emacs_Pixmap *pixmap, Picture *picture)
-{
-  eassert (input_blocked_p ());
-
-  /* Allocate a pixmap of the same size.  */
-  *pixmap = image_create_pix_container (width, height, depth);
-  if (*pixmap == NO_PIXMAP)
-    {
-      *pimg = NULL;
-      image_error ("Unable to create X pixmap");
-      return false;
-    }
-
-  *pimg = *pixmap;
-  return 1;
-
-}
-
-
-/* Destroy Emacs_Pix_Container PIMG.  Free data associated with PIMG.  */
-
-static void
-image_destroy_x_image (Emacs_Pix_Container pimg)
-{
-  eassert (input_blocked_p ());
-  if (pimg)
-    {
-      /* On these systems, Emacs_Pix_Containers always point to the same
-	 data as pixmaps in `struct image', and therefore must never be
-	 freed separately.  */
-    }
-}
-
-
-/* Put Emacs_Pix_Container PIMG into pixmap PIXMAP on frame F.
-   WIDTH and HEIGHT are width and height of both the image and
-   pixmap.  */
-
-static void
-gui_put_x_image (struct frame *f, Emacs_Pix_Container pimg,
-                 Emacs_Pixmap pixmap, int width, int height)
-{
-  eassert (pimg == pixmap);
-}
-
-/* Thin wrapper for image_create_x_image_and_pixmap_1, so that it matches
-   with image_put_x_image.  */
-
-static bool
-image_create_x_image_and_pixmap (struct frame *f, struct image *img,
-				 int width, int height, int depth,
-				 Emacs_Pix_Container *ximg, bool mask_p)
-{
-  eassert ((!mask_p ? img->pixmap : img->mask) == NO_PIXMAP);
-
-  Picture *picture = NULL;
-  return image_create_x_image_and_pixmap_1 (f, width, height, depth, ximg,
-                                            !mask_p ? &img->pixmap : &img->mask,
-                                            picture);
-}
-
-/* Put pixel image PIMG into image IMG on frame F, as a mask if and only
-   if MASK_P.  On X, this simply records PIMG on a member of IMG, so
-   it can be put into the pixmap afterwards via image_sync_to_pixmaps.
-   On the other platforms, it puts PIMG into the pixmap, then frees
-   the pixel image and its buffer.  */
-
-static void
-image_put_x_image (struct frame *f, struct image *img, Emacs_Pix_Container ximg,
-		   bool mask_p)
-{
-  gui_put_x_image (f, ximg, !mask_p ? img->pixmap : img->mask,
-                   img->width, img->height);
-  image_destroy_x_image (ximg);
-}
-
-/* Get the X image for IMG on frame F.  The resulting X image data
-   should be treated as read-only at least on X.  */
+/* Allocate a WIDTH x HEIGHT pixel buffer and install it as IMG's mask
+   if MASK_P, else as its pixmap.  Masks have 8 bits per pixel, pixmaps
+   32.  Value is the buffer.  */
 
 static Emacs_Pix_Container
-image_get_x_image (struct frame *f, struct image *img, bool mask_p)
+image_create_pixmap (struct image *img, int width, int height, bool mask_p)
 {
-  return !mask_p ? img->pixmap : img->mask;
+  eassert (input_blocked_p ());
+  Emacs_Pixmap *pixmap = mask_p ? &img->mask : &img->pixmap;
+  eassert (*pixmap == NO_PIXMAP);
+  return *pixmap = image_create_pix_container (width, height, mask_p);
 }
 
-static void
-image_unget_x_image (struct image *img, bool mask_p, Emacs_Pix_Container ximg)
-{
-}
 
-
 /***********************************************************************
 			      File Handling
  ***********************************************************************/
@@ -2252,7 +2112,7 @@ image_unget_x_image (struct image *img, bool mask_p, Emacs_Pix_Container ximg)
    PFD is null, do not open the file.  */
 
 static Lisp_Object
-image_find_image_fd (Lisp_Object file, image_fd *pfd)
+image_find_image_fd (Lisp_Object file, int *pfd)
 {
   Lisp_Object file_found, search_path;
   int fd;
@@ -2304,7 +2164,7 @@ image_find_image_file (Lisp_Object file)
    *SIZE to the size of the file.  */
 
 static char *
-slurp_file (image_fd fd, ptrdiff_t *size)
+slurp_file (int fd, ptrdiff_t *size)
 {
   FILE *fp = emacs_fdopen (fd, "rb");
 
@@ -2345,7 +2205,7 @@ slurp_file (image_fd fd, ptrdiff_t *size)
 static char *
 slurp_image (Lisp_Object filename, ptrdiff_t *size, const char *image_type)
 {
-  image_fd fd;
+  int fd;
   Lisp_Object file = image_find_image_fd (filename, &fd);
   if (!STRINGP (file))
     {
@@ -2797,13 +2657,6 @@ xbm_read_bitmap_data (struct frame *f, char *contents, char *end,
   expect ('=');
   expect ('{');
 
-  if (! image_check_image_size (0, *width, *height))
-    {
-      if (!inhibit_image_error)
-	image_error ("Image too large (%dx%d)",
-		     make_fixnum (*width), make_fixnum (*height));
-      goto failure;
-    }
   bytes_per_line = (*width + 7) / 8 + padding_p;
   nbytes = bytes_per_line * *height;
   p = *data = xmalloc (nbytes);
@@ -2898,21 +2751,11 @@ xbm_load_image (struct frame *f, struct image *img, char *contents, char *end)
 	  non_default_colors = 1;
 	}
 
-      if (image_check_image_size (0, img->width, img->height))
-	Create_Pixmap_From_Bitmap_Data (f, img, data,
-					foreground, background,
-					non_default_colors);
-      else
-	img->pixmap = NO_PIXMAP;
+      Create_Pixmap_From_Bitmap_Data (f, img, data,
+				      foreground, background,
+				      non_default_colors);
       xfree (data);
-
-      if (img->pixmap == NO_PIXMAP)
-	{
-	  image_clear_image (f, img);
-	  image_error ("Unable to create X pixmap for `%s'", img->spec);
-	}
-      else
-	success_p = 1;
+      success_p = 1;
     }
   else
     image_error ("Error loading XBM image `%s'", img->spec);
@@ -3041,21 +2884,10 @@ xbm_load (struct frame *f, struct image *img)
 
 	  /* Create the pixmap.  */
 
-	  if (image_check_image_size (0, img->width, img->height))
-	    Create_Pixmap_From_Bitmap_Data (f, img, bits,
-					    foreground, background,
-					    non_default_colors);
-	  else
-	    img->pixmap = NO_PIXMAP;
-
-	  if (img->pixmap)
-	    success_p = 1;
-	  else
-	    {
-	      image_error ("Unable to create pixmap for XBM image `%s'",
-			   img->spec);
-	      image_clear_image (f, img);
-	    }
+	  Create_Pixmap_From_Bitmap_Data (f, img, bits,
+					  foreground, background,
+					  non_default_colors);
+	  success_p = 1;
 
 	  SAFE_FREE ();
 	}
@@ -3237,7 +3069,7 @@ canvas_apply_data (struct canvas *c, struct image_keyword *fmt)
     }
   else if (STRINGP (file)) /* Binary file with ARGB32 data.  */
     {
-      image_fd fd;
+      int fd;
       Lisp_Object found = image_find_image_fd (file, &fd);
       if (!STRINGP (found))
 	{
@@ -3341,12 +3173,7 @@ canvas_load (struct frame *f, struct image *img)
   img->background_valid = 1;
   img->background_transparent_valid = 1;
 
-  Emacs_Pix_Container ximg;
-  if (!image_create_x_image_and_pixmap (f, img, c->width, c->height, 0, &ximg, 0))
-    return false;
-
-  image_put_x_image (f, img, ximg, 0);
-
+  image_create_pixmap (img, c->width, c->height, false);
   return true;
 }
 
@@ -3758,13 +3585,8 @@ xpm_load_image (struct frame *f,
       goto failure;
     }
 
-  if (!image_create_x_image_and_pixmap (f, img, width, height, 0, &ximg, 0)
-      || !image_create_x_image_and_pixmap (f, img, width, height, 1,
-					   &mask_img, 1))
-    {
-      image_error ("Image too large");
-      goto failure;
-    }
+  ximg = image_create_pixmap (img, width, height, false);
+  mask_img = image_create_pixmap (img, width, height, true);
 
   expect (',');
 
@@ -3891,31 +3713,18 @@ xpm_load_image (struct frame *f,
   if (NILP (image_spec_value (img->spec, QCbackground, NULL)))
     IMAGE_BACKGROUND (img, f, ximg);
 
-  image_put_x_image (f, img, ximg, 0);
   if (have_mask)
-    {
-      /* Fill in the background_transparent field while we have the
-	 mask handy.  */
-      image_background_transparent (img, f, mask_img);
-
-      image_put_x_image (f, img, mask_img, 1);
-    }
+    /* Fill in the background_transparent field while we have the
+       mask handy.  */
+    image_background_transparent (img, f, mask_img);
   else
-    {
-      image_destroy_x_image (mask_img);
-      image_clear_image_1 (f, img, CLEAR_IMAGE_MASK);
-    }
+    image_clear_image_1 (f, img, CLEAR_IMAGE_MASK);
   return 1;
 
  failure:
   image_error ("Invalid XPM3 file (%s)", img->spec);
   if (ximg)
-    {
-      image_destroy_x_image (ximg);
-      if (mask_img)
-	image_destroy_x_image (mask_img);
-      image_clear_image (f, img);
-    }
+    image_clear_image (f, img);
   return 0;
 
 #undef match
@@ -4013,7 +3822,7 @@ image_to_emacs_colors (struct frame *f, struct image *img, bool rgb_p)
 {
   int x, y;
   Emacs_Color *colors, *p;
-  Emacs_Pix_Context ximg;
+  Emacs_Pix_Container ximg;
   ptrdiff_t nbytes;
 
   if (ckd_mul (&nbytes, sizeof *colors, img->width)
@@ -4022,8 +3831,7 @@ image_to_emacs_colors (struct frame *f, struct image *img, bool rgb_p)
     memory_full_up ();
   colors = xmalloc (nbytes);
 
-  /* Get the X image or create a memory device context for IMG. */
-  ximg = image_get_x_image_or_dc (f, img, 0, &prev);
+  ximg = img->pixmap;
 
   /* Fill the `pixel' members of the Emacs_Color array.  I wished there
      were an easy and portable way to circumvent XGetPixel.  */
@@ -4041,8 +3849,6 @@ image_to_emacs_colors (struct frame *f, struct image *img, bool rgb_p)
 	    }
 	}
     }
-
-  image_unget_x_image_or_dc (img, 0, ximg, prev);
 
   return colors;
 }
@@ -4063,8 +3869,7 @@ image_from_emacs_colors (struct frame *f, struct image *img, Emacs_Color *colors
   init_color_table ();
 
   image_clear_image_1 (f, img, CLEAR_IMAGE_PIXMAP | CLEAR_IMAGE_COLORS);
-  image_create_x_image_and_pixmap (f, img, img->width, img->height, 0,
-				   &ximage, 0);
+  ximage = image_create_pixmap (img, img->width, img->height, false);
   p = colors;
   for (y = 0; y < img->height; ++y)
     for (x = 0; x < img->width; ++x, ++p)
@@ -4075,8 +3880,6 @@ image_from_emacs_colors (struct frame *f, struct image *img, Emacs_Color *colors
       }
 
   xfree (colors);
-
-  image_put_x_image (f, img, ximage, false);
 }
 
 
@@ -4287,7 +4090,7 @@ static void
 image_build_heuristic_mask (struct frame *f, struct image *img,
                             Lisp_Object how)
 {
-  Emacs_Pix_Context ximg;
+  Emacs_Pix_Container ximg;
   Emacs_Pix_Container mask_img;
   int x, y;
   bool use_img_background;
@@ -4296,13 +4099,9 @@ image_build_heuristic_mask (struct frame *f, struct image *img,
   if (img->mask)
     image_clear_image_1 (f, img, CLEAR_IMAGE_MASK);
 
-  /* Create an image and pixmap serving as mask.  */
-  if (! image_create_x_image_and_pixmap (f, img, img->width, img->height, 1,
-					 &mask_img, 1))
-    return;
-
-  /* Get the X image or create a memory device context for IMG.  */
-  ximg = image_get_x_image_or_dc (f, img, 0, &prev);
+  /* Create a pixmap serving as mask.  */
+  mask_img = image_create_pixmap (img, img->width, img->height, true);
+  ximg = img->pixmap;
 
   /* Determine the background color of ximg.  If HOW is `(R G B)'
      take that as color.  Otherwise, use the image's background color. */
@@ -4336,11 +4135,6 @@ image_build_heuristic_mask (struct frame *f, struct image *img,
 				  ? PIX_MASK_DRAW : PIX_MASK_RETAIN));
   /* Fill in the background_transparent field while we have the mask handy. */
   image_background_transparent (img, f, mask_img);
-
-  /* Put mask_img into the image.  */
-  image_put_x_image (f, img, mask_img, 1);
-
-  image_unget_x_image_or_dc (img, 0, ximg, prev);
 }
 
 
@@ -4569,8 +4363,7 @@ pbm_load (struct frame *f, struct image *img)
       goto error;
     }
 
-  if (!image_create_x_image_and_pixmap (f, img, width, height, 0, &ximg, 0))
-    goto error;
+  ximg = image_create_pixmap (img, width, height, false);
 
   /* Initialize the color hash table.  */
   init_color_table ();
@@ -4613,7 +4406,6 @@ pbm_load (struct frame *f, struct image *img)
 		  {
 		    if (p >= end)
 		      {
-			image_destroy_x_image (ximg);
 			image_clear_image (f, img);
 			image_error ("Invalid image size in image `%s'",
 				     img->spec);
@@ -4653,7 +4445,6 @@ pbm_load (struct frame *f, struct image *img)
 	  bad |= end - p < expected_size;
 	  if (bad)
 	    {
-	      image_destroy_x_image (ximg);
 	      image_clear_image (f, img);
 	      image_error ("Invalid image size in image `%s'", img->spec);
 	      goto error;
@@ -4684,7 +4475,6 @@ pbm_load (struct frame *f, struct image *img)
 
 	    if (r < 0 || g < 0 || b < 0)
 	      {
-		image_destroy_x_image (ximg);
 		image_error ("Invalid pixel value in image `%s'", img->spec);
 		goto error;
 	      }
@@ -4705,14 +4495,7 @@ pbm_load (struct frame *f, struct image *img)
 
   if (NILP (image_spec_value (img->spec, QCbackground, NULL)))
     /* Casting avoids a GCC warning.  */
-    IMAGE_BACKGROUND (img, f, PIX_CONTAINER_TO_CONTEXT (ximg));
-
-  /* Put ximg into the image.  */
-  image_put_x_image (f, img, ximg, 0);
-
-  /* X and W32 versions did it here, MAC version above.  ++kfs
-     img->width = width;
-     img->height = height; */
+    IMAGE_BACKGROUND (img, f, ximg);
 
   xfree (contents);
   return 1;
@@ -5026,10 +4809,7 @@ png_load_body (struct frame *f, struct image *img, struct png_load_context *c)
       goto error;
     }
 
-  /* Create the X image and pixmap now, so that the work below can be
-     omitted if the image is too large for X.  */
-  if (!image_create_x_image_and_pixmap (f, img, width, height, 0, &ximg, 0))
-    goto error;
+  ximg = image_create_pixmap (img, width, height, false);
 
   /* This function is easier to write if we only have to handle
      one data format: RGB or RGBA with 8 bits per channel.  Let's
@@ -5102,17 +4882,11 @@ png_load_body (struct frame *f, struct image *img, struct png_load_context *c)
       c->fp = NULL;
     }
 
-  /* Create an image and pixmap serving as mask if the PNG image
-     contains an alpha channel.  */
+  /* Create a pixmap serving as mask if the PNG image contains an
+     alpha channel.  */
   Emacs_Pix_Container mask_img = NULL;
-  if (channels == 4
-      && !image_create_x_image_and_pixmap (f, img, width, height, 1,
-					   &mask_img, 1))
-    {
-      image_destroy_x_image (ximg);
-      image_clear_image_1 (f, img, CLEAR_IMAGE_PIXMAP);
-      goto error;
-    }
+  if (channels == 4)
+    mask_img = image_create_pixmap (img, width, height, true);
 
   /* Fill the X image and mask from PNG data.  */
   init_color_table ();
@@ -5163,20 +4937,11 @@ png_load_body (struct frame *f, struct image *img, struct png_load_context *c)
   img->height = height;
 
   /* Maybe fill in the background field while we have ximg handy.  */
-  IMAGE_BACKGROUND (img, f, PIX_CONTAINER_TO_CONTEXT (ximg));
-
-  /* Put ximg into the image.  */
-  image_put_x_image (f, img, ximg, 0);
+  IMAGE_BACKGROUND (img, f, ximg);
 
   /* Same for the mask.  */
   if (mask_img)
-    {
-      /* Fill in the background_transparent field while we have the
-	 mask handy.  Casting avoids a GCC warning.  */
-      image_background_transparent (img, f, PIX_CONTAINER_TO_CONTEXT (mask_img));
-
-      image_put_x_image (f, img, mask_img, 1);
-    }
+    image_background_transparent (img, f, mask_img);
 
   return 1;
 }
@@ -5286,8 +5051,7 @@ struct my_jpeg_error_mgr
   enum
     {
       MY_JPEG_ERROR_EXIT,
-      MY_JPEG_INVALID_IMAGE_SIZE,
-      MY_JPEG_CANNOT_CREATE_X
+      MY_JPEG_INVALID_IMAGE_SIZE
     } failure_code;
 };
 
@@ -5506,7 +5270,6 @@ jpeg_load_body (struct frame *f, struct image *img,
   int row_stride, x, y;
   int width, height, ncomp;
   int ir, ig, ib;
-  Emacs_Pix_Container volatile ximg_volatile = NULL;
 
   /* Open the JPEG file.  */
   specified_file = image_spec_value (img->spec, QCfile, NULL);
@@ -5564,9 +5327,6 @@ jpeg_load_body (struct frame *f, struct image *img,
 	case MY_JPEG_INVALID_IMAGE_SIZE:
 	  image_size_error ();
 	  break;
-
-	case MY_JPEG_CANNOT_CREATE_X:
-	  break;
 	}
 
       /* Close the input file and destroy the JPEG object.  */
@@ -5574,10 +5334,6 @@ jpeg_load_body (struct frame *f, struct image *img,
 	emacs_fclose (fp);
       jpeg_destroy_decompress (&mgr->cinfo);
 
-      /* If we already have an XImage, free that.  */
-      Emacs_Pix_Container ximg = ximg_volatile;
-      if (ximg)
-	image_destroy_x_image (ximg);
       /* Free pixmap and colors.  */
       image_clear_image (f, img);
       return 0;
@@ -5621,16 +5377,7 @@ jpeg_load_body (struct frame *f, struct image *img,
       sys_longjmp (mgr->setjmp_buffer, 1);
     }
 
-  /* Create X image and pixmap.  */
-  Emacs_Pix_Container ximg;
-  bool ximg_ok = image_create_x_image_and_pixmap (f, img, width, height, 0,
-						  &ximg, 0);
-  ximg_volatile = ximg;
-  if (!ximg_ok)
-    {
-      mgr->failure_code = MY_JPEG_CANNOT_CREATE_X;
-      sys_longjmp (mgr->setjmp_buffer, 1);
-    }
+  Emacs_Pix_Container ximg = image_create_pixmap (img, width, height, false);
 
   /* Allocate scanlines buffer and Emacs color table.  */
   row_stride = width * ncomp;
@@ -5662,10 +5409,8 @@ jpeg_load_body (struct frame *f, struct image *img,
 
   /* Maybe fill in the background field while we have ximg handy. */
   if (NILP (image_spec_value (img->spec, QCbackground, NULL)))
-    IMAGE_BACKGROUND (img, f, PIX_CONTAINER_TO_CONTEXT (ximg));
+    IMAGE_BACKGROUND (img, f, ximg);
 
-  /* Put ximg into the image.  */
-  image_put_x_image (f, img, ximg, 0);
   return 1;
 }
 
@@ -5985,14 +5730,12 @@ tiff_load (struct frame *f, struct image *img)
       return 0;
     }
 
-  /* Create the X image and pixmap.  */
-  if (! (height <= min (PTRDIFF_MAX, SIZE_MAX) / sizeof *buf / width
-	 && image_create_x_image_and_pixmap (f, img, width, height, 0,
-					     &ximg, 0)))
+  if (! (height <= min (PTRDIFF_MAX, SIZE_MAX) / sizeof *buf / width))
     {
       TIFFClose (tiff);
       return 0;
     }
+  ximg = image_create_pixmap (img, width, height, false);
 
   buf = xmalloc (sizeof *buf * width * height);
 
@@ -6038,10 +5781,8 @@ tiff_load (struct frame *f, struct image *img)
 
   /* Maybe fill in the background field while we have ximg handy. */
   if (NILP (image_spec_value (img->spec, QCbackground, NULL)))
-    IMAGE_BACKGROUND (img, f, PIX_CONTAINER_TO_CONTEXT (ximg));
+    IMAGE_BACKGROUND (img, f, ximg);
 
-  /* Put ximg into the image.  */
-  image_put_x_image (f, img, ximg, 0);
 
   xfree (buf);
   return 1;
@@ -6413,10 +6154,7 @@ gif_load (struct frame *f, struct image *img)
       goto gif_error;
     }
 
-  /* Create the X image and pixmap.  */
-  Emacs_Pix_Container ximg;
-  if (!image_create_x_image_and_pixmap (f, img, width, height, 0, &ximg, 0))
-    goto gif_error;
+  Emacs_Pix_Container ximg = image_create_pixmap (img, width, height, false);
 
   /* We construct the (possibly composited animated) image in this
      buffer.  */
@@ -6664,10 +6402,8 @@ gif_load (struct frame *f, struct image *img)
 
   /* Maybe fill in the background field while we have ximg handy. */
   if (NILP (image_spec_value (img->spec, QCbackground, NULL)))
-    IMAGE_BACKGROUND (img, f, PIX_CONTAINER_TO_CONTEXT (ximg));
+    IMAGE_BACKGROUND (img, f, ximg);
 
-  /* Put ximg into the image.  */
-  image_put_x_image (f, img, ximg, 0);
 
   return true;
 
@@ -6982,10 +6718,7 @@ webp_load (struct frame *f, struct image *img)
       goto cleanup;
     }
 
-  /* Create the x image and pixmap.  */
-  Emacs_Pix_Container ximg;
-  if (!image_create_x_image_and_pixmap (f, img, width, height, 0, &ximg, false))
-    goto cleanup;
+  Emacs_Pix_Container ximg = image_create_pixmap (img, width, height, false);
 
   /* The terminal displays the alpha channel, so keep it in a mask
      unless the user specified `:background', in which case blend the
@@ -7003,14 +6736,8 @@ webp_load (struct frame *f, struct image *img)
     }
 
   Emacs_Pix_Container mask_img = NULL;
-  if (has_alpha && !blend
-      && !image_create_x_image_and_pixmap (f, img, width, height, 1,
-					   &mask_img, true))
-    {
-      image_destroy_x_image (ximg);
-      image_clear_image_1 (f, img, CLEAR_IMAGE_PIXMAP);
-      goto cleanup;
-    }
+  if (has_alpha && !blend)
+    mask_img = image_create_pixmap (img, width, height, true);
 
   /* Fill the X image from WebP data.  */
 
@@ -7057,10 +6784,6 @@ webp_load (struct frame *f, struct image *img)
 	}
     }
 
-  /* Put ximg into the image.  */
-  image_put_x_image (f, img, ximg, 0);
-  if (mask_img)
-    image_put_x_image (f, img, mask_img, 1);
 
   img->width = width;
   img->height = height;
@@ -7193,26 +6916,20 @@ initialize_image_type (struct image_type const *type)
 static struct image_type const image_types[] =
 {
 #if defined HAVE_PNG
- { SYMBOL_INDEX (Qpng), png_image_p, png_load, image_clear_image,
-   IMAGE_TYPE_INIT (init_png_functions) },
+ { SYMBOL_INDEX (Qpng), png_image_p, png_load, image_clear_image },
 #endif
 #if defined HAVE_GIF
- { SYMBOL_INDEX (Qgif), gif_image_p, gif_load, image_clear_image,
-   IMAGE_TYPE_INIT (init_gif_functions) },
+ { SYMBOL_INDEX (Qgif), gif_image_p, gif_load, image_clear_image },
 #endif
 #if defined HAVE_TIFF
- { SYMBOL_INDEX (Qtiff), tiff_image_p, tiff_load, image_clear_image,
-   IMAGE_TYPE_INIT (init_tiff_functions) },
+ { SYMBOL_INDEX (Qtiff), tiff_image_p, tiff_load, image_clear_image },
 #endif
 #if defined HAVE_JPEG
- { SYMBOL_INDEX (Qjpeg), jpeg_image_p, jpeg_load, image_clear_image,
-   IMAGE_TYPE_INIT (init_jpeg_functions) },
+ { SYMBOL_INDEX (Qjpeg), jpeg_image_p, jpeg_load, image_clear_image },
 #endif
- { SYMBOL_INDEX (Qxpm), xpm_image_p, xpm_load, image_clear_image,
-   IMAGE_TYPE_INIT (init_xpm_functions) },
+ { SYMBOL_INDEX (Qxpm), xpm_image_p, xpm_load, image_clear_image },
 #if defined HAVE_WEBP
- { SYMBOL_INDEX (Qwebp), webp_image_p, webp_load, image_clear_image,
-   IMAGE_TYPE_INIT (init_webp_functions) },
+ { SYMBOL_INDEX (Qwebp), webp_image_p, webp_load, image_clear_image },
 #endif
  { SYMBOL_INDEX (Qxbm), xbm_image_p, xbm_load, image_clear_image },
  { SYMBOL_INDEX (Qpbm), pbm_image_p, pbm_load, image_clear_image },
