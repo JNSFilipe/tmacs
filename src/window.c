@@ -1510,8 +1510,8 @@ function returns nil.  */)
   CHECK_INTEGER (x);
   CHECK_INTEGER (y);
 
-  if (XFIXNUM (x) < 0 || XFIXNUM (x) > FRAME_PIXEL_WIDTH (f)
-      || XFIXNUM (y) < 0 || XFIXNUM (y) > FRAME_PIXEL_HEIGHT (f))
+  if (XFIXNUM (x) < 0 || XFIXNUM (x) > FRAME_COLS (f)
+      || XFIXNUM (y) < 0 || XFIXNUM (y) > FRAME_TOTAL_LINES (f))
     return Qnil;
 
   return window_from_coordinates (f, XFIXNUM (x), XFIXNUM (y),
@@ -4718,7 +4718,7 @@ resize_frame_windows (struct frame *f, int size, bool horflag)
   new_size = max (horflag ? size : size - mini_height, 1);
 
   if (new_size == old_pixel_size
-      && (horflag || r->pixel_top == FRAME_TOP_MARGIN_HEIGHT (f)))
+      && (horflag || r->pixel_top == FRAME_TOP_MARGIN (f)))
     ;
   else if (WINDOW_LEAF_P (r))
     {
@@ -4731,7 +4731,7 @@ resize_frame_windows (struct frame *f, int size, bool horflag)
       else
 	{
 	  r->top_line = FRAME_TOP_MARGIN (f);
-	  r->pixel_top = FRAME_TOP_MARGIN_HEIGHT (f);
+	  r->pixel_top = FRAME_TOP_MARGIN (f);
 
 	  r->total_lines = new_size;
 	  r->pixel_height = new_size;
@@ -4747,7 +4747,7 @@ resize_frame_windows (struct frame *f, int size, bool horflag)
       if (!horflag)
 	{
 	  r->top_line = FRAME_TOP_MARGIN (f);
-	  r->pixel_top = FRAME_TOP_MARGIN_HEIGHT (f);
+	  r->pixel_top = FRAME_TOP_MARGIN (f);
 	}
 
       XSETINT (delta, new_size - old_pixel_size);
@@ -6765,9 +6765,7 @@ struct save_window_data
     /* The change stamp of the frame at the time of saving.  */
     int change_stamp;
     /* We should be able to do without the following two.  */
-    int frame_cols, frame_lines;
-    int frame_menu_bar_lines, frame_tab_bar_lines;
-    int frame_text_width, frame_text_height;
+    int frame_cols, frame_lines, frame_menu_bar_lines;
   } GCALIGNED_STRUCT;
 
 /* This is saved as a Lisp_Vector.  */
@@ -7515,11 +7513,6 @@ saved by this function.  */)
   data->frame_cols = FRAME_COLS (f);
   data->frame_lines = FRAME_LINES (f);
   data->frame_menu_bar_lines = FRAME_MENU_BAR_LINES (f);
-  data->frame_tab_bar_lines = FRAME_TAB_BAR_LINES (f);
-
-  data->frame_text_width = FRAME_TEXT_WIDTH (f);
-  data->frame_text_height = FRAME_TEXT_HEIGHT (f);
-
   data->selected_frame = selected_frame;
   data->current_window = FRAME_SELECTED_WINDOW (f);
   XSETBUFFER (data->f_current_buffer, current_buffer);

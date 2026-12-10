@@ -287,11 +287,8 @@ struct frame
      last time run_window_change_functions was called on it.  */
   ptrdiff_t number_of_windows;
 
-  /* Number of frame lines (rounded up) of tab bar.  */
+  /* Number of frame lines of tab bar.  */
   int tab_bar_lines;
-
-  /* Height of frame internal tab bar in pixels.  */
-  int tab_bar_height;
 
   int n_tab_bar_rows;
   int n_tab_bar_items;
@@ -309,19 +306,17 @@ struct frame
   /* Cost of deleting n lines on this frame.  */
   int *delete_n_lines_cost;
 
-  /* Text width and height of this frame in (and maybe rounded to) frame
-     columns and lines.  */
-  int text_cols, text_lines;
-  /* Text width and height of this frame in pixels.  */
-  int text_width, text_height;
-
-  /* Native width of this frame in (and maybe rounded to) frame columns
-     and lines.  */
-  int total_cols, total_lines;
-  /* Native width and height of this frame in pixels.  */
-  int pixel_width, pixel_height;
-  /* New native width and height of this frame for pending size change,
-     in pixels.  -1 if no change pending.  */
+  /* Width of this frame in columns, which are also its pixels.  The
+     text, inner and native widths of a text terminal frame are the
+     same.  */
+  int text_cols;
+  /* Text height of this frame in lines, which are also its pixels.  */
+  int text_lines;
+  /* Native height of this frame in lines: its text height plus its top
+     margin.  */
+  int total_lines;
+  /* New native width and height of this frame for pending size change.
+     -1 if no change pending.  */
   int new_width, new_height;
 
   /* Pixel position of the frame window (x and y offsets in root window).  */
@@ -329,9 +324,6 @@ struct frame
 
   /* Number of lines of menu bar.  */
   int menu_bar_lines;
-
-  /* Pixel height of menubar.  */
-  int menu_bar_height;
 
   /* The terminal device that this frame uses.  If this is NULL, then
      the frame has been deleted.  */
@@ -489,42 +481,22 @@ default_pixels_per_inch_y (void)
    && XFRAME (XWINDOW (f->minibuffer_window)->frame) == f)
 
 
-/* Native width and height of frame F, in pixels and frame
-   columns/lines.  */
-#define FRAME_PIXEL_WIDTH(f) ((f)->pixel_width)
-#define FRAME_PIXEL_HEIGHT(f) ((f)->pixel_height)
-#define FRAME_TOTAL_COLS(f) ((f)->total_cols)
-#define FRAME_TOTAL_LINES(f) ((f)->total_lines)
-
-/* Text width and height of frame F, in pixels and frame
-   columns/lines.  */
-#define FRAME_TEXT_WIDTH(f) (f)->text_width
-#define FRAME_TEXT_HEIGHT(f) (f)->text_height
+/* Width of frame F in columns, and its native and text heights in
+   lines.  A pixel of a text terminal frame is a character cell, so
+   these are its pixel sizes too.  */
 #define FRAME_COLS(f) ((f)->text_cols)
+#define FRAME_TOTAL_LINES(f) ((f)->total_lines)
 #define FRAME_LINES(f) ((f)->text_lines)
 
-/* Size of frame F's internal menu bar in frame lines and pixels.  */
+/* Size of frame F's internal menu bar in frame lines.  */
 #define FRAME_MENU_BAR_LINES(f) (f)->menu_bar_lines
-#define FRAME_MENU_BAR_HEIGHT(f) (f)->menu_bar_height
 
-/* Size of frame F's tab bar in frame lines and pixels.  */
+/* Size of frame F's tab bar in frame lines.  */
 #define FRAME_TAB_BAR_LINES(f) (f)->tab_bar_lines
-#define FRAME_TAB_BAR_HEIGHT(f) (f)->tab_bar_height
 
 /* Height of frame F's top margin in frame lines.  */
 #define FRAME_TOP_MARGIN(F)			\
   (FRAME_MENU_BAR_LINES (F) + FRAME_TAB_BAR_LINES (F))
-
-/* Pixel height of frame F's top margin.  */
-
-#define FRAME_TOP_MARGIN_HEIGHT(F)		\
-  (FRAME_MENU_BAR_HEIGHT (F) + FRAME_TAB_BAR_HEIGHT (F))
-
-/* Size of both vertical margins combined.  */
-
-#define FRAME_MARGINS(F) FRAME_TOP_MARGIN (F)
-
-#define FRAME_MARGIN_HEIGHT(F) FRAME_TOP_MARGIN_HEIGHT (F)
 
 /* True if frame F is currently visible.  */
 #define FRAME_VISIBLE_P(f) (f)->visible
@@ -664,9 +636,8 @@ SET_FRAME_ICONIFIED (struct frame *f, int i)
 extern Lisp_Object selected_frame;
 extern Lisp_Object old_selected_frame;
 
-extern int frame_default_tab_bar_height;
 
-extern int frame_default_tool_bar_height;
+
 
 # define WINDOW_SYSTEM_RETURN _Noreturn ATTRIBUTE_COLD
 
@@ -773,29 +744,10 @@ IMAGE_OPT_FROM_ID (struct frame *f, int id)
   return 0 <= id && id < used ? FRAME_IMAGE_CACHE (f)->images[id] : NULL;
 }
 
-/* Manipulating pixel sizes and character sizes.  A pixel of a text
-   terminal is a character cell, and text terminals have no internal
-   borders, fringes or scroll bars, so only the top margin (the menu bar
-   and tab bar) separates pixel sizes from text sizes.
-
-   Return the pixel width/height of frame F with a text size of
-   width/height.  */
-#define FRAME_TEXT_TO_PIXEL_WIDTH(f, width) (width)
-
-#define FRAME_TEXT_TO_PIXEL_HEIGHT(f, height) \
-  ((height) + FRAME_MARGIN_HEIGHT (f))
-
-/* Return the text width/height of frame F with a pixel size of
-   width/height.  */
-#define FRAME_PIXEL_TO_TEXT_WIDTH(f, width) (width)
-
-#define FRAME_PIXEL_TO_TEXT_HEIGHT(f, height) \
-  ((height) - FRAME_MARGIN_HEIGHT (f))
-
-#define FRAME_INNER_WIDTH(f) FRAME_PIXEL_WIDTH (f)
-
+/* Inner height of frame F: its native height without the top margin.
+   This is its text height except while the top margin changes.  */
 #define FRAME_INNER_HEIGHT(f) \
-  (FRAME_PIXEL_HEIGHT (f) - FRAME_MARGIN_HEIGHT (f))
+  (FRAME_TOTAL_LINES (f) - FRAME_TOP_MARGIN (f))
 
 /***********************************************************************
 				Frame Parameters

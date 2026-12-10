@@ -54,12 +54,6 @@ static struct frame *last_nonminibuf_frame;
 /* False means there are no visible garbaged frames.  */
 bool frame_garbaged;
 
-/* The default tab bar height for future frames.  */
-int frame_default_tab_bar_height;
-
-/* The default tool bar height for future frames.  */
-int frame_default_tool_bar_height;
-
 /* These setters are used only in this file, so they can be private.  */
 static void
 fset_buffer_predicate (struct frame *f, Lisp_Object val)
@@ -191,18 +185,17 @@ set_menu_bar_lines (struct frame *f, Lisp_Object value, Lisp_Object oldval)
 	 child frames (info from Martin Rudalics).  This could be
 	 implemented in ttys, but it's probably not worth it.  */
       if (FRAME_PARENT_FRAME (f))
-	FRAME_MENU_BAR_LINES (f) = FRAME_MENU_BAR_HEIGHT (f) = 0;
+	FRAME_MENU_BAR_LINES (f) = 0;
       else
 	{
 	  /* Make only 0 or 1 menu bar line (Bug#77015).  */
-	  FRAME_MENU_BAR_LINES (f) = FRAME_MENU_BAR_HEIGHT (f)
-	    = nlines > 0 ? 1 : 0;
+	  FRAME_MENU_BAR_LINES (f) = nlines > 0 ? 1 : 0;
 
 	  if (FRAME_MENU_BAR_LINES (f) != olines)
 	    {
 	      windows_or_buffers_changed = 14;
 	      change_frame_size
-		(f, FRAME_PIXEL_WIDTH (f), FRAME_PIXEL_HEIGHT (f),
+		(f, FRAME_COLS (f), FRAME_TOTAL_LINES (f),
 		 false, true, false);
 	    }
 	}
@@ -214,8 +207,8 @@ set_menu_bar_lines (struct frame *f, Lisp_Object value, Lisp_Object oldval)
   else if (!FRAME_MINIBUF_ONLY_P (f) && nlines != olines)
     {
       windows_or_buffers_changed = 14;
-      FRAME_MENU_BAR_LINES (f) = FRAME_MENU_BAR_HEIGHT (f) = nlines;
-      change_frame_size (f, FRAME_PIXEL_WIDTH (f), FRAME_PIXEL_HEIGHT (f),
+      FRAME_MENU_BAR_LINES (f) = nlines;
+      change_frame_size (f, FRAME_COLS (f), FRAME_TOTAL_LINES (f),
 			 false, true, false);
     }
 }
@@ -235,8 +228,8 @@ set_tab_bar_lines (struct frame *f, Lisp_Object value, Lisp_Object oldval)
   if (!FRAME_MINIBUF_ONLY_P (f) && nlines != olines)
     {
       windows_or_buffers_changed = 14;
-      FRAME_TAB_BAR_LINES (f) = FRAME_TAB_BAR_HEIGHT (f) = nlines;
-      change_frame_size (f, FRAME_PIXEL_WIDTH (f), FRAME_PIXEL_HEIGHT (f),
+      FRAME_TAB_BAR_LINES (f) = nlines;
+      change_frame_size (f, FRAME_COLS (f), FRAME_TOTAL_LINES (f),
 			 false, true, false);
     }
 }
@@ -559,10 +552,10 @@ keep_ratio (struct frame *f, struct frame *p, int old_width, int old_height,
 	      if (CONSP (keep_ratio)
 		  && (NILP (Fcar (keep_ratio))
 		      || EQ (Fcar (keep_ratio), Qheight_only))
-		  && FRAME_PIXEL_WIDTH (p) - FRAME_PIXEL_WIDTH (f) < pos_x)
+		  && FRAME_COLS (p) - FRAME_COLS (f) < pos_x)
 		{
 		  int p_f_width
-		    = FRAME_PIXEL_WIDTH (p) - FRAME_PIXEL_WIDTH (f);
+		    = FRAME_COLS (p) - FRAME_COLS (f);
 
 		  if (p_f_width <= 0)
 		    pos_x = 0;
@@ -582,7 +575,7 @@ keep_ratio (struct frame *f, struct frame *p, int old_width, int old_height,
 	      if (CONSP (keep_ratio)
 		  && (NILP (Fcar (keep_ratio))
 		      || EQ (Fcar (keep_ratio), Qwidth_only))
-		  && FRAME_PIXEL_HEIGHT (p) - FRAME_PIXEL_HEIGHT (f) < pos_y)
+		  && FRAME_TOTAL_LINES (p) - FRAME_TOTAL_LINES (f) < pos_y)
 		/* When positional adjustment was requested and the
 		   width of F should remain unaltered, try to constrain
 		   F to its parent.  This means that when the parent
@@ -590,7 +583,7 @@ keep_ratio (struct frame *f, struct frame *p, int old_width, int old_height,
 		   won't get restored.  */
 		{
 		  int p_f_height
-		    = FRAME_PIXEL_HEIGHT (p) - FRAME_PIXEL_HEIGHT (f);
+		    = FRAME_TOTAL_LINES (p) - FRAME_TOTAL_LINES (f);
 
 		  if (p_f_height <= 0)
 		    pos_y = 0;
@@ -608,16 +601,16 @@ keep_ratio (struct frame *f, struct frame *p, int old_width, int old_height,
 	    pixel_width = -1;
 	  else
 	    pixel_width
-	      = (int)(FRAME_PIXEL_WIDTH (f) * width_factor + 0.5);
+	      = (int)(FRAME_COLS (f) * width_factor + 0.5);
 
 	  if (CONSP (keep_ratio) && EQ (Fcar (keep_ratio), Qwidth_only))
 	    pixel_height = -1;
 	  else
 	    pixel_height
-	      = (int)(FRAME_PIXEL_HEIGHT (f) * height_factor + 0.5);
+	      = (int)(FRAME_TOTAL_LINES (f) * height_factor + 0.5);
 
-	  adjust_frame_size (f, FRAME_PIXEL_TO_TEXT_WIDTH (f, pixel_width),
-			     FRAME_PIXEL_TO_TEXT_HEIGHT (f, pixel_height), 1,
+	  adjust_frame_size (f, pixel_width,
+			     pixel_height - FRAME_TOP_MARGIN (f), 1,
 			     false, Qkeep_ratio);
 	}
     }
@@ -626,14 +619,11 @@ keep_ratio (struct frame *f, struct frame *p, int old_width, int old_height,
 
 static void
 frame_size_history_adjust (struct frame *f, int inhibit, Lisp_Object parameter,
-			   int old_text_width, int old_text_height,
-			   int new_text_width, int new_text_height,
-			   int old_text_cols, int old_text_lines,
-			   int new_text_cols, int new_text_lines,
-			   int old_native_width, int old_native_height,
-			   int new_native_width, int new_native_height,
+			   int old_width, int old_text_height,
+			   int old_native_height,
+			   int new_width, int new_text_height,
+			   int new_native_height,
 			   int old_inner_width, int old_inner_height,
-			   int new_inner_width, int new_inner_height,
 			   int min_inner_width, int min_inner_height,
 			   bool inhibit_horizontal, bool inhibit_vertical)
 {
@@ -643,23 +633,26 @@ frame_size_history_adjust (struct frame *f, int inhibit, Lisp_Object parameter,
   if (CONSP (frame_size_history)
       && FIXNUMP (XCAR (frame_size_history))
       && 0 < XFIXNUM (XCAR (frame_size_history)))
-    frame_size_history =
-      Fcons (make_fixnum (XFIXNUM (XCAR (frame_size_history)) - 1),
-	     Fcons (Fcons (list4 (frame, make_fixnum (5),
-				  make_fixnum (inhibit), parameter),
-			   list5 (list4i (old_text_width, old_text_height,
-					  new_text_width, new_text_height),
-				  list4i (old_text_cols, old_text_lines,
-					  new_text_cols, new_text_lines),
-				  list4i (old_native_width, old_native_height,
-					  new_native_width, new_native_height),
-				  list4i (old_inner_width, old_inner_height,
-					  new_inner_width,  new_inner_height),
-				  list4 (make_fixnum (min_inner_width),
-					 make_fixnum (min_inner_height),
-					 inhibit_horizontal ? Qt : Qnil,
-					 inhibit_vertical ? Qt : Qnil))),
-		    XCDR (frame_size_history)));
+    {
+      /* Record the text size twice, as text pixels and as columns and
+	 lines, which are the same on text terminals.  */
+      Lisp_Object text_size = list4i (old_width, old_text_height,
+				      new_width, new_text_height);
+      frame_size_history =
+	Fcons (make_fixnum (XFIXNUM (XCAR (frame_size_history)) - 1),
+	       Fcons (Fcons (list4 (frame, make_fixnum (5),
+				    make_fixnum (inhibit), parameter),
+			     list5 (text_size, Fcopy_sequence (text_size),
+				    list4i (old_width, old_native_height,
+					    new_width, new_native_height),
+				    list4i (old_inner_width, old_inner_height,
+					    new_width, new_text_height),
+				    list4 (make_fixnum (min_inner_width),
+					   make_fixnum (min_inner_height),
+					   inhibit_horizontal ? Qt : Qnil,
+					   inhibit_vertical ? Qt : Qnil))),
+		      XCDR (frame_size_history)));
+    }
 }
 
 
@@ -688,8 +681,8 @@ frame_size_history_extra (struct frame *f, Lisp_Object parameter,
 /**
  * adjust_frame_size:
  *
- * Adjust size of frame F.  NEW_TEXT_WIDTH and NEW_TEXT_HEIGHT specify
- * the new text size of F in pixels.  When INHIBIT equals 2, 3 or 4, a
+ * Adjust size of frame F.  NEW_WIDTH and NEW_TEXT_HEIGHT specify
+ * the new text size of F.  When INHIBIT equals 2, 3 or 4, a
  * value of -1 means to leave the text size of F unchanged and adjust,
  * if necessary and possible, F's native size accordingly.  When INHIBIT
  * equals 0, 1 or 5, a negative value means that the frame has been (or
@@ -737,19 +730,23 @@ frame_size_history_extra (struct frame *f, Lisp_Object parameter,
  * a case-by-case basis whether set_window_size_hook should be called.
  */
 void
-adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
+adjust_frame_size (struct frame *f, int new_width, int new_text_height,
 		   int inhibit, bool pretend, Lisp_Object parameter)
 {
-  int old_native_width = FRAME_PIXEL_WIDTH (f);
-  int old_native_height = FRAME_PIXEL_HEIGHT (f);
-  int new_native_width, new_native_height;
+  /* A text terminal frame has no borders, fringes or scroll bars, so
+     its native, inner and text widths are all the same.  Its native
+     height adds the top margin to its text height.  */
+  int old_width = FRAME_COLS (f);
+  int old_text_height = FRAME_LINES (f);
+  int old_native_height = FRAME_TOTAL_LINES (f);
+  int new_native_height;
   /* The desired minimum inner width and height of the frame calculated
      via 'frame-windows-min-size'.  */
   int min_inner_width, min_inner_height;
   /* Get the "old" inner width, height and position of F via its root
-     window and the minibuffer window.  We cannot use FRAME_INNER_WIDTH
-     and FRAME_INNER_HEIGHT here since the internal border and the top
-     margin may have been already set to new values.  */
+     window and the minibuffer window.  We cannot use FRAME_COLS and
+     FRAME_INNER_HEIGHT here since the top margin may have been already
+     set to a new value.  */
   struct window *r = XWINDOW (FRAME_ROOT_WINDOW (f));
   int old_inner_width = WINDOW_PIXEL_WIDTH (r);
   int old_inner_height
@@ -757,12 +754,6 @@ adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
        + ((FRAME_HAS_MINIBUF_P (f) && !FRAME_MINIBUF_ONLY_P (f))
 	  ? WINDOW_PIXEL_HEIGHT (XWINDOW (FRAME_MINIBUF_WINDOW (f)))
 	  : 0));
-  int new_inner_width, new_inner_height;
-  int old_text_cols = FRAME_COLS (f);
-  int old_text_lines = FRAME_LINES (f);
-  int new_text_cols, new_text_lines;
-  int old_text_width = FRAME_TEXT_WIDTH (f);
-  int old_text_height = FRAME_TEXT_HEIGHT (f);
   bool inhibit_horizontal, inhibit_vertical;
 
   Lisp_Object frame;
@@ -778,7 +769,7 @@ adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
     {
       Lisp_Object fullscreen = get_frame_param (f, Qfullscreen);
 
-      if ((new_text_width != old_text_width
+      if ((new_width != old_width
 	   && !NILP (fullscreen) && !EQ (fullscreen, Qfullheight))
 	  || (new_text_height != old_text_height
 	      && !NILP (fullscreen) && !EQ (fullscreen, Qfullwidth)))
@@ -799,12 +790,12 @@ adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
        within the limits and either resizing is inhibited or INHIBIT
        equals 4.  */
     {
-      if (new_text_width == -1)
-	new_text_width = FRAME_TEXT_WIDTH (f);
+      if (new_width == -1)
+	new_width = FRAME_COLS (f);
       if (new_text_height == -1)
-	new_text_height = FRAME_TEXT_HEIGHT (f);
+	new_text_height = FRAME_LINES (f);
 
-      inhibit_horizontal = (FRAME_INNER_WIDTH (f) >= min_inner_width
+      inhibit_horizontal = (FRAME_COLS (f) >= min_inner_width
                             && (inhibit == 4
                                 || frame_inhibit_resize (f, true, parameter)));
       inhibit_vertical = (FRAME_INNER_HEIGHT (f) >= min_inner_height
@@ -817,84 +808,64 @@ adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
        with the WM).  */
     inhibit_horizontal = inhibit_vertical = inhibit == 5;
 
-  new_native_width = ((inhibit_horizontal && inhibit < 5)
-		      ? old_native_width
-		      : max (FRAME_TEXT_TO_PIXEL_WIDTH (f, new_text_width),
-			     min_inner_width));
-  new_inner_width = new_native_width;
-  new_text_width = FRAME_PIXEL_TO_TEXT_WIDTH (f, new_native_width);
-  new_text_cols = new_text_width;
+  new_width = ((inhibit_horizontal && inhibit < 5)
+	       ? old_width
+	       : max (new_width, min_inner_width));
 
   new_native_height = ((inhibit_vertical && inhibit < 5)
 		       ? old_native_height
-		       : max (FRAME_TEXT_TO_PIXEL_HEIGHT (f, new_text_height),
-			      min_inner_height + FRAME_MARGIN_HEIGHT (f)));
-  new_inner_height = new_native_height - FRAME_MARGIN_HEIGHT (f);
-  new_text_height = FRAME_PIXEL_TO_TEXT_HEIGHT (f, new_native_height);
-  new_text_lines = new_text_height;
+		       : (max (new_text_height, min_inner_height)
+			  + FRAME_TOP_MARGIN (f)));
+  new_text_height = new_native_height - FRAME_TOP_MARGIN (f);
 
   if (CONSP (frame_size_history))
     frame_size_history_adjust (f, inhibit, parameter,
-			       old_text_width, old_text_height,
-			       new_text_width, new_text_height,
-			       old_text_cols, old_text_lines,
-			       new_text_cols, new_text_lines,
-			       old_native_width, old_native_height,
-			       new_native_width, new_native_height,
+			       old_width, old_text_height, old_native_height,
+			       new_width, new_text_height, new_native_height,
 			       old_inner_width, old_inner_height,
-			       new_inner_width, new_inner_height,
 			       min_inner_width, min_inner_height,
 			       inhibit_horizontal, inhibit_vertical);
 
   if ((XWINDOW (FRAME_ROOT_WINDOW (f))->pixel_top
-       == FRAME_TOP_MARGIN_HEIGHT (f))
-      && new_text_width == old_text_width
+       == FRAME_TOP_MARGIN (f))
+      && new_width == old_width
+      && new_width == old_inner_width
       && new_text_height == old_text_height
-      && new_inner_width == old_inner_width
-      && new_inner_height == old_inner_height
-      /* We might be able to drop these but some doubts remain.  */
-      && new_native_width == old_native_width
-      && new_native_height == old_native_height
-      && new_text_cols == old_text_cols
-      && new_text_lines == old_text_lines)
+      && new_text_height == old_inner_height
+      && new_native_height == old_native_height)
     /* No change.  */
     return;
 
   block_input ();
 
-  if (new_inner_width != old_inner_width)
+  if (new_width != old_inner_width)
     {
-      resize_frame_windows (f, new_inner_width, true);
+      resize_frame_windows (f, new_width, true);
 
       if (is_tty_root_frame (f) && FRAME_TERMCAP_P (f) && !pretend)
-	FrameCols (FRAME_TTY (f)) = new_text_cols;
+	FrameCols (FRAME_TTY (f)) = new_width;
     }
-  else if (new_text_cols != old_text_cols)
+  else if (new_width != old_width)
     calln (Qwindow__pixel_to_total, frame, Qt);
 
-  if (new_inner_height != old_inner_height
+  if (new_text_height != old_inner_height
       /* When the top margin has changed we have to recalculate the top
 	 edges of all windows.  No such calculation is necessary for the
 	 left edges.  */
-      || WINDOW_TOP_PIXEL_EDGE (r) != FRAME_TOP_MARGIN_HEIGHT (f))
+      || WINDOW_TOP_PIXEL_EDGE (r) != FRAME_TOP_MARGIN (f))
     {
-      resize_frame_windows (f, new_inner_height, false);
+      resize_frame_windows (f, new_text_height, false);
 
       if (is_tty_root_frame (f) && FRAME_TERMCAP_P (f) && !pretend)
-	FrameRows (FRAME_TTY (f)) = new_text_lines + FRAME_TOP_MARGIN (f);
+	FrameRows (FRAME_TTY (f)) = new_native_height;
     }
-  else if (new_text_lines != old_text_lines)
+  else if (new_text_height != old_text_height)
     calln (Qwindow__pixel_to_total, frame, Qnil);
 
   /* Assign new sizes.  */
-  FRAME_COLS (f) = new_text_cols;
-  FRAME_LINES (f) = new_text_lines;
-  FRAME_TEXT_WIDTH (f) = new_text_width;
-  FRAME_TEXT_HEIGHT (f) = new_text_height;
-  FRAME_PIXEL_WIDTH (f) = new_native_width;
-  FRAME_PIXEL_HEIGHT (f) = new_native_height;
-  FRAME_TOTAL_COLS (f) = FRAME_PIXEL_WIDTH (f);
-  FRAME_TOTAL_LINES (f) = FRAME_PIXEL_HEIGHT (f);
+  FRAME_COLS (f) = new_width;
+  FRAME_LINES (f) = new_text_height;
+  FRAME_TOTAL_LINES (f) = new_native_height;
 
   {
     struct window *w = XWINDOW (FRAME_SELECTED_WINDOW (f));
@@ -932,8 +903,8 @@ adjust_frame_size (struct frame *f, int new_text_width, int new_text_height,
 
     FOR_EACH_FRAME (frames, frame1)
       if (FRAME_PARENT_FRAME (XFRAME (frame1)) == f)
-	keep_ratio (XFRAME (frame1), f, old_native_width, old_native_height,
-		    new_native_width, new_native_height);
+	keep_ratio (XFRAME (frame1), f, old_width, old_native_height,
+		    new_width, new_native_height);
   }
 }
 
@@ -998,10 +969,8 @@ make_frame (bool mini_p)
 
   /* 80/25 is arbitrary, just so that there is "something there."
      Correct size will be set up later with adjust_frame_size.  */
-  FRAME_COLS (f) = FRAME_TOTAL_COLS (f) = rw->total_cols = 80;
-  FRAME_TEXT_WIDTH (f) = FRAME_PIXEL_WIDTH (f) = rw->pixel_width = 80;
+  FRAME_COLS (f) = rw->total_cols = rw->pixel_width = 80;
   FRAME_LINES (f) = FRAME_TOTAL_LINES (f) = 25;
-  FRAME_TEXT_HEIGHT (f) = FRAME_PIXEL_HEIGHT (f) = 25;
 
   rw->total_lines = FRAME_LINES (f) - (mini_p ? 1 : 0);
   rw->pixel_height = rw->total_lines;
@@ -1279,10 +1248,6 @@ make_terminal_frame (struct terminal *terminal, Lisp_Object parent,
   FRAME_TAB_BAR_LINES (f) = NILP (Vtab_bar_mode) ? 0 : 1;
   FRAME_LINES (f) = FRAME_LINES (f) - FRAME_MENU_BAR_LINES (f)
     - FRAME_TAB_BAR_LINES (f);
-  FRAME_MENU_BAR_HEIGHT (f) = FRAME_MENU_BAR_LINES (f);
-  FRAME_TAB_BAR_HEIGHT (f) = FRAME_TAB_BAR_LINES (f);
-  FRAME_TEXT_HEIGHT (f) = FRAME_TEXT_HEIGHT (f) - FRAME_MENU_BAR_HEIGHT (f)
-    - FRAME_TAB_BAR_HEIGHT (f);
 
   return f;
 }
@@ -1324,8 +1289,8 @@ tty_child_pos_param (struct frame *f, Lisp_Object key,
 
       if (EQ (val, Qminus))
 	pos = (EQ (key, Qtop)
-	       ? p->pixel_height - size
-	       : p->pixel_width - size);
+	       ? FRAME_TOTAL_LINES (p) - size
+	       : FRAME_COLS (p) - size);
       else if (TYPE_RANGED_FIXNUMP (int, val))
 	{
 	  pos = XFIXNUM (val);
@@ -1333,8 +1298,8 @@ tty_child_pos_param (struct frame *f, Lisp_Object key,
 	  if (pos < 0)
 	    /* Handle negative value. */
 	    pos = (EQ (key, Qtop)
-		   ? p->pixel_height - size + pos
-		   : p->pixel_width - size + pos);
+		   ? FRAME_TOTAL_LINES (p) - size + pos
+		   : FRAME_COLS (p) - size + pos);
 	}
       else if (CONSP (val) && EQ (XCAR (val), Qplus)
 	       && CONSP (XCDR (val))
@@ -1344,8 +1309,8 @@ tty_child_pos_param (struct frame *f, Lisp_Object key,
 	       && CONSP (XCDR (val))
 	       && RANGED_FIXNUMP (-INT_MAX, XCAR (XCDR (val)), INT_MAX))
 	pos = (EQ (key, Qtop)
-	       ? p->pixel_height - size - XFIXNUM (XCAR (XCDR (val)))
-	       : p->pixel_width - size - XFIXNUM (XCAR (XCDR (val))));
+	       ? FRAME_TOTAL_LINES (p) - size - XFIXNUM (XCAR (XCDR (val)))
+	       : FRAME_COLS (p) - size - XFIXNUM (XCAR (XCDR (val))));
     }
 
   return pos;
@@ -1375,7 +1340,7 @@ tty_child_size_param (struct frame *child, Lisp_Object key,
 	  eassert (parent);	/* the caller ensures this, but... */
 	  if (parent)
 	    {
-	      int sz = (EQ (key, Qwidth) ? FRAME_TOTAL_COLS (parent)
+	      int sz = (EQ (key, Qwidth) ? FRAME_COLS (parent)
 			: FRAME_TOTAL_LINES (parent));
 	      val = make_fixnum (XFLOAT_DATA (val) * sz);
 	    }
@@ -1394,7 +1359,7 @@ static void
 tty_child_frame_rect (struct frame *f, Lisp_Object params,
 		      int *x, int *y, int *w, int *h)
 {
-  *w = tty_child_size_param (f, Qwidth, params, FRAME_TOTAL_COLS (f));
+  *w = tty_child_size_param (f, Qwidth, params, FRAME_COLS (f));
   *h = tty_child_size_param (f, Qheight, params, FRAME_TOTAL_LINES (f));
   *x = tty_child_pos_param (f, Qleft, params, 0, *w);
   *y = tty_child_pos_param (f, Qtop, params, 0, *h);
@@ -2597,8 +2562,8 @@ frame_internal_border_part (struct frame *f, int x, int y)
   /* Decorated tty child frames have a border of one cell.  */
   int border = (is_tty_child_frame (f) && !FRAME_UNDECORATED (f)) ? 1 : 0;
   int offset = 1;
-  int width = FRAME_PIXEL_WIDTH (f);
-  int height = FRAME_PIXEL_HEIGHT (f);
+  int width = FRAME_COLS (f);
+  int height = FRAME_TOTAL_LINES (f);
   enum internal_border_part part = INTERNAL_BORDER_NONE;
 
   if (offset < x && x < width - offset)
@@ -3711,8 +3676,8 @@ list, but are otherwise ignored.  */)
 
       if (is_tty_child_frame (f))
 	{
-	  int w = tty_child_size_param (f, Qwidth, params, f->total_cols);
-	  int h = tty_child_size_param (f, Qheight, params, f->total_lines);
+	  int w = tty_child_size_param (f, Qwidth, params, FRAME_COLS (f));
+	  int h = tty_child_size_param (f, Qheight, params, FRAME_TOTAL_LINES (f));
 	  int x = tty_child_pos_param (f, Qleft, params, f->left_pos, w);
 	  int y = tty_child_pos_param (f, Qtop, params, f->top_pos, h);
 
@@ -3723,7 +3688,7 @@ list, but are otherwise ignored.  */)
 	      SET_FRAME_GARBAGED (root_frame (f));
 	    }
 
-	  if (w != f->total_cols || h != f->total_lines)
+	  if (w != FRAME_COLS (f) || h != FRAME_TOTAL_LINES (f))
 	    change_frame_size (f, w, h, false, false, false);
 
 	  Lisp_Object visible = Fassq (Qvisibility, params);
@@ -3782,7 +3747,7 @@ frame, see `frame-text-width' instead.  */)
 {
   struct frame *f = decode_any_frame (frame);
 
-    return make_fixnum (FRAME_TOTAL_COLS (f));
+    return make_fixnum (FRAME_COLS (f));
 }
 
 DEFUN ("frame-native-height", Fframe_native_height,
@@ -3839,7 +3804,7 @@ DEFUN ("frame-total-cols", Fframe_total_cols, Sframe_total_cols, 0, 1, 0,
        doc: /* Return number of total columns of FRAME.  */)
   (Lisp_Object frame)
 {
-  return make_fixnum (FRAME_TOTAL_COLS (decode_any_frame (frame)));
+  return make_fixnum (FRAME_COLS (decode_any_frame (frame)));
 }
 
 DEFUN ("frame-total-lines", Fframe_total_lines, Sframe_total_lines, 0, 1, 0,
@@ -3853,14 +3818,14 @@ DEFUN ("frame-text-width", Fframe_text_width, Sframe_text_width, 0, 1, 0,
        doc: /* Return text area width of FRAME in pixels.  */)
   (Lisp_Object frame)
 {
-  return make_fixnum (FRAME_TEXT_WIDTH (decode_any_frame (frame)));
+  return make_fixnum (FRAME_COLS (decode_any_frame (frame)));
 }
 
 DEFUN ("frame-text-height", Fframe_text_height, Sframe_text_height, 0, 1, 0,
        doc: /* Return text area height of FRAME in pixels.  */)
   (Lisp_Object frame)
 {
-  return make_fixnum (FRAME_TEXT_HEIGHT (decode_any_frame (frame)));
+  return make_fixnum (FRAME_LINES (decode_any_frame (frame)));
 }
 
 DEFUN ("frame-scroll-bar-width", Fscroll_bar_width, Sscroll_bar_width, 0, 1, 0,
@@ -3962,9 +3927,9 @@ currently selected frame will be set to this height.  */)
 
   if (is_tty_frame (f)
       && (FRAME_PARENT_FRAME (f)
-	  || (!NILP (pretend) && text_height <= FRAME_TEXT_HEIGHT (f))))
+	  || (!NILP (pretend) && text_height <= FRAME_LINES (f))))
     adjust_frame_size
-      (f, FRAME_TEXT_WIDTH (f), text_height, 1, !NILP (pretend), Qheight);
+      (f, FRAME_COLS (f), text_height, 1, !NILP (pretend), Qheight);
   else
     error ("Cannot set height of tty root frame");
 
@@ -3994,9 +3959,9 @@ currently selected frame will be set to this width.  */)
 
   if (is_tty_frame (f)
       && (FRAME_PARENT_FRAME (f)
-	  || (!NILP (pretend) && text_width <= FRAME_TEXT_WIDTH (f))))
+	  || (!NILP (pretend) && text_width <= FRAME_COLS (f))))
     adjust_frame_size
-      (f, text_width, FRAME_TEXT_HEIGHT (f), 1, !NILP (pretend), Qwidth);
+      (f, text_width, FRAME_LINES (f), 1, !NILP (pretend), Qwidth);
   else
     error ("Cannot set width of tty root frame");
 

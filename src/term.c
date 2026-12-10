@@ -2881,16 +2881,16 @@ tty_frame_at (int x, int y, int *cx, int *cy)
 
       if (!FRAME_UNDECORATED (f) && FRAME_PARENT_FRAME (f))
 	{
-	  if (fy - 1 <= y && y <= fy + f->pixel_height + 1)
+	  if (fy - 1 <= y && y <= fy + FRAME_TOTAL_LINES (f) + 1)
 	    {
 	      if (fx == x + 1)
 		{
 		  *cx = -1;
 		  on_border = true;
 		}
-	      else if (fx + f->pixel_width == x)
+	      else if (fx + FRAME_COLS (f) == x)
 		{
-		  *cx = f->pixel_width;
+		  *cx = FRAME_COLS (f);
 		  on_border = true;
 		}
 
@@ -2902,16 +2902,16 @@ tty_frame_at (int x, int y, int *cx, int *cy)
 		}
 	    }
 
-	  if (fx - 1 <= x && x <= fx + f->pixel_width + 1)
+	  if (fx - 1 <= x && x <= fx + FRAME_COLS (f) + 1)
 	    {
 	      if (fy == y + 1)
 		{
 		  *cy = -1;
 		  on_border = true;
 		}
-	      else if (fy + f->pixel_height == y)
+	      else if (fy + FRAME_TOTAL_LINES (f) == y)
 		{
-		  *cy = f->pixel_height;
+		  *cy = FRAME_TOTAL_LINES (f);
 		  on_border = true;
 		}
 
@@ -2924,16 +2924,16 @@ tty_frame_at (int x, int y, int *cx, int *cy)
 	    }
 
 
-	  if ((fx <= x && x <= fx + f->pixel_width)
-	      && (fy <= y && y <= fy + f->pixel_height))
+	  if ((fx <= x && x <= fx + FRAME_COLS (f))
+	      && (fy <= y && y <= fy + FRAME_TOTAL_LINES (f)))
 	    {
 	      child_xy (XFRAME (frame), x, y, cx, cy);
 
 	      return frame;
 	    }
 	}
-      else if ((fx <= x && x <= fx + f->pixel_width)
-	       && (fy <= y && y <= fy + f->pixel_height))
+      else if ((fx <= x && x <= fx + FRAME_COLS (f))
+	       && (fy <= y && y <= fy + FRAME_TOTAL_LINES (f)))
 	{
 	  child_xy (XFRAME (frame), x, y, cx, cy);
 
@@ -4216,8 +4216,8 @@ tty_menu_show (struct frame *f, int x, int y, int menuflags,
   maxlines = max (maxlines, lines);
 
   /* All set and ready to fly.  */
-  dispwidth = f->text_cols;
-  dispheight = f->text_lines;
+  dispwidth = FRAME_COLS (f);
+  dispheight = FRAME_LINES (f);
   x = min (x, dispwidth);
   y = min (y, dispheight);
   x = max (x, 1);
@@ -5240,8 +5240,8 @@ tty_frame_geometry (Lisp_Object frame, Lisp_Object attribute)
   if (FRAME_INITIAL_P (f) || !FRAME_TTY (f))
     return Qnil;
 
-  int native_width = f->pixel_width;
-  int native_height = f->pixel_height;
+  int native_width = FRAME_COLS (f);
+  int native_height = FRAME_TOTAL_LINES (f);
 
   eassert (FRAME_PARENT_FRAME (f) || (f->left_pos == 0 && f->top_pos == 0));
   int outer_left = f->left_pos;
@@ -5260,11 +5260,11 @@ tty_frame_geometry (Lisp_Object frame, Lisp_Object attribute)
   int inner_right = native_right;
   int inner_bottom = native_bottom;
 
-  int menu_bar_height = FRAME_MENU_BAR_HEIGHT (f);
+  int menu_bar_height = FRAME_MENU_BAR_LINES (f);
   inner_top += menu_bar_height;
   int menu_bar_width = menu_bar_height ? native_width : 0;
 
-  int tab_bar_height = FRAME_TAB_BAR_HEIGHT (f);
+  int tab_bar_height = FRAME_TAB_BAR_LINES (f);
   int tab_bar_width = tab_bar_height ? native_width : 0;
   inner_top += tab_bar_height;
 

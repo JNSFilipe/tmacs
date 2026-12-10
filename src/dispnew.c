@@ -1890,7 +1890,7 @@ adjust_frame_glyphs_for_frame_redisplay (struct frame *f)
       /* Size of frame matrices must equal size of frame.  Note
 	 that we are called for X frames with window widths NOT equal
 	 to the frame width (from CHANGE_FRAME_SIZE_1).  */
-      if (matrix_dim.width != FRAME_TOTAL_COLS (f)
+      if (matrix_dim.width != FRAME_COLS (f)
 	  || matrix_dim.height != FRAME_TOTAL_LINES (f))
 	{
 	  /* We have reallocated the frame's glyph pools, but didn't
@@ -1906,7 +1906,7 @@ adjust_frame_glyphs_for_frame_redisplay (struct frame *f)
 	  return;
 	}
 
-      eassert (matrix_dim.width == FRAME_TOTAL_COLS (f)
+      eassert (matrix_dim.width == FRAME_COLS (f)
 	       && matrix_dim.height == FRAME_TOTAL_LINES (f));
 
       /* Pointers to glyph memory in glyph rows are exchanged during
@@ -2949,7 +2949,7 @@ frame_rect_abs (struct frame *f)
 {
   int x, y;
   root_xy (f, 0, 0, &x, &y);
-  return (struct rect) { x, y, f->total_cols, f->total_lines };
+  return (struct rect) { x, y, FRAME_COLS (f), FRAME_TOTAL_LINES (f) };
 }
 
 int
@@ -4035,7 +4035,7 @@ count_match (struct glyph *str1, struct glyph *end1, struct glyph *str2, struct 
 
 /* Char insertion/deletion cost vector, from term.c */
 
-#define char_ins_del_cost(f) (&char_ins_del_vector[FRAME_TOTAL_COLS (f)])
+#define char_ins_del_cost(f) (&char_ins_del_vector[FRAME_COLS (f)])
 
 /* Perform a frame-based update on line VPOS in frame FRAME.  */
 
@@ -4114,10 +4114,10 @@ write_row (struct frame *f, int vpos, bool updating_menu_p)
       /* Don't call clear_end_of_line if we already wrote the whole
 	 line.  The cursor will not be at the right margin in that
 	 case but in the line below.  */
-      if (nlen < FRAME_TOTAL_COLS (f))
+      if (nlen < FRAME_COLS (f))
 	{
 	  cursor_to (f, vpos, nlen);
-          clear_end_of_line (f, FRAME_TOTAL_COLS (f));
+          clear_end_of_line (f, FRAME_COLS (f));
 	}
       else
 	/* Make sure we are in the right row, otherwise cursor movement
@@ -4284,7 +4284,7 @@ write_row (struct frame *f, int vpos, bool updating_menu_p)
 	     no need to do clear-to-eol at the end of this function
 	     (and it would not be safe, since cursor is not going to
 	     be "at the margin" after the text is done).  */
-	  if (nlen == FRAME_TOTAL_COLS (f))
+	  if (nlen == FRAME_COLS (f))
 	    olen = 0;
 
 	  /* Function write_glyphs is prepared to do nothing
@@ -4744,11 +4744,11 @@ change_frame_size_1 (struct frame *f, int new_width, int new_height,
       if (CONSP (frame_size_history)
 	  && ((new_width != f->new_width
 	       || new_height != f->new_height
-	       || new_width != FRAME_PIXEL_WIDTH (f)
-	       || new_height != FRAME_PIXEL_HEIGHT (f))))
+	       || new_width != FRAME_COLS (f)
+	       || new_height != FRAME_TOTAL_LINES (f))))
 	frame_size_history_extra
 	  (f, build_string ("change_frame_size_1, delayed"),
-	   FRAME_PIXEL_WIDTH (f), FRAME_PIXEL_HEIGHT (f),
+	   FRAME_COLS (f), FRAME_TOTAL_LINES (f),
 	   new_width, new_height, f->new_width, f->new_height);
 
       /* We can't deal with the change now, queue it for later.  */
@@ -4768,8 +4768,8 @@ change_frame_size_1 (struct frame *f, int new_width, int new_height,
       /* adjust_frame_size wants its arguments in terms of text_width
 	 and text_height, so convert them here.  For pathologically
 	 small frames, the resulting values may be negative though.  */
-      adjust_frame_size (f, FRAME_PIXEL_TO_TEXT_WIDTH (f, new_width),
-			 FRAME_PIXEL_TO_TEXT_HEIGHT (f, new_height), 5,
+      adjust_frame_size (f, new_width,
+			 new_height - FRAME_TOP_MARGIN (f), 5,
 			 pretend, Qchange_frame_size);
     }
 }
@@ -5328,7 +5328,7 @@ init_display_interactive (void)
 
   {
     struct frame *sf = SELECTED_FRAME ();
-    int width = FRAME_TOTAL_COLS (sf);
+    int width = FRAME_COLS (sf);
     int height = FRAME_TOTAL_LINES (sf);
     int area;
 

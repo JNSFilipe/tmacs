@@ -28684,7 +28684,7 @@ init_xdisp (void)
       r->pixel_top = r->top_line;
       r->total_cols = FRAME_COLS (f);
       r->pixel_width = r->total_cols;
-      r->total_lines = FRAME_TOTAL_LINES (f) - 1 - FRAME_MARGINS (f);
+      r->total_lines = FRAME_TOTAL_LINES (f) - 1 - FRAME_TOP_MARGIN (f);
       r->pixel_height = r->total_lines;
 
       m->top_line = FRAME_TOTAL_LINES (f) - 1;

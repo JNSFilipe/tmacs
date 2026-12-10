@@ -796,8 +796,8 @@ check_image_size (struct frame *f, int width, int height)
 	{
 	  int cell_width, cell_height;
 	  frame_cell_pixel_size (f, &cell_width, &cell_height);
-	  w = FRAME_PIXEL_WIDTH (f) * cell_width;
-	  h = FRAME_PIXEL_HEIGHT (f) * cell_height;
+	  w = FRAME_COLS (f) * cell_width;
+	  h = FRAME_TOTAL_LINES (f) * cell_height;
 	}
       else
 	w = h = 1024;  /* Arbitrary size for unknown frame. */

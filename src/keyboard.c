@@ -4765,8 +4765,8 @@ make_lispy_tty_position (struct frame *r, int mx, int my,
 
       int left = f->left_pos;
       int top = f->top_pos;
-      int right = left + f->pixel_width;
-      int bottom = top + f->pixel_height;
+      int right = left + FRAME_COLS (f);
+      int bottom = top + FRAME_TOTAL_LINES (f);
 
       if (root_frame (f) == r && f != r
 	  && !FRAME_UNDECORATED (f)
@@ -4782,7 +4782,7 @@ make_lispy_tty_position (struct frame *r, int mx, int my,
 	  else if (right == mx && my >= top && my <= bottom)
 	    {
 	      side = ON_RIGHT;
-	      ix = f->pixel_width;
+	      ix = FRAME_COLS (f);
 	      iy = my - top + 1;
 	      break;
 	    }
@@ -4797,7 +4797,7 @@ make_lispy_tty_position (struct frame *r, int mx, int my,
 	    {
 	      side = ON_BOTTOM;
 	      ix = mx - left + 1;
-	      iy = f->pixel_height;
+	      iy = FRAME_TOTAL_LINES (f);
 	      break;
 	    }
 	}
