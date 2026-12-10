@@ -821,14 +821,8 @@ extern bool window_wants_mode_line (struct window *);
 extern bool window_wants_header_line (struct window *);
 extern bool window_wants_tab_line (struct window *);
 extern int window_internal_height (struct window *);
-enum window_body_unit
-  {
-    WINDOW_BODY_IN_CANONICAL_CHARS,
-    WINDOW_BODY_IN_PIXELS,
-    WINDOW_BODY_IN_REMAPPED_CHARS
-  };
-extern int window_body_width (struct window *w, enum window_body_unit);
-extern int window_body_height (struct window *w, enum window_body_unit);
+extern int window_body_width (struct window *w);
+extern int window_body_height (struct window *w);
 enum margin_unit { MARGIN_IN_LINES, MARGIN_IN_PIXELS };
 extern int window_scroll_margin (struct window *, enum margin_unit);
 extern void temp_output_buffer_show (Lisp_Object);

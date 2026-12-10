@@ -1004,21 +1004,10 @@ WINDOW must be a valid window and defaults to the selected one.  */)
   return make_fixnum (decode_valid_window (window)->top_line);
 }
 
-static enum window_body_unit
-window_body_unit_from_symbol (Lisp_Object unit)
-{
-  return
-    EQ (unit, Qremap)
-    ? WINDOW_BODY_IN_REMAPPED_CHARS
-    : (NILP (unit)
-       ? WINDOW_BODY_IN_CANONICAL_CHARS
-       : WINDOW_BODY_IN_PIXELS);
-}
-
 /* Return the number of lines/pixels of W's body.  Don't count any mode
    or header line or horizontal divider of W.  */
 int
-window_body_height (struct window *w, enum window_body_unit pixelwise)
+window_body_height (struct window *w)
 {
   /* On text terminals, pixels, canonical characters and remapped
      characters are all one line high.  */
@@ -1035,7 +1024,7 @@ window_body_height (struct window *w, enum window_body_unit pixelwise)
    occupied by the divider/vertical bar separating W from its right
    sibling or margins.  */
 int
-window_body_width (struct window *w, enum window_body_unit pixelwise)
+window_body_width (struct window *w)
 {
   /* On text terminals, pixels, canonical characters and remapped
      characters are all one column wide.  */
@@ -1068,9 +1057,7 @@ continuation glyph.
 Also see `window-max-chars-per-line'.  */)
   (Lisp_Object window, Lisp_Object pixelwise)
 {
-  return (make_fixnum
-	  (window_body_width (decode_live_window (window),
-			      window_body_unit_from_symbol (pixelwise))));
+  return make_fixnum (window_body_width (decode_live_window (window)));
 }
 
 DEFUN ("window-body-height", Fwindow_body_height, Swindow_body_height, 0, 2, 0,
@@ -1088,9 +1075,7 @@ character height.  For any other non-nil value, return the height in
 pixels.  */)
   (Lisp_Object window, Lisp_Object pixelwise)
 {
-  return (make_fixnum
-	  (window_body_height (decode_live_window (window),
-			       window_body_unit_from_symbol (pixelwise))));
+  return make_fixnum (window_body_height (decode_live_window (window)));
 }
 
 DEFUN ("window-old-body-pixel-width",
@@ -1949,7 +1934,7 @@ though when run from an idle timer with a delay of zero seconds.  */)
   int max_y = NILP (body) ? WINDOW_PIXEL_HEIGHT (w) : window_text_bottom_y (w);
   Lisp_Object rows = Qnil;
   int window_width = NILP (body)
-    ? w->pixel_width : window_body_width (w, WINDOW_BODY_IN_PIXELS);
+    ? w->pixel_width : window_body_width (w);
   int tab_line_height = WINDOW_TAB_LINE_HEIGHT (w);
   int header_line_height = WINDOW_HEADER_LINE_HEIGHT (w);
   int subtract = NILP (body) ? 0 : (tab_line_height + header_line_height);
@@ -3626,10 +3611,8 @@ window_change_record_windows (Lisp_Object window, int stamp, ptrdiff_t number)
 	  wset_old_buffer (w, w->contents);
 	  w->old_pixel_width = w->pixel_width;
 	  w->old_pixel_height = w->pixel_height;
-	  w->old_body_pixel_width
-	    = window_body_width (w, WINDOW_BODY_IN_PIXELS);
-	  w->old_body_pixel_height
-	    = window_body_height (w, WINDOW_BODY_IN_PIXELS);
+	  w->old_body_pixel_width = window_body_width (w);
+	  w->old_body_pixel_height = window_body_height (w);
 	}
 
       w = NILP (w->next) ? 0 : XWINDOW (w->next);
@@ -3886,10 +3869,8 @@ run_window_change_functions (void)
 	     && (window_buffer_change
 		 || w->pixel_width != w->old_pixel_width
 		 || w->pixel_height != w->old_pixel_height
-		 || (window_body_width (w, WINDOW_BODY_IN_PIXELS)
-		     != w->old_body_pixel_width)
-		 || (window_body_height (w, WINDOW_BODY_IN_PIXELS)
-		     != w->old_body_pixel_height)));
+		 || window_body_width (w) != w->old_body_pixel_width
+		 || window_body_height (w) != w->old_body_pixel_height));
 
 	  /* The following two are needed when running the default
 	     values for this frame below.  */
@@ -4711,8 +4692,7 @@ resize_frame_windows (struct frame *f, int size, bool horflag)
   Lisp_Object mini = f->minibuffer_window;
   struct window *m = WINDOWP (mini) ? XWINDOW (mini) : NULL;
   int mini_height = ((FRAME_HAS_MINIBUF_P (f) && !FRAME_MINIBUF_ONLY_P (f))
-		     ? (1 + m->pixel_height
-			- window_body_height (m, WINDOW_BODY_IN_PIXELS))
+		     ? 1 + m->pixel_height - window_body_height (m)
 		     : 0);
 
   new_size = max (horflag ? size : size - mini_height, 1);
@@ -5554,7 +5534,7 @@ void
 grow_mini_window (struct window *w, int delta)
 {
   struct frame *f = XFRAME (w->frame);
-  int old_height = window_body_height (w, WINDOW_BODY_IN_PIXELS);
+  int old_height = window_body_height (w);
   int min_height = 1;
 
   eassert (MINI_WINDOW_P (w));
@@ -5582,7 +5562,7 @@ grow_mini_window (struct window *w, int delta)
 	  && window_resize_check (r, false))
 	resize_mini_window_apply (w, -XFIXNUM (grow));
     }
-  FRAME_WINDOWS_FROZEN (f) = window_body_height (w, WINDOW_BODY_IN_PIXELS) > 1;
+  FRAME_WINDOWS_FROZEN (f) = window_body_height (w) > 1;
 }
 
 /**
@@ -5595,7 +5575,7 @@ void
 shrink_mini_window (struct window *w)
 {
   struct frame *f = XFRAME (w->frame);
-  int delta = window_body_height (w, WINDOW_BODY_IN_PIXELS) - 1;
+  int delta = window_body_height (w) - 1;
 
   eassert (MINI_WINDOW_P (w));
 
@@ -5616,7 +5596,7 @@ shrink_mini_window (struct window *w)
        bar.  */
     grow_mini_window (w, -delta);
 
-  FRAME_WINDOWS_FROZEN (f) = window_body_height (w, WINDOW_BODY_IN_PIXELS) > 1;
+  FRAME_WINDOWS_FROZEN (f) = window_body_height (w) > 1;
 }
 
 DEFUN ("resize-mini-window-internal", Fresize_mini_window_internal,
@@ -6291,7 +6271,7 @@ by this function.  This happens in an interactive call.  */)
   struct window *w = XWINDOW (selected_window);
   EMACS_INT requested_arg =
     (NILP (arg)
-     ? window_body_width (w, WINDOW_BODY_IN_CANONICAL_CHARS) - 2
+     ? window_body_width (w) - 2
      : XFIXNUM (Fprefix_numeric_value (arg)));
   Lisp_Object result = set_window_hscroll (w, w->hscroll + requested_arg);
 
@@ -6317,7 +6297,7 @@ by this function.  This happens in an interactive call.  */)
   struct window *w = XWINDOW (selected_window);
   EMACS_INT requested_arg =
     (NILP (arg)
-     ? window_body_width (w, WINDOW_BODY_IN_CANONICAL_CHARS) - 2
+     ? window_body_width (w) - 2
      : XFIXNUM (Fprefix_numeric_value (arg)));
   Lisp_Object result = set_window_hscroll (w, w->hscroll - requested_arg);
 

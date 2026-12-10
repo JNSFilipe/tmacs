@@ -2797,14 +2797,14 @@ get_narrowed_width (struct window *w)
 {
   /* Only one font size is used, so we can use a small factor.
      Subtract 1 from the width for the '\' line wrapping character.  */
-  int width = window_body_width (w, WINDOW_BODY_IN_CANONICAL_CHARS) - 1;
+  int width = window_body_width (w) - 1;
   return 2 * max (1, width);
 }
 
 static int
 get_narrowed_len (struct window *w)
 {
-  int height = window_body_height (w, WINDOW_BODY_IN_CANONICAL_CHARS);
+  int height = window_body_height (w);
   return get_narrowed_width (w) * max (1, height);
 }
 

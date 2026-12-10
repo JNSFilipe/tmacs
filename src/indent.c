@@ -1344,7 +1344,7 @@ compute_motion (ptrdiff_t from, ptrdiff_t frombyte, EMACS_INT fromvpos,
   /* Negative width means use all available text columns.  */
   if (width < 0)
     {
-      width = window_body_width (win, WINDOW_BODY_IN_CANONICAL_CHARS);
+      width = window_body_width (win);
       /* We must make room for continuation marks if we don't have fringes.  */
 	width -= 1;
     }
@@ -1950,9 +1950,7 @@ visible section of the buffer, and pass LINE and COL as TOPOS.  */)
 			 ? window_internal_height (w)
 			 : XFIXNUM (XCDR (topos))),
 			(NILP (topos)
-			 ? (window_body_width (w, WINDOW_BODY_IN_CANONICAL_CHARS)
-			    - (
-			       1))
+			 ? window_body_width (w) - 1
 			 : XFIXNUM (XCAR (topos))),
 			(NILP (width) ? -1 : XFIXNUM (width)),
 			hscroll, tab_offset, w);
