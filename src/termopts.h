@@ -23,7 +23,8 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 /* Nonzero means use interrupt-driven input.  */
 extern bool interrupt_input;
 
-/* Nonzero while interrupts are temporarily deferred during redisplay.  */
+/* Nonzero while input notifications are deferred, for instance during
+   redisplay.  */
 extern bool interrupts_deferred;
 
 #endif /* EMACS_TERMOPTS_H */

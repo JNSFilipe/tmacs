@@ -2455,9 +2455,8 @@ shut_down_emacs (int sig, Lisp_Object stuff)
 
   unlock_all_files ();
 
-  /* There is a tendency for a SIGIO signal to arrive within exit,
-     and cause a SIGHUP because the input descriptor is already closed.  */
-  unrequest_sigio ();
+  /* Don't let input arriving within exit be reported.  */
+  defer_input_notification ();
 
   /* Do this only if terminating normally, we want glyph matrices
      etc. in a core dump.  */

@@ -2638,11 +2638,13 @@ int image_background_transparent (struct image *, struct frame *,
 
 void get_tty_size (int, int *, int *);
 void get_tty_cell_size (int, int *, int *);
-void request_sigio (void);
-void unrequest_sigio (void);
+void watch_input_fd (int);
+void unwatch_input_fd (int);
+void rearm_input_notification (int);
+void allow_input_notification (void);
+void defer_input_notification (void);
 bool tabs_safe_p (int);
 void init_baud_rate (int);
-void init_sigio (int);
 
 /* Defined in xfaces.c.  */
 

@@ -4867,12 +4867,10 @@ when TERMINAL is nil.  */)
 	}
       out = tty->output;
     }
-  /* STRING might be very long, in which case fwrite could be
-     interrupted by SIGIO.  So we temporarily block SIGIO.  */
-  unrequest_sigio ();
+  defer_input_notification ();
   fwrite (SDATA (string), 1, SBYTES (string), out);
   fflush (out);
-  request_sigio ();
+  allow_input_notification ();
   unblock_input ();
   return Qnil;
 }

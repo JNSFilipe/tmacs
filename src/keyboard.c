@@ -311,11 +311,13 @@ unsigned timers_run;
    happens.  */
 struct timespec *input_available_clear_time;
 
-/* True means use SIGIO interrupts; false means use CBREAK mode.
+/* True means learn about terminal input as it arrives (see
+   watch_input_fd); false means use CBREAK mode.
    Default is true if INTERRUPT_INPUT is defined.  */
 bool interrupt_input;
 
-/* Nonzero while interrupts are temporarily deferred during redisplay.  */
+/* Nonzero while input notifications are deferred, for instance during
+   redisplay.  */
 bool interrupts_deferred;
 
 /* The time when Emacs started being idle.  */
@@ -3565,7 +3567,7 @@ kbd_buffer_store_buffered_event (union buffered_input_event *event,
           /* Don't read keyboard input until we have processed kbd_buffer.
              This happens when pasting text longer than KBD_BUFFER_SIZE/2.  */
           hold_keyboard_input ();
-          unrequest_sigio ();
+          defer_input_notification ();
         }
     }
 
@@ -3719,7 +3721,8 @@ kbd_buffer_get_event (KBOARD **kbp,
       /* Start reading input again because we have processed enough to
          be able to accept new events again.  */
       unhold_keyboard_input ();
-      request_sigio ();
+      allow_input_notification ();
+      rearm_input_notification (-1);
     }
 
 #if !defined HAVE_DBUS && !defined USE_FILE_NOTIFY && !defined THREADS_ENABLED
@@ -6918,6 +6921,8 @@ tty_read_avail_input (struct terminal *terminal,
       if (gpm == 0)
 	/* Presumably the GPM daemon has closed the connection.  */
 	close_gpm (fd);
+      else
+	rearm_input_notification (fd);
       if (nread)
 	  return nread;
   }
@@ -6933,7 +6938,10 @@ tty_read_avail_input (struct terminal *terminal,
         n_to_read = 0;
     }
   if (n_to_read == 0)
-    return 0;
+    {
+      rearm_input_notification (fileno (tty->input));
+      return 0;
+    }
   if (n_to_read > sizeof cbuf - tty->carryover_len)
     n_to_read = sizeof cbuf - tty->carryover_len;
 

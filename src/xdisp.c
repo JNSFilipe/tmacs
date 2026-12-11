@@ -14173,11 +14173,10 @@ redisplay_internal (void)
 		      && garbaged_frame_retries++ < MAX_GARBAGED_FRAME_RETRIES)
                     goto retry;
 
-		  /* Prevent various kinds of signals during display
-		     update.  stdio is not robust about handling
-		     signals, which can cause an apparent I/O error.  */
+		  /* Defer input notifications and window size changes
+		     during display update.  */
 		  if (interrupt_input)
-		    unrequest_sigio ();
+		    defer_input_notification ();
 
 		  update_frame (f, false);
 		  /* If update_frame set the frame's garbaged flag, we
@@ -14258,11 +14257,10 @@ redisplay_internal (void)
 	 pending that reference the faces we computed and cached.  */
       inhibit_free_realized_faces = true;
 
-      /* Prevent various kinds of signals during display update.
-	 stdio is not robust about handling signals,
-	 which can cause an apparent I/O error.  */
+      /* Defer input notifications and window size changes during
+	 display update.  */
       if (interrupt_input)
-	unrequest_sigio ();
+	defer_input_notification ();
 
       if (frame_redisplay_p (sf))
 	{
@@ -14325,12 +14323,9 @@ redisplay_internal (void)
   update_mode_lines = 0;
   windows_or_buffers_changed = 0;
 
-  /* Start SIGIO interrupts coming again.  Having them off during the
-     code above makes it less likely one will discard output, but not
-     impossible, since there might be stuff in the system buffer here.
-     But it is much hairier to try to do anything about that.  */
+  /* Start input notifications coming again.  */
   if (interrupt_input)
-    request_sigio ();
+    allow_input_notification ();
 
   /* If a frame has become visible which was not before, redisplay
      again, so that we display it.  Expose events for such a frame
@@ -14379,7 +14374,7 @@ redisplay_internal (void)
 
  end_of_redisplay:
   if (interrupt_input && interrupts_deferred)
-    request_sigio ();
+    allow_input_notification ();
 
   /* We're done with this redisplay cycle, so reset the tick count in
      preparation for the next redisplay cycle.  */

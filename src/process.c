@@ -503,6 +503,16 @@ add_process_read_fd (int fd)
   fd_callback_info[fd].flags |= PROCESS_FD;
 }
 
+/* Like add_read_fd, but FD does not give keyboard input, so wait for
+   it even when not waiting for keyboard input.  */
+
+void
+add_non_keyboard_read_fd (int fd, fd_callback func, void *data)
+{
+  add_read_fd (fd, func, data);
+  fd_callback_info[fd].flags &= ~KEYBOARD_FD;
+}
+
 /* Stop monitoring file descriptor FD for when read is possible.  */
 
 void
@@ -7946,9 +7956,7 @@ keyboard_bit_set (fd_set *mask)
 void
 add_timer_wait_descriptor (int fd)
 {
-  eassert (0 <= fd && fd < FD_SETSIZE);
-  add_read_fd (fd, timerfd_callback, NULL);
-  fd_callback_info[fd].flags &= ~KEYBOARD_FD;
+  add_non_keyboard_read_fd (fd, timerfd_callback, NULL);
 }
 
 #endif /* HAVE_TIMERFD */

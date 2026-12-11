@@ -32,6 +32,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 #include <c-ctype.h>
 #include <close-stream.h>
+#include <ignore-value.h>
 #include <pathmax.h>
 
 #include "lisp.h"
@@ -81,6 +82,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include <sys/param.h>
 #include <sys/file.h>
 #include <fcntl.h>
+#include <pthread.h>
 
 #include "syssignal.h"
 #include "systime.h"
@@ -630,26 +632,208 @@ restore_signal_handlers (struct save_signal *saved_handlers)
     }
 }
 
-static int old_fcntl_flags[FD_SETSIZE];
+/* Input notification.
 
-void
-init_sigio (int fd)
-{
-  old_fcntl_flags[fd] = fcntl (fd, F_GETFL, 0) & ~FASYNC;
-  fcntl (fd, F_SETFL, old_fcntl_flags[fd] | FASYNC);
-  interrupts_deferred = 0;
-}
+   When interrupt_input is true, Emacs learns that terminal input has
+   arrived while Lisp code is running from a thread that watches the
+   terminal input descriptors.  When one of them becomes readable, the
+   thread does what a SIGIO handler would: it sets pending_signals, so
+   that the next maybe_quit reads the input, and it wakes up the main
+   loop's pselect through a pipe.
 
-#ifdef F_SETOWN
+   Like SIGIO, the thread reports the arrival of input, not its
+   presence.  After reporting a descriptor, it stops watching it until
+   the main thread has found nothing left to read there and calls
+   rearm_input_notification, and it does not report input that was
+   already waiting when watch_input_fd was called.
+
+   The functions that the main thread calls here only use atomic
+   operations and write, because reset_sys_modes and init_sys_modes
+   can run inside the SIGINT handler.  */
+
+/* The state of each descriptor.  */
+enum { UNWATCHED, ARMED, REPORTED };
+static char watched_fds[FD_SETSIZE];
+
+/* Pipes through which the main thread tells the thread to look at
+   watched_fds again, and the thread wakes up the main thread.  */
+static int watcher_control[2] = { -1, -1 };
+static int watcher_wakeup[2] = { -1, -1 };
+
+/* True if input arrived while notifications were deferred.  */
+static bool input_notification_missed;
+
+/* Tell the watcher thread to look at its descriptors again.  */
 static void
-reset_sigio (int fd)
+poke_input_watcher (void)
 {
-  fcntl (fd, F_SETFL, old_fcntl_flags[fd]);
+  if (0 <= watcher_control[1])
+    ignore_value (write (watcher_control[1], "", 1));
 }
-#endif /* F_SETOWN */
 
+/* Read and discard everything readable from descriptor FD.  */
+static void
+drain_pipe (int fd)
+{
+  char buf[64];
+  while (0 < read (fd, buf, sizeof buf))
+    continue;
+}
+
+/* Tell the main thread that input has arrived.  */
+static void
+notify_input_arrival (void)
+{
+  __atomic_store_n (&pending_signals, true, __ATOMIC_RELEASE);
+  ignore_value (write (watcher_wakeup[1], "", 1));
+}
+
+/* Change the state of descriptor FD from FROM to TO, if it is FROM.
+   Return true if it was.  */
+static bool
+change_watch_state (int fd, char from, char to)
+{
+  return __atomic_compare_exchange_n (&watched_fds[fd], &from, to, false,
+				      __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+static void *
+input_watcher (void *arg)
+{
+  while (true)
+    {
+      /* Use select rather than poll, which does not work on terminal
+	 devices on macOS.  */
+      fd_set fds;
+      FD_ZERO (&fds);
+      FD_SET (watcher_control[0], &fds);
+      int maxfd = watcher_control[0];
+      for (int fd = 0; fd < FD_SETSIZE; fd++)
+	if (__atomic_load_n (&watched_fds[fd], __ATOMIC_ACQUIRE) == ARMED)
+	  {
+	    FD_SET (fd, &fds);
+	    maxfd = max (maxfd, fd);
+	  }
+
+      if (select (maxfd + 1, &fds, NULL, NULL, NULL) < 0)
+	{
+	  /* A descriptor may have been closed after being unwatched;
+	     look at watched_fds again once the main thread has said so.  */
+	  if (errno == EBADF)
+	    {
+	      FD_ZERO (&fds);
+	      FD_SET (watcher_control[0], &fds);
+	      select (watcher_control[0] + 1, &fds, NULL, NULL, NULL);
+	      drain_pipe (watcher_control[0]);
+	    }
+	  continue;
+	}
+
+      if (FD_ISSET (watcher_control[0], &fds))
+	drain_pipe (watcher_control[0]);
+
+      bool arrived = false;
+      for (int fd = 0; fd <= maxfd; fd++)
+	if (fd != watcher_control[0] && FD_ISSET (fd, &fds)
+	    && change_watch_state (fd, ARMED, REPORTED))
+	  arrived = true;
+
+      if (arrived)
+	{
+	  if (__atomic_load_n (&interrupts_deferred, __ATOMIC_ACQUIRE))
+	    __atomic_store_n (&input_notification_missed, true,
+			      __ATOMIC_RELEASE);
+	  else
+	    notify_input_arrival ();
+	}
+    }
+
+  return NULL;
+}
+
+/* Called when the main loop wakes up because of the watcher thread.  */
+static void
+input_watcher_wakeup (int fd, void *data)
+{
+  drain_pipe (fd);
+}
+
+/* Start the watcher thread, unless it is already running.  */
+static void
+start_input_watcher (void)
+{
+  if (0 <= watcher_control[0])
+    return;
+
+  if (emacs_pipe (watcher_control) < 0 || emacs_pipe (watcher_wakeup) < 0)
+    emacs_abort ();
+  for (int i = 0; i < 2; i++)
+    {
+      fcntl (watcher_control[i], F_SETFL, O_NONBLOCK);
+      fcntl (watcher_wakeup[i], F_SETFL, O_NONBLOCK);
+    }
+  add_non_keyboard_read_fd (watcher_wakeup[0], input_watcher_wakeup, NULL);
+
+  /* Let the other threads handle every signal.  */
+  sigset_t all, old;
+  sigfillset (&all);
+  pthread_sigmask (SIG_BLOCK, &all, &old);
+  pthread_t thread;
+  if (pthread_create (&thread, NULL, input_watcher, NULL) != 0)
+    emacs_abort ();
+  pthread_detach (thread);
+  pthread_sigmask (SIG_SETMASK, &old, NULL);
+}
+
+/* Report the arrival of input on descriptor FD.  */
 void
-request_sigio (void)
+watch_input_fd (int fd)
+{
+  eassert (0 <= fd && fd < FD_SETSIZE);
+  start_input_watcher ();
+
+  /* Input already waiting has not arrived from now on.  */
+  int avail = 0;
+  ioctl (fd, FIONREAD, &avail);
+  __atomic_store_n (&watched_fds[fd], 0 < avail ? REPORTED : ARMED,
+		    __ATOMIC_RELEASE);
+  __atomic_store_n (&interrupts_deferred, false, __ATOMIC_RELEASE);
+  poke_input_watcher ();
+}
+
+/* Stop reporting the arrival of input on descriptor FD.  */
+void
+unwatch_input_fd (int fd)
+{
+  eassert (0 <= fd && fd < FD_SETSIZE);
+  __atomic_store_n (&watched_fds[fd], UNWATCHED, __ATOMIC_RELEASE);
+  poke_input_watcher ();
+}
+
+/* Report the next arrival of input on descriptor FD, from which there
+   is nothing left to read.  If FD is negative, do that for every
+   watched descriptor, reporting at once those that still have input
+   waiting.  */
+void
+rearm_input_notification (int fd)
+{
+  bool changed = false;
+  if (fd < 0)
+    for (fd = 0; fd < FD_SETSIZE; fd++)
+      changed |= change_watch_state (fd, REPORTED, ARMED);
+  else
+    {
+      eassert (fd < FD_SETSIZE);
+      changed = change_watch_state (fd, REPORTED, ARMED);
+    }
+  if (changed)
+    poke_input_watcher ();
+}
+
+/* Stop deferring input notifications and window size changes, and
+   report any input that arrived in the meantime.  */
+void
+allow_input_notification (void)
 {
   sigset_t unblocked;
 
@@ -660,14 +844,18 @@ request_sigio (void)
 # ifdef SIGWINCH
   sigaddset (&unblocked, SIGWINCH);
 # endif
-  sigaddset (&unblocked, SIGIO);
   pthread_sigmask (SIG_UNBLOCK, &unblocked, 0);
 
-  interrupts_deferred = 0;
+  __atomic_store_n (&interrupts_deferred, false, __ATOMIC_RELEASE);
+  if (__atomic_exchange_n (&input_notification_missed, false,
+			   __ATOMIC_ACQ_REL))
+    notify_input_arrival ();
 }
 
+/* Defer input notifications and window size changes, for instance
+   while writing to the terminal.  */
 void
-unrequest_sigio (void)
+defer_input_notification (void)
 {
   sigset_t blocked;
 
@@ -678,9 +866,8 @@ unrequest_sigio (void)
 # ifdef SIGWINCH
   sigaddset (&blocked, SIGWINCH);
 # endif
-  sigaddset (&blocked, SIGIO);
   pthread_sigmask (SIG_BLOCK, &blocked, 0);
-  interrupts_deferred = 1;
+  __atomic_store_n (&interrupts_deferred, true, __ATOMIC_RELEASE);
 }
 
 /* Block SIGCHLD.  */
@@ -878,9 +1065,6 @@ emacs_set_tty (int fd, struct emacs_tty *settings, bool flushp)
 
 
 
-#ifdef F_SETOWN
-static int old_fcntl_owner[FD_SETSIZE];
-#endif /* F_SETOWN */
 
 /* Initialize the terminal mode on all tty devices that are currently
    open. */
@@ -1048,24 +1232,17 @@ init_sys_modes (struct tty_display_info *tty_out)
   if (!tty_out->flow_control) tcflow (fileno (tty_out->input), TCOON);
 #endif
 
-#ifdef F_GETOWN
   if (interrupt_input)
     {
-      old_fcntl_owner[fileno (tty_out->input)] =
-        fcntl (fileno (tty_out->input), F_GETOWN, 0);
-      fcntl (fileno (tty_out->input), F_SETOWN, getpid ());
-      init_sigio (fileno (tty_out->input));
+      watch_input_fd (fileno (tty_out->input));
 #ifdef HAVE_GPM
       if (gpm_tty == tty_out)
 	{
-	  /* Arrange for mouse events to give us SIGIO signals.  */
-	  fcntl (gpm_fd, F_SETOWN, getpid ());
 	  fcntl (gpm_fd, F_SETFL, fcntl (gpm_fd, F_GETFL, 0) | O_NONBLOCK);
-	  init_sigio (gpm_fd);
+	  watch_input_fd (gpm_fd);
 	}
-#endif /* HAVE_GPM */
+#endif
     }
-#endif /* F_GETOWN */
 
   const ptrdiff_t buffer_size = (tty_out->output_buffer_size
 				 ? tty_out->output_buffer_size
@@ -1287,14 +1464,11 @@ reset_sys_modes (struct tty_display_info *tty_out)
   while (tcdrain (fileno (tty_out->output)) != 0 && errno == EINTR)
     continue;
 
-# ifdef F_SETOWN
-  if (interrupt_input)
-    {
-      reset_sigio (fileno (tty_out->input));
-      fcntl (fileno (tty_out->input), F_SETOWN,
-             old_fcntl_owner[fileno (tty_out->input)]);
-    }
-# endif /* F_SETOWN */
+  unwatch_input_fd (fileno (tty_out->input));
+#ifdef HAVE_GPM
+  if (gpm_tty == tty_out && 0 <= gpm_fd)
+    unwatch_input_fd (gpm_fd);
+#endif
   fcntl (fileno (tty_out->input), F_SETFL,
          fcntl (fileno (tty_out->input), F_GETFL, 0) & ~O_NONBLOCK);
 
