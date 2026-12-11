@@ -4231,7 +4231,6 @@ usage: (make-network-process &rest ARGS)  */)
   if (!NILP (buffer))
     buffer = Fget_buffer_create (buffer, Qnil);
 
-  /* Unwind bind_polling_period.  */
   unbind_to (count, Qnil);
 
   proc = make_process (name);

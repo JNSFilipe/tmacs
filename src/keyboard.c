@@ -1922,33 +1922,6 @@ safe_run_hooks_2 (Lisp_Object hook, Lisp_Object arg1, Lisp_Object arg2)
 }
 
 
-/* Nonzero means polling for input is temporarily suppressed.  */
-
-int poll_suppress_count;
-
-/* Begin signals to poll for input, if they are appropriate.
-   This function is called unconditionally from various places.  */
-
-void
-start_polling (void)
-{
-}
-
-/* Turn off polling.  */
-
-void
-stop_polling (void)
-{
-}
-
-/* Set the value of poll_suppress_count to COUNT
-   and start or stop polling accordingly.  */
-
-void
-set_poll_suppress_count (int count)
-{
-}
-
 /* Apply the control modifier to CHARACTER.  */
 
 int
@@ -2089,14 +2062,6 @@ read_char_help_form_unwind (void)
   if (!NILP (window_config))
     Fset_window_configuration (window_config, Qnil, Qnil);
 }
-
-#define STOP_POLLING					\
-do { if (! polling_stopped_here) stop_polling ();	\
-       polling_stopped_here = true; } while (0)
-
-#define RESUME_POLLING					\
-do { if (polling_stopped_here) start_polling ();	\
-       polling_stopped_here = false; } while (0)
 
 static Lisp_Object
 read_event_from_main_queue (struct timespec *end_time,
@@ -2342,7 +2307,6 @@ read_char (int commandflag, Lisp_Object map,
   volatile Lisp_Object previous_echo_area_message;
   volatile Lisp_Object also_record;
   volatile bool reread, recorded;
-  bool volatile polling_stopped_here = false;
   struct kboard *orig_kboard = current_kboard;
 
   also_record = Qnil;
@@ -2838,8 +2802,6 @@ read_char (int commandflag, Lisp_Object map,
 
  wrong_kboard:
 
-  STOP_POLLING;
-
   if (NILP (c))
     {
       c = read_decoded_event_from_main_queue (end_time, local_getcjmp,
@@ -2868,7 +2830,6 @@ read_char (int commandflag, Lisp_Object map,
 
   if (!end_time)
     timer_stop_idle ();
-  RESUME_POLLING;
 
   if (NILP (c))
     {
@@ -3200,7 +3161,6 @@ read_char (int commandflag, Lisp_Object map,
     }
 
  exit:
-  RESUME_POLLING;
   input_was_pending = input_pending;
   return c;
 }
@@ -3606,7 +3566,6 @@ kbd_buffer_store_buffered_event (union buffered_input_event *event,
              This happens when pasting text longer than KBD_BUFFER_SIZE/2.  */
           hold_keyboard_input ();
           unrequest_sigio ();
-          stop_polling ();
         }
     }
 
@@ -3761,7 +3720,6 @@ kbd_buffer_get_event (KBOARD **kbp,
          be able to accept new events again.  */
       unhold_keyboard_input ();
       request_sigio ();
-      start_polling ();
     }
 
 #if !defined HAVE_DBUS && !defined USE_FILE_NOTIFY && !defined THREADS_ENABLED
@@ -11555,7 +11513,6 @@ This is effective only in `noninteractive' sessions.  */);
 
   DEFSYM (Qactivate_menubar_hook, "activate-menubar-hook");
 
-  DEFSYM (Qpolling_period, "polling-period");
 
   DEFSYM (Qgui_set_selection, "gui-set-selection");
   DEFSYM (Qxterm__set_selection, "xterm--set-selection");

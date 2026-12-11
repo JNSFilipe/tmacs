@@ -1437,7 +1437,6 @@ unwind_to_catch (struct handler *catch, enum nonlocal_exit type,
   catch->val = value;
 
   /* Restore certain special C variables.  */
-  set_poll_suppress_count (catch->poll_suppress_count);
   unblock_input_to (catch->interrupt_input_blocked);
 
   do
@@ -1824,7 +1823,6 @@ push_handler_nosignal (Lisp_Object tag_ch_val, enum handlertype handlertype)
   c->f_lisp_eval_depth = lisp_eval_depth;
   c->pdlcount = SPECPDL_INDEX ();
   c->act_rec = get_act_rec (current_thread);
-  c->poll_suppress_count = poll_suppress_count;
   c->interrupt_input_blocked = interrupt_input_blocked;
   handlerlist = c;
   return c;

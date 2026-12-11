@@ -13551,14 +13551,6 @@ propagate_buffer_redisplay (void)
     }
 }
 
-#define STOP_POLLING					\
-do { if (! polling_stopped_here) stop_polling ();	\
-       polling_stopped_here = true; } while (false)
-
-#define RESUME_POLLING					\
-do { if (polling_stopped_here) start_polling ();	\
-       polling_stopped_here = false; } while (false)
-
 /* Perhaps in the future avoid recentering windows if it
    is not necessary; currently that causes some problems.  */
 
@@ -13572,7 +13564,6 @@ redisplay_internal (void)
   struct text_pos tlbufpos, tlendpos;
   int number_of_visible_frames;
   struct frame *sf;
-  bool polling_stopped_here = false;
   Lisp_Object tail, frame;
 
   /* Set a limit to the number of retries we perform due to horizontal
@@ -14187,7 +14178,6 @@ redisplay_internal (void)
 		     signals, which can cause an apparent I/O error.  */
 		  if (interrupt_input)
 		    unrequest_sigio ();
-		  STOP_POLLING;
 
 		  update_frame (f, false);
 		  /* If update_frame set the frame's garbaged flag, we
@@ -14273,7 +14263,6 @@ redisplay_internal (void)
 	 which can cause an apparent I/O error.  */
       if (interrupt_input)
 	unrequest_sigio ();
-      STOP_POLLING;
 
       if (frame_redisplay_p (sf))
 	{
@@ -14342,7 +14331,6 @@ redisplay_internal (void)
      But it is much hairier to try to do anything about that.  */
   if (interrupt_input)
     request_sigio ();
-  RESUME_POLLING;
 
   /* If a frame has become visible which was not before, redisplay
      again, so that we display it.  Expose events for such a frame
@@ -14399,7 +14387,6 @@ redisplay_internal (void)
     update_redisplay_ticks (0, NULL);
 
   unbind_to (count, Qnil);
-  RESUME_POLLING;
 }
 
 /* Redisplay, but leave alone any recent echo area message unless
