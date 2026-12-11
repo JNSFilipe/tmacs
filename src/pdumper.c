@@ -68,8 +68,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 */
 
-#ifdef HAVE_PDUMPER
-
 #if GNUC_PREREQ (4, 7, 0)
 # pragma GCC diagnostic error "-Wshadow"
 #endif
@@ -5641,21 +5639,16 @@ thaw_hash_tables (void)
     hash_table_thaw (AREF (hash_tables, i));
 }
 
-#endif /* HAVE_PDUMPER */
-
 
 void
 init_pdumper_once (void)
 {
-#ifdef HAVE_PDUMPER
   pdumper_do_now_and_after_load (thaw_hash_tables);
-#endif
 }
 
 void
 syms_of_pdumper (void)
 {
-#ifdef HAVE_PDUMPER
   unsigned char desired[sizeof fingerprint];
   int i;
   char hexbuf[2 * sizeof fingerprint];
@@ -5683,5 +5676,4 @@ syms_of_pdumper (void)
 It is a string that is supposed to be unique to each build of
 Emacs.  */);
   Vpdumper_fingerprint = make_unibyte_string (hexbuf, sizeof hexbuf);
-#endif /* HAVE_PDUMPER */
 }

@@ -279,21 +279,6 @@ this option's value should be 'yes', 'no', 'alsa', 'oss', or 'bsd-ossaudio'.])
   ],
   [with_sound=$with_features])
 
-AC_ARG_WITH([pdumper],
-  AS_HELP_STRING(
-    [--with-pdumper=VALUE],
-    [enable pdumper support unconditionally
-      ('yes', 'no', or 'auto': default 'auto')]),
-    [ case "${withval}" in
-        yes|no|auto) val=$withval ;;
-        *) AC_MSG_ERROR(
-           ['--with-pdumper=$withval' is invalid;
-this option's value should be 'yes' or 'no'.]) ;;
-      esac
-      with_pdumper=$val
-    ],
-    [with_pdumper=auto])
-
 AC_ARG_WITH([dumping],[AS_HELP_STRING([--with-dumping=VALUE],
     [kind of dumping to use for initial Emacs build
 (VALUE one of: pdumper, none; default pdumper)])],
@@ -306,27 +291,6 @@ this option's value should be 'pdumper' or 'none'.])
       with_dumping=$val
     ],
     [with_dumping=pdumper])
-
-if test "$with_pdumper" = "auto"; then
-  if test "$with_dumping" = "pdumper"; then
-    with_pdumper=yes
-  else
-    with_pdumper=no
-  fi
-fi
-
-if test "$with_dumping" = "pdumper" && test "$with_pdumper" = "no"; then
-  AC_MSG_ERROR(['--with-dumping=pdumper' requires pdumper support])
-fi
-
-if test "$with_pdumper" = "yes"; then
-  AC_DEFINE([HAVE_PDUMPER], [1],
-    [Define to build with portable dumper support])
-  HAVE_PDUMPER=yes
-else
-  HAVE_PDUMPER=no
-fi
-AC_SUBST([HAVE_PDUMPER])
 
 DUMPING=$with_dumping
 AC_SUBST([DUMPING])
@@ -3536,7 +3500,7 @@ for opt in ACL DBUS GIF GLIB GMP GNUTLS GPM JPEG LCMS2 LIBSELINUX LIBSYSTEMD \
  TIFF TREE_SITTER UNEXEC WEBP ZLIB; do
 
     case $opt in
-      PDUMPER) val=${with_pdumper} ;;
+      PDUMPER) val=yes ;;
       UNEXEC) val=no ;;
       GLIB) val=${emacs_cv_links_glib} ;;
       NOTIFY|ACL) eval val=\${${opt}_SUMMARY} ;;
@@ -3583,7 +3547,6 @@ AS_ECHO(["  Does Emacs use -ljpeg?                                  ${HAVE_JPEG}
   Does Emacs directly use zlib?                           ${HAVE_ZLIB}
   Does Emacs have dynamic modules support?                ${HAVE_MODULES}
   Does Emacs have threading support in lisp?              ${threads_enabled}
-  Does Emacs support the portable dumper?                 ${with_pdumper}
   Which dumping strategy does Emacs use?                  ${with_dumping}
   Does Emacs have native lisp compiler?                   ${HAVE_NATIVE_COMP}
   Does Emacs generate a smaller-size Japanese dictionary? ${with_small_ja_dic}

@@ -214,11 +214,9 @@ struct emacs_globals globals;
 
 EMACS_INT consing_until_gc;
 
-#ifdef HAVE_PDUMPER
 /* Number of finalizers run: used to loop over GC until we stop
    generating garbage.  */
 int number_finalizers_run;
-#endif
 
 /* True during GC.  */
 
@@ -3730,9 +3728,7 @@ static void
 run_finalizer_function (Lisp_Object function)
 {
   specpdl_ref count = SPECPDL_INDEX ();
-#ifdef HAVE_PDUMPER
   ++number_finalizers_run;
-#endif
 
   specbind (Qinhibit_quit, Qt);
   internal_condition_case_1 (call0, function, Qt, run_finalizer_handler);

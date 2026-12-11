@@ -217,12 +217,10 @@ Initialization options:\n\
 --module-assertions         assert behavior of dynamic modules\n\
 ",
 #endif
-#ifdef HAVE_PDUMPER
     "\
 --dump-file FILE            read dumped state from FILE\n\
 --fingerprint               output fingerprint and exit\n\
 ",
-#endif
 #if SECCOMP_USABLE
     "\
 --seccomp=FILE              read Seccomp BPF filter from FILE\n\
@@ -750,8 +748,6 @@ find_emacs_executable (char const *argv0, ptrdiff_t *candidate_size)
   return candidate;
 }
 
-#ifdef HAVE_PDUMPER
-
 static const char *
 dump_error_to_string (int result)
 {
@@ -946,7 +942,6 @@ load_pdump (int argc, char **argv, char *dump_file)
 
   return emacs_executable;
 }
-#endif /* HAVE_PDUMPER */
 
 #if SECCOMP_USABLE
 
@@ -1114,12 +1109,7 @@ main (int argc, char **argv)
      for pointers.  */
   void *stack_bottom_variable;
   int old_argc;
-#ifdef HAVE_PDUMPER
-  char *dump_file;
-
-  /* This is just a dummy argument used to avoid extra defines.  */
-  dump_file = NULL;
-#endif
+  char *dump_file = NULL;
 
   /* First, check whether we should apply a seccomp filter.  This
      should come at the very beginning to allow the filter to protect
@@ -1152,15 +1142,12 @@ main (int argc, char **argv)
 	break;
       skip_args++;
     }
-#ifdef HAVE_PDUMPER
   bool attempt_load_pdump = false;
-#endif
 
   /* Look for this argument first, before any heap allocation, so we
      can set heap flags properly if we're going to dump.  */
   if (!initialized && temacs)
     {
-#ifdef HAVE_PDUMPER
       if (!strcmp (temacs, "pdump") || !strcmp (temacs, "pbootstrap"))
         gflags.will_dump_with_pdumper = true;
       if (!strcmp (temacs, "pbootstrap"))
@@ -1168,7 +1155,6 @@ main (int argc, char **argv)
       gflags.will_dump = will_dump_with_pdumper_p ();
       if (will_dump_p ())
         dump_mode = temacs;
-#endif
       if (!dump_mode)
         fatal ("Invalid temacs mode '%s'", temacs);
     }
@@ -1176,24 +1162,16 @@ main (int argc, char **argv)
     {
       eassert (!temacs);
       eassert (!initialized);
-#ifdef HAVE_PDUMPER
       if (!initialized)
 	attempt_load_pdump = true;
-#endif
     }
 
-#ifdef HAVE_PDUMPER
   if (attempt_load_pdump)
     {
       initial_emacs_executable = load_pdump (argc, argv, dump_file);
     }
-#else
-  ptrdiff_t bufsize;
-  initial_emacs_executable = find_emacs_executable (argv[0], &bufsize);
-#endif
 
   argc = maybe_disable_address_randomization (argc, argv);
-
 
   init_standard_fds ();
   atexit (close_output_streams);
@@ -1244,7 +1222,6 @@ main (int argc, char **argv)
   if (argmatch (argv, argc, "-version", "--version", 3, NULL, &skip_args))
     only_version = true;
 
-#ifdef HAVE_PDUMPER
   if (argmatch (argv, argc, "-fingerprint", "--fingerprint", 4,
 		NULL, &skip_args)
       && !only_version)
@@ -1261,12 +1238,9 @@ main (int argc, char **argv)
           exit (1);
         }
     }
-#endif
   emacs_wd = emacs_get_current_dir_name ();
-#ifdef HAVE_PDUMPER
   if (dumped_with_pdumper_p ())
     pdumper_record_wd (emacs_wd);
-#endif
 
   if (argmatch (argv, argc, "-chdir", "--chdir", 4, &ch_to_dir, &skip_args)
       && !only_version)
@@ -2023,10 +1997,8 @@ main (int argc, char **argv)
   if (dump_mode)
     Vdump_mode = build_string (dump_mode);
 
-#ifdef HAVE_PDUMPER
   /* Allow code to be run (mostly useful after redumping). */
   safe_run_hooks (Qafter_pdump_load_hook);
-#endif
 
   /* Enter editor command loop.  This never returns.  */
   set_initial_minibuffer_mode ();
@@ -2050,9 +2022,7 @@ struct standard_args
 static const struct standard_args standard_args[] =
 {
   { "-version", "--version", 150, 0 },
-#ifdef HAVE_PDUMPER
   { "-fingerprint", "--fingerprint", 140, 0 },
-#endif
   { "-chdir", "--chdir", 130, 1 },
   { "-t", "--terminal", 120, 1 },
   { "-nw", "--no-window-system", 110, 0 },
@@ -2125,9 +2095,7 @@ static const struct standard_args standard_args[] =
   /* The following three must be just above the file-name args, to get
      them out of our way, but without mixing them with file names.  */
   { "-temacs", "--temacs", 1, 1 },
-#ifdef HAVE_PDUMPER
   { "-dump-file", "--dump-file", 1, 1 },
-#endif
 #if SECCOMP_USABLE
   { "-seccomp", "--seccomp", 1, 1 },
 #endif

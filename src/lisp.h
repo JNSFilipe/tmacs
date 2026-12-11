@@ -633,54 +633,36 @@ extern struct gflags
   /* True means this Emacs instance was born to dump.  */
   bool will_dump;
   bool will_bootstrap;
-#ifdef HAVE_PDUMPER
   /* Set in an Emacs process that will likely dump with pdumper; all
      Emacs processes may dump with pdumper, however.  */
   bool will_dump_with_pdumper;
   /* Set in an Emacs process that has been restored from a portable
      dump.  */
   bool dumped_with_pdumper;
-#endif
 } gflags;
 
 INLINE bool
 will_dump_p (void)
 {
-#if HAVE_PDUMPER
   return gflags.will_dump;
-#else
-  return false;
-#endif
 }
 
 INLINE bool
 will_bootstrap_p (void)
 {
-#if HAVE_PDUMPER
   return gflags.will_bootstrap;
-#else
-  return false;
-#endif
 }
 
 INLINE bool
 will_dump_with_pdumper_p (void)
 {
-#if HAVE_PDUMPER
   return gflags.will_dump_with_pdumper;
-#else
-  return false;
-#endif
 }
 
 INLINE bool
 dumped_with_pdumper_p (void)
 {
-#if HAVE_PDUMPER
   return gflags.dumped_with_pdumper;
-#else
-  return false;
-#endif
 }
 
 /* Defined in floatfns.c.  */
@@ -4446,9 +4428,7 @@ extern void garbage_collect (void);
 extern void maybe_garbage_collect (void);
 extern Lisp_Object zero_vector;
 extern EMACS_INT consing_until_gc;
-#ifdef HAVE_PDUMPER
 extern int number_finalizers_run;
-#endif
 extern Lisp_Object list1 (Lisp_Object);
 extern Lisp_Object list2 (Lisp_Object, Lisp_Object);
 extern Lisp_Object list3 (Lisp_Object, Lisp_Object, Lisp_Object);
