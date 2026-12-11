@@ -72,10 +72,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 #include <binary-io.h>
 
-#ifdef HPUX
-#include <netio.h>
-#endif
-
 #include "commands.h"
 
 #ifdef HAVE_TREE_SITTER
@@ -144,9 +140,7 @@ check_vfs_filename (Lisp_Object encoded, const char *reason)
 
 #ifdef HAVE_LIBSELINUX
 
-/* Return whether SELinux is enabled and pertinent to FILE.  Provide
-   for cases where FILE is or is a constituent of a special
-   directory, such as /assets or /content on Android.  */
+/* Return whether SELinux is enabled and pertinent to FILE.  */
 
 static bool
 selinux_enabled_p (const char *file)
@@ -1933,13 +1927,7 @@ permissions.  */)
       struct timespec ts[2];
       ts[0] = get_stat_atime (&st);
       ts[1] = get_stat_mtime (&st);
-      if (futimens (ofd, ts) != 0
-	  /* Various versions of the Android C library are missing
-	     futimens, prompting Gnulib to install a fallback that
-	     uses fdutimens instead.  However, fdutimens is not
-	     supported on many Android kernels, so just silently fail
-	     if errno is ENOTSUP or ENOSYS.  */
-	  )
+      if (futimens (ofd, ts) != 0)
 	xsignal2 (Qfile_date_error,
 		  build_string ("Cannot set file date"), newname);
     }
@@ -2650,11 +2638,7 @@ file_accessible_directory_p (Lisp_Object file)
      There are three exceptions: "", "/", and "//".  Leave "" alone,
      as it's invalid.  Append only "." to the other two exceptions as
      "/" and "//" are distinct on some platforms, whereas "/", "///",
-     "////", etc. are all equivalent.
-
-     Android has a special directory named "/assets".  There is no "."
-     directory there, but appending a "/" is sufficient to check
-     whether or not it is a directory.  */
+     "////", etc. are all equivalent.  */
   if (! len)
     dir = data;
   else
@@ -5065,12 +5049,6 @@ write_region (Lisp_Object start, Lisp_Object end, Lisp_Object filename,
       && ! (valid_timestamp_file_system && st.st_dev == timestamp_file_system))
     {
       struct stat st1;
-
-      /* The code below previously tried to open FN O_WRONLY,
-         subsequently calling fstat on the opened file descriptor.
-         This proved inefficient and resulted in FN being truncated
-         under several Android filesystems, and as such has been
-         changed to a call to `stat'.  */
 
       if (emacs_fstatat (AT_FDCWD, fn, &st1, 0) == 0
 	  && st.st_dev == st1.st_dev

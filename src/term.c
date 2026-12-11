@@ -1635,11 +1635,6 @@ term_get_fkeys_1 (void)
 		       Character Display Information
  ***********************************************************************/
 
-/* Glyph production must be enabled on Android despite there being no
-   TTY frames on that platform, as certain packages (and now, through
-   Org, the bootstrap) require that window text measurements be
-   available from the initial frame as in batch mode.  */
-
 static void append_glyph (struct it *);
 static void append_composite_glyph (struct it *, int padding);
 static void produce_composite_glyph (struct it *);
@@ -4639,10 +4634,7 @@ dissociate_if_controlling_tty (int fd)
 
    TERMINAL_TYPE is the termcap type of the device, e.g. "vt100".
 
-   If MUST_SUCCEED is true, then all errors are fatal.  This function
-   always signals on Android, where text terminals are prohibited by
-   system policy (and the required libraries are usually not
-   available.)  */
+   If MUST_SUCCEED is true, then all errors are fatal.  */
 
 struct terminal *
 init_tty (const char *name, const char *terminal_type, bool must_succeed)

@@ -133,8 +133,7 @@ gap_left (ptrdiff_t charpos, ptrdiff_t bytepos, bool newgap)
       /* If a quit is requested, stop copying now.
 	 Change BYTEPOS to be where we have actually moved the gap to.
 	 Note that this cannot happen when we are called to make the
-	 gap larger or smaller, since make_gap_larger and
-	 make_gap_smaller set inhibit-quit.  */
+	 gap larger, since make_gap_larger sets inhibit-quit.  */
       if (QUITP)
 	{
           /* FIXME: This can point in the middle of a multibyte character.  */
@@ -147,7 +146,7 @@ gap_left (ptrdiff_t charpos, ptrdiff_t bytepos, bool newgap)
          Maybe we should bump it to reflect the >1000x increase
          in memory size and bandwidth since that time.
          Is it even worthwhile checking `quit` within this loop?
-         Especially since make_gap_smaller/larger binds inhibit-quit anyway!  */
+         Especially since make_gap_larger binds inhibit-quit anyway!  */
       if (i > 32000)
 	i = 32000;
       new_s1 -= i;
@@ -195,8 +194,7 @@ gap_right (ptrdiff_t charpos, ptrdiff_t bytepos)
       /* If a quit is requested, stop copying now.
 	 Change BYTEPOS to be where we have actually moved the gap to.
 	 Note that this cannot happen when we are called to make the
-	 gap larger or smaller, since make_gap_larger and
-	 make_gap_smaller set inhibit-quit.  */
+	 gap larger, since make_gap_larger sets inhibit-quit.  */
       if (QUITP)
 	{
           /* FIXME: This can point in the middle of a multibyte character.  */
@@ -511,69 +509,6 @@ make_gap_larger (ptrdiff_t nbytes_added)
   Vinhibit_quit = tem;
 }
 
-#if defined USE_MMAP_FOR_BUFFERS || defined GMALLOC_REL_ALLOC
-
-/* Make the gap NBYTES_REMOVED bytes shorter.  */
-
-static void
-make_gap_smaller (ptrdiff_t nbytes_removed)
-{
-  Lisp_Object tem;
-  ptrdiff_t real_gap_loc;
-  ptrdiff_t real_gap_loc_byte;
-  ptrdiff_t real_Z;
-  ptrdiff_t real_Z_byte;
-  ptrdiff_t real_beg_unchanged;
-  ptrdiff_t new_gap_size;
-
-  /* Make sure the gap is at least GAP_BYTES_MIN bytes.  */
-  if (GAP_SIZE - nbytes_removed < GAP_BYTES_MIN)
-    nbytes_removed = GAP_SIZE - GAP_BYTES_MIN;
-
-  /* Prevent quitting in gap_right.  We cannot allow a quit there,
-     because that would leave the buffer text in an inconsistent
-     state, with 2 gap holes instead of just one.  */
-  tem = Vinhibit_quit;
-  Vinhibit_quit = Qt;
-
-  real_gap_loc = GPT;
-  real_gap_loc_byte = GPT_BYTE;
-  new_gap_size = GAP_SIZE - nbytes_removed;
-  real_Z = Z;
-  real_Z_byte = Z_BYTE;
-  real_beg_unchanged = BEG_UNCHANGED;
-
-  /* Pretend that the last unwanted part of the gap is the entire gap,
-     and that the first desired part of the gap is part of the buffer
-     text.  */
-  memset (GPT_ADDR, 0, new_gap_size);
-  GPT += new_gap_size;
-  GPT_BYTE += new_gap_size;
-  Z += new_gap_size;
-  Z_BYTE += new_gap_size;
-  GAP_SIZE = nbytes_removed;
-
-  /* Move the unwanted pretend gap to the end of the buffer.  */
-  gap_right (Z, Z_BYTE);
-
-  enlarge_buffer_text (current_buffer, -nbytes_removed);
-
-  /* Now restore the desired gap.  */
-  GAP_SIZE = new_gap_size;
-  GPT = real_gap_loc;
-  GPT_BYTE = real_gap_loc_byte;
-  Z = real_Z;
-  Z_BYTE = real_Z_byte;
-  BEG_UNCHANGED = real_beg_unchanged;
-
-  /* Put an anchor.  */
-  *(Z_ADDR) = 0;
-
-  Vinhibit_quit = tem;
-}
-
-#endif /* USE_MMAP_FOR_BUFFERS || GMALLOC_REL_ALLOC */
-
 void
 make_gap (ptrdiff_t nbytes_added)
 {
@@ -594,10 +529,6 @@ make_gap (ptrdiff_t nbytes_added)
      * We chose /64 because it already brings almost the best performance while
      * limiting the potential wasted memory to 1.5%.  */
     make_gap_larger (max (nbytes_added, (Z - BEG) / 64));
-#if defined USE_MMAP_FOR_BUFFERS || defined GMALLOC_REL_ALLOC
-  else
-    make_gap_smaller (-nbytes_added);
-#endif
 }
 
 /* Add NBYTES to B's gap.  It's enough to temporarily

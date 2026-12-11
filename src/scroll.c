@@ -21,9 +21,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 #include <config.h>
 
-/* The entire file is defined out under Android, where there is no
-   text terminal support of any kind.  */
-
 #include "lisp.h"
 #include "termchar.h"
 #include "dispextern.h"

@@ -80,17 +80,6 @@ matcher_overflow (void)
   error ("Stack overflow in regexp matcher");
 }
 
-static void
-freeze_buffer_relocation (void)
-{
-#ifdef GMALLOC_REL_ALLOC
-  /* Prevent ralloc.c from relocating the current buffer while
-     searching it.  */
-  r_alloc_inhibit_buffer_relocation (1);
-  record_unwind_protect_int (r_alloc_inhibit_buffer_relocation, 0);
-#endif
-}
-
 /* Compile a regexp and signal a Lisp error if anything goes wrong.
    PATTERN is the pattern to compile.
    CP is the place to put the result.
@@ -312,7 +301,6 @@ looking_at_1 (Lisp_Object string, bool posix, bool modify_data)
     }
 
   specpdl_ref count = SPECPDL_INDEX ();
-  freeze_buffer_relocation ();
   freeze_pattern (cache_entry);
   re_match_object = Qnil;
   i = re_match_2 (&cache_entry->buf, (char *) p1, s1, (char *) p2, s2,
@@ -581,7 +569,6 @@ fast_looking_at (Lisp_Object regexp, ptrdiff_t pos, ptrdiff_t pos_byte,
   struct regexp_cache *cache_entry =
     compile_pattern (regexp, 0, Qnil, 0, multibyte);
   specpdl_ref count = SPECPDL_INDEX ();
-  freeze_buffer_relocation ();
   freeze_pattern (cache_entry);
   re_match_object = STRINGP (string) ? string : Qnil;
   len = re_match_2 (&cache_entry->buf, (char *) p1, s1, (char *) p2, s2,
@@ -1196,7 +1183,6 @@ search_buffer_re (Lisp_Object string, ptrdiff_t pos, ptrdiff_t pos_byte,
     }
 
   specpdl_ref count = SPECPDL_INDEX ();
-  freeze_buffer_relocation ();
   freeze_pattern (cache_entry);
 
   while (n < 0)
@@ -2029,26 +2015,12 @@ boyer_moore (EMACS_INT n, unsigned char *base_pat,
 	      if (i + direction == 0)
 		{
 		  ptrdiff_t position, start, end;
-#ifdef GMALLOC_REL_ALLOC
-		  ptrdiff_t cursor_off;
-#endif
 
 		  cursor -= direction;
 
 		  position = pos_byte + cursor - p2 + ((direction > 0)
 						       ? 1 - len_byte : 0);
-#ifdef GMALLOC_REL_ALLOC
-		  /* set_search_regs might call malloc, which could
-		     cause ralloc.c relocate buffer text.  We need to
-		     update pointers into buffer text due to that.  */
-		  cursor_off = cursor - p2;
-#endif
 		  set_search_regs (position, len_byte);
-#ifdef GMALLOC_REL_ALLOC
-		  p_limit = BYTE_POS_ADDR (limit);
-		  p2 = BYTE_POS_ADDR (pos_byte);
-		  cursor = p2 + cursor_off;
-#endif
 
 		  if (NILP (Vinhibit_changing_match_data))
 		    {
@@ -2723,8 +2695,6 @@ since only regular expressions have distinguished subexpressions.  */)
 		       add_len - (substed_alloc_size - substed_len),
 		       STRING_BYTES_BOUND, 1);
 
-	  /* We compute this after the call to xpalloc, because that
-	     could cause buffer text be relocated when ralloc.c is used.  */
 	  if (idx >= 0)
 	    add_stuff = BYTE_POS_ADDR (begbyte);
 

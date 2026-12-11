@@ -484,8 +484,7 @@ load_charset_map_from_file (struct charset *charset, Lisp_Object mapfile,
   specpdl_ref count = SPECPDL_INDEX ();
   record_unwind_protect_nothing ();
   specbind (Qfile_name_handler_alist, Qnil);
-  fd = openp (Vcharset_map_path, mapfile, suffixes, NULL, Qnil, false, false,
-	      NULL);
+  fd = openp (Vcharset_map_path, mapfile, suffixes, NULL, Qnil, false, false);
   fp = fd < 0 ? 0 : emacs_fdopen (fd, "r");
   if (!fp)
     {
@@ -1571,12 +1570,6 @@ maybe_unify_char (int c, Lisp_Object val)
     return c;
 
   CHECK_CHARSET_GET_CHARSET (val, charset);
-#ifdef GMALLOC_REL_ALLOC
-  /* The call to load_charset below can allocate memory, which screws
-     callers of this function through STRING_CHAR_* macros that hold C
-     pointers to buffer text, if GMALLOC_REL_ALLOC is used.  */
-  r_alloc_inhibit_buffer_relocation (1);
-#endif
   load_charset (charset, 1);
   if (! inhibit_load_charset_map)
     {
@@ -1592,9 +1585,6 @@ maybe_unify_char (int c, Lisp_Object val)
       if (unified > 0)
 	c = unified;
     }
-#ifdef GMALLOC_REL_ALLOC
-  r_alloc_inhibit_buffer_relocation (0);
-#endif
   return c;
 }
 

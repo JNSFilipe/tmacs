@@ -49,22 +49,6 @@ static ptrdiff_t get_doc_string_buffer_size;
 
 static char const sibling_etc[] = "../etc/";
 
-#ifdef USE_ANDROID_ASSETS
-
-/* Like `close_file_unwind'.  However, PTR is a pointer to an Android
-   file descriptor instead of a system file descriptor.  */
-
-static void
-close_file_unwind_android_fd (void *ptr)
-{
-  struct android_fd_or_asset *fd;
-
-  fd = ptr;
-  android_close_asset (*fd);
-}
-
-#endif /* USE_ANDROID_ASSETS */
-
 /* Extract a doc string from a file.  FILEPOS says where to get it.
    If it is an integer, use that position in the standard DOC file.
    If it is (FILE . INTEGER), use FILE as the file name
@@ -146,11 +130,7 @@ get_doc_string (Lisp_Object filepos, bool unibyte)
 	  return concat3 (cannot_open, file, quote_nl);
 	}
     }
-#ifndef USE_ANDROID_ASSETS
   record_unwind_protect_int (close_file_unwind, fd);
-#else /* USE_ANDROID_ASSETS */
-  record_unwind_protect_ptr (close_file_unwind_android_fd, &fd);
-#endif /* !USE_ANDROID_ASSETS */
 
   /* Seek only to beginning of disk block.  */
   /* Make sure we read at least 1024 bytes before `position'
@@ -531,11 +511,7 @@ the same file name is found in the `doc-directory'.  */)
       report_file_errno ("Opening doc string file", build_string (name),
 			 open_errno);
     }
-#ifndef USE_ANDROID_ASSETS
   record_unwind_protect_int (close_file_unwind, fd);
-#else /* USE_ANDROID_ASSETS */
-  record_unwind_protect_ptr (close_file_unwind_android_fd, &fd);
-#endif /* !USE_ANDROID_ASSETS */
   Vdoc_file_name = filename;
   int filled = 0;
   EMACS_INT pos = 0;

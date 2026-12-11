@@ -339,8 +339,8 @@ integer_prefixed (char const *s)
 # define VALID_PROCESS_ID(p) (0 < (p) && (p) <= TYPE_MAXIMUM (pid_t))
 #endif
 
-/* True if errno values are negative.  Although the C standard
-   requires them to be positive, they are negative in Haiku.  */
+/* True if errno values are negative.  The C standard requires them
+   to be positive, but be safe.  */
 enum { NEGATIVE_ERRNO = EDOM < 0 };
 
 /* Nonzero values that are not errno values.  */

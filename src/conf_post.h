@@ -29,10 +29,8 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 # define NDEBUG
 #endif
 
-/* To help make dependencies clearer elsewhere, this file typically
-   does not #include other files.  The exception is ms-w32.h (DOS_NT
-   only) because it historically was included here and changing that
-   would take some work.  */
+/* To help make dependencies clearer elsewhere, this file does not
+   #include other files.  */
 
 /* GNUC_PREREQ (V, W, X) is true if this is GNU C version V.W.X or later.
    It can be used in a preprocessor expression.  */
@@ -46,11 +44,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
     ((v) < __GNUC__ + ((w) < __GNUC_MINOR__ + ((x) <= __GNUC_PATCHLEVEL__)))
 #endif
 
-/* The type of bool bitfields.  Needed to compile Objective-C with
-   standard GCC, and to make sure adjacent bool_bf fields are packed
-   into the same 1-, 2-, or 4-byte allocation unit in the MinGW
-   builds.  It was also needed to port to pre-C99 compilers, although
-   we don't care about that any more.  */
+/* The type of bool bitfields.  */
 typedef bool bool_bf;
 
 /* A substitute for __has_attribute on compilers that lack it.
@@ -84,18 +78,6 @@ typedef bool bool_bf;
 #else
 # define ADDRESS_SANITIZER false
 #endif
-
-/* We have to go this route, rather than the old hpux9 approach of
-   renaming the functions via macros.  The system's stdlib.h has fully
-   prototyped declarations, which yields a conflicting definition of
-   srand48; it tries to redeclare what was once srandom to be srand48.
-   So we go with HAVE_LRAND48 being defined.  */
-#ifdef HPUX
-# undef srandom
-# undef random
-# undef HAVE_RANDOM
-# undef HAVE_RINT
-#endif  /* HPUX */
 
 /* Tell time_rz.c to use Emacs's getter and setter for TZ.
    Only Emacs uses time_rz so this is OK.  */

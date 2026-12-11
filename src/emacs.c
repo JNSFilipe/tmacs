@@ -140,14 +140,9 @@ bool running_asynch_code;
 
    https://web.archive.org/web/20090225231934/http://developer.apple.com/ReleaseNotes/CoreFoundation/CoreFoundation.html
 
-   On Windows, a Cygwin fork child cannot access the USER subsystem.
-
    We mark being in the exec'd process by a daemon name argument of
    form "--daemon=\nFD0,FD1\nNAME" where FD are the pipe file descriptors,
-   NAME is the original daemon name, if any.
-
-   On Haiku, the table of semaphores used for looper locks doesn't
-   persist across forked processes.  */
+   NAME is the original daemon name, if any.  */
 
 /* True means running Emacs without interactive terminal.  */
 bool noninteractive;
@@ -428,8 +423,7 @@ init_cmdargs (int argc, char **argv, int skip_args, char const *original_pwd)
     {
       Lisp_Object found;
       int yes = openp (Vexec_path, Vinvocation_name, Vexec_suffixes,
-		       &found, make_fixnum (X_OK), false, false,
-		       NULL);
+		       &found, make_fixnum (X_OK), false, false);
       if (yes == 1)
 	{
 	  /* Add /: to the front of the name
@@ -1201,11 +1195,6 @@ main (int argc, char **argv)
   argc = maybe_disable_address_randomization (argc, argv);
 
 
-#ifdef RUN_TIME_REMAP
-  if (initialized)
-    run_time_remap (argv[0]);
-#endif
-
   init_standard_fds ();
   atexit (close_output_streams);
 
@@ -1295,10 +1284,7 @@ main (int argc, char **argv)
 #if defined (HAVE_SETRLIMIT) && defined (RLIMIT_STACK)
   /* Extend the stack space available.  Don't do that if dumping,
      since some systems (e.g. DJGPP) might define a smaller stack
-     limit at that time.  And it's not needed on Cygwin, since emacs
-     is built with an 8MB stack.  Moreover, the setrlimit call can
-     cause problems on Cygwin
-     (https://www.cygwin.com/ml/cygwin/2015-07/msg00096.html).  */
+     limit at that time.  */
   struct rlimit rlim;
   if (getrlimit (RLIMIT_STACK, &rlim) == 0
       && 0 <= rlim.rlim_cur && rlim.rlim_cur <= LONG_MAX)
@@ -1357,15 +1343,6 @@ main (int argc, char **argv)
   clearerr (stdin);
 
   emacs_backtrace (-1);
-
-#ifdef GMALLOC_REL_ALLOC
-  /* Arrange to get warning messages as memory fills up.  */
-  memory_warnings (0, malloc_warning);
-
-  /* Call malloc at least once, to run malloc_initialize_hook.
-     Also call realloc and free for consistency.  */
-  free (realloc (malloc (4), 4));
-#endif
 
   /* Set locale, so that initial error messages are localized properly.
      However, skip this if LC_ALL is "C", as it's not needed in that case.  */

@@ -3904,9 +3904,6 @@ The data read from the system are decoded using `locale-coding-system'.  */)
 {
   char *str = NULL;
 
-  /* STR is apparently unused on Android.  */
-  ((void) str);
-
 #ifdef HAVE_LANGINFO_CODESET
   if (EQ (item, Qcodeset))
     {

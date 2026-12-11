@@ -26,15 +26,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 #include <sys/ioctl.h>
 
-#ifdef HPUX
-#include <sys/bsdtty.h>
-#include <sys/ptyio.h>
-#endif
-
-#ifdef AIX
-#include <sys/pty.h>
-#endif /* AIX */
-
 #include <unistd.h>
 
 #include "lisp.h"
@@ -77,7 +68,7 @@ struct emacs_tty {
   struct termios main;
 };
 
-/* From sysdep.c or w32.c  */
+/* From sysdep.c  */
 extern int emacs_get_tty (int, struct emacs_tty *) EXTERNALLY_VISIBLE;
 extern int emacs_set_tty (int, struct emacs_tty *, bool) EXTERNALLY_VISIBLE;
 extern void suppress_echo_on_tty (int);

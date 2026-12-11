@@ -32,8 +32,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 #include "lisp.h"
 
-/* Only MS-DOS does not define `subprocesses'.  */
-
 #include <sys/socket.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -236,7 +234,7 @@ static bool process_output_skip;
 
 static void start_process_unwind (Lisp_Object);
 static void create_process (Lisp_Object, char **, Lisp_Object);
-#if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
+#ifdef USABLE_SIGIO
 static bool keyboard_bit_set (fd_set *);
 #endif
 static void deactivate_process (Lisp_Object);
@@ -2043,7 +2041,7 @@ usage: (make-process &rest ARGS)  */)
 	{
 	  tem = Qnil;
 	  openp (Vexec_path, program, Fdefault_value (Qexec_suffixes), &tem,
-		 make_fixnum (X_OK), false, false, NULL);
+		 make_fixnum (X_OK), false, false);
 	  if (NILP (tem))
 	    report_file_error ("Searching for program", program);
 	  tem = Fexpand_file_name (tem, Qnil);
@@ -2189,7 +2187,7 @@ create_process (Lisp_Object process, char **new_argv, Lisp_Object current_dir)
 
   if (ptychannel >= 0)
     {
-#if ! defined (USG) || defined (USG_SUBTTY_WORKS)
+#ifndef USG
       /* On most USG systems it does not work to open the pty's tty here,
 	 then close it and reopen it in the child.  */
       /* Don't let this terminal become our controlling terminal
@@ -2350,7 +2348,7 @@ create_pty (Lisp_Object process)
   if (pty_fd >= 0)
     {
       p->open_fd[SUBPROCESS_STDIN] = pty_fd;
-#if ! defined (USG) || defined (USG_SUBTTY_WORKS)
+#ifndef USG
       /* On most USG systems it does not work to open the pty's tty here,
 	 then close it and reopen it in the child.  */
       /* Don't let this terminal become our controlling terminal
@@ -5865,7 +5863,7 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
       if (! NILP (wait_for_cell) && ! NILP (XCAR (wait_for_cell)))
 	break;
 
-#if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
+#ifdef USABLE_SIGIO
       /* If we think we have keyboard input waiting, but didn't get SIGIO,
 	 go read it.  This can happen with X on BSD after logging out.
 	 In that case, there really is no input and no SIGIO,
@@ -7082,13 +7080,6 @@ process_send_signal (Lisp_Object process, int signo, Lisp_Object current_group,
     }
 #endif
 
-#ifdef TIOCSIGSEND
-  /* Work around a HP-UX 7.0 bug that mishandles signals to subjobs.
-     We don't know whether the bug is fixed in later HP-UX versions.  */
-  if (! NILP (current_group) && ioctl (p->infd, TIOCSIGSEND, signo) != -1)
-    return;
-#endif
-
   /* If we don't have process groups, send the signal to the immediate
      subprocess.  That isn't really right, but it's better than any
      obvious alternative.  */
@@ -7436,13 +7427,7 @@ process has been transmitted to the serial port.  */)
    occur if SIGCHLD is delivered outside of the 'pselect' call, in
    which case 'pselect' will not be interrupted by the signal, and
    will therefore wait on the process's output descriptor for the
-   output that will never come.
-
-   WINDOWSNT doesn't need this facility because its 'pselect'
-   emulation (see 'sys_select' in w32proc.c) waits on a subprocess
-   handle, which becomes signaled when the process exits, and also
-   because that emulation delays the delivery of the simulated SIGCHLD
-   until all the output from the subprocess has been consumed.  */
+   output that will never come.  */
 
 /* FIXME: On Unix-like systems that have a proper 'pselect'
    (HAVE_PSELECT), we should block SIGCHLD in
@@ -7594,16 +7579,6 @@ handle_child_signal (int sig)
 	    {
 	      changed = true;
 	      if (STRINGP (XCDR (head)))
-		/* handle_child_signal is called in an async signal
-		   handler but needs to unlink temporary files which
-		   might've been created in an Android content
-		   provider.
-
-		   emacs_unlink is not async signal safe because
-		   deleting files from content providers must proceed
-		   through Java code.  Consequently, if XCDR (head)
-		   lies on a content provider it will not be removed,
-		   which is a bug.  */
 		unlink (SSDATA (XCDR (head)));
 	      XSETCAR (tail, Qnil);
 	    }
@@ -7940,7 +7915,7 @@ delete_gpm_wait_descriptor (int desc)
 
 # endif
 
-#if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
+#ifdef USABLE_SIGIO
 
 /* Return true if *MASK has a bit set
    that corresponds to one of the keyboard input descriptors.  */

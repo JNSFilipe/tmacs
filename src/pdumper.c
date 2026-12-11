@@ -497,10 +497,6 @@ struct dump_context
   Lisp_Object old_post_gc_hook;
   Lisp_Object old_process_environment;
 
-#ifdef GMALLOC_REL_ALLOC
-  bool blocked_ralloc;
-#endif
-
   /* File descriptor for dumpfile; < 0 if closed.  */
   int fd;
   /* Name of dump file --- used for error reporting.  */
@@ -3671,10 +3667,6 @@ dump_unwind_cleanup (void *data)
   struct dump_context *ctx = data;
   if (ctx->fd >= 0)
     emacs_close (ctx->fd);
-#ifdef GMALLOC_REL_ALLOC
-  if (ctx->blocked_ralloc)
-    r_alloc_inhibit_buffer_relocation (0);
-#endif
   Vpurify_flag = ctx->old_purify_flag;
   Vpost_gc_hook = ctx->old_post_gc_hook;
   Vprocess_environment = ctx->old_process_environment;
@@ -4151,11 +4143,6 @@ types.  */)
 
   record_unwind_protect_ptr (dump_unwind_cleanup, ctx);
   block_input ();
-
-#ifdef GMALLOC_REL_ALLOC
-  r_alloc_inhibit_buffer_relocation (1);
-  ctx->blocked_ralloc = true;
-#endif
 
   ctx->old_purify_flag = Vpurify_flag;
   Vpurify_flag = Qnil;
@@ -4743,80 +4730,38 @@ dump_mmap_release_vm (struct dump_memory_map *map)
 }
 
 static bool
-needs_mmap_retry_p (void)
-{
-#ifdef _AIX
-  return true;
-#else /* !_AIX */
-  return false;
-#endif /* !_AIX */
-}
-
-static bool
 dump_mmap_contiguous_vm (struct dump_memory_map *maps, int nr_maps,
 			 size_t total_size)
 {
   int save_errno;
   bool ret = false;
-  void *resv = NULL;
-  bool retry = false;
-  bool need_retry = needs_mmap_retry_p ();
 
-  do
+  /* Reserve the whole range, then map each piece over the reservation,
+     which replaces it atomically.  */
+  void *resv = dump_anonymous_allocate (NULL, total_size,
+					DUMP_MEMORY_ACCESS_NONE);
+  if (!resv)
+    goto out;
+
+  char *mem = resv;
+  for (int i = 0; i < nr_maps; ++i)
     {
-      if (retry)
-        {
-          eassert (need_retry);
-          retry = false;
-          for (int i = 0; i < nr_maps; ++i)
-            dump_mmap_release (&maps[i]);
-        }
+      struct dump_memory_map *map = &maps[i];
+      const struct dump_memory_map_spec spec = map->spec;
+      if (!spec.size)
+	continue;
 
-      eassert (resv == NULL);
-      resv = dump_anonymous_allocate (NULL, total_size,
-                                      DUMP_MEMORY_ACCESS_NONE);
-      if (!resv)
+      if (spec.fd < 0)
+	map->mapping = dump_anonymous_allocate (mem, spec.size,
+						spec.protection);
+      else
+	map->mapping = dump_map_file (mem, spec.fd, spec.offset,
+				      spec.size, spec.protection);
+      mem += spec.size;
+      if (map->mapping == NULL)
 	goto out;
-
-      char *mem = resv;
-
-      if (need_retry)
-        {
-          /* Windows lacks atomic mapping replace; need to release the
-             reservation so we can allocate within it.  Will retry the
-             loop if someone squats on our address space before we can
-             finish allocation.  On POSIX systems, we leave the
-             reservation around for atomicity.  */
-          dump_anonymous_release (resv, total_size);
-          resv = NULL;
-        }
-
-      for (int i = 0; i < nr_maps; ++i)
-        {
-          struct dump_memory_map *map = &maps[i];
-          const struct dump_memory_map_spec spec = map->spec;
-          if (!spec.size)
-            continue;
-
-          if (spec.fd < 0)
-	    map->mapping = dump_anonymous_allocate (mem, spec.size,
-						    spec.protection);
-          else
-	    map->mapping = dump_map_file (mem, spec.fd, spec.offset,
-					  spec.size, spec.protection);
-          mem += spec.size;
-	  if (need_retry && map->mapping == NULL
-	      && (errno == EBUSY))
-            {
-              retry = true;
-              continue;
-            }
-          if (map->mapping == NULL)
-            goto out;
-          map->release = dump_mmap_release_vm;
-        }
+      map->release = dump_mmap_release_vm;
     }
-  while (retry);
 
   ret = true;
   resv = NULL;
@@ -4825,15 +4770,8 @@ dump_mmap_contiguous_vm (struct dump_memory_map *maps, int nr_maps,
   if (resv)
     dump_anonymous_release (resv, total_size);
   if (!ret)
-    {
-      for (int i = 0; i < nr_maps; ++i)
-	{
-	  if (need_retry)
-	    dump_mmap_reset (&maps[i]);
-	  else
-	    dump_mmap_release (&maps[i]);
-	}
-    }
+    for (int i = 0; i < nr_maps; ++i)
+      dump_mmap_release (&maps[i]);
   errno = save_errno;
   return ret;
 }
@@ -5240,7 +5178,7 @@ dump_do_dump_relocation (const uintptr_t dump_base,
 
 	/* Check just once if this is a local build or Emacs was installed.  */
 	/* Can't use expand-file-name here, because we are too early
-	   in the startup, and we will crash at least on WINDOWSNT.  */
+	   in the startup.  */
 	if (installation_state == UNKNOWN)
 	  {
 	    eln_fname = make_uninit_string (execdir_len + fn1_len);

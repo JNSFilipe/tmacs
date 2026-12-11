@@ -22214,9 +22214,6 @@ display_menu_bar (struct window *w)
      which `face' is defined.  */
 }
 
-/* This code is never used on Android where there are only GUI and
-   initial frames.  */
-
 /* Deep copy of a glyph row, including the glyphs.  */
 static void
 deep_copy_glyph_row (struct frame *f, struct glyph_row *to, struct glyph_row *from)

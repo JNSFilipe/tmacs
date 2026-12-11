@@ -184,9 +184,6 @@ RUN_TEMACS = ./temacs
 # Whether builds should contain details. '--no-build-details' or empty.
 BUILD_DETAILS = @BUILD_DETAILS@
 
-## haiku.o if Haiku, else empty.
-HAIKU_OBJ = @HAIKU_OBJ@
-
 LIBGMP_CFLAGS = @LIBGMP_CFLAGS@
 
 DUMPING=@DUMPING@
@@ -243,7 +240,7 @@ base_obj = dispnew.o frame.o scroll.o xdisp.o menu.o window.o                \
 	profiler.o decompress.o 					       \
 	thread.o systhread.o sqlite.o  treesit.o			       \
 	itree.o json.o 							       \
-	$(XGSELOBJ) $(HAIKU_OBJ)
+	$(XGSELOBJ)
 doc_obj = $(base_obj)
 obj = $(doc_obj)
 

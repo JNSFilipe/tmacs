@@ -52,10 +52,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #endif
 #include <sys/ioctl.h>
 
-#if defined USABLE_FIONREAD && defined USG5_4
-# include <sys/filio.h>
-#endif
-
 #include "syssignal.h"
 
 #ifdef HAVE_STACK_OVERFLOW_HANDLING
@@ -731,14 +727,6 @@ record_auto_save (void)
 
 /* Make an auto save happen as soon as possible at command level.  */
 
-#ifdef SIGDANGER
-void
-force_auto_save_soon (void)
-{
-  last_auto_save = - auto_save_interval - 1;
-}
-#endif
-
 DEFUN ("recursive-edit", Frecursive_edit, Srecursive_edit, 0, 0, "",
        doc: /* Invoke the editor command loop recursively.
 To get out of the recursive edit, a command can throw to `exit' -- for
@@ -1313,12 +1301,6 @@ command_loop_1 (void)
 
       /* Make sure the current window's buffer is selected.  */
       set_buffer_internal (XBUFFER (XWINDOW (selected_window)->contents));
-
-      /* Display any malloc warning that just came out.  Use while because
-	 displaying one warning can cause another.  */
-
-      while (pending_malloc_warning)
-	display_malloc_warning ();
 
       Vdeactivate_mark = Qnil;
 
@@ -3819,7 +3801,7 @@ kbd_buffer_get_event (KBOARD **kbp,
       /* One way or another, wait until input is available; then, if
 	 interrupt handlers have not read it, read it now.  */
 
-#if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
+#ifdef USABLE_SIGIO
       gobble_input ();
 #endif
 
@@ -7034,14 +7016,6 @@ tty_read_avail_input (struct terminal *terminal,
      Jeffrey Honig <jch@bsdi.com> says this is generally safe.  */
   if (nread == -1 && errno == EIO)
     return -2;          /* Close this terminal.  */
-#if defined AIX && defined _BSD
-  /* The kernel sometimes fails to deliver SIGHUP for ptys.
-     This looks incorrect, but it isn't, because _BSD causes
-     O_NDELAY to be defined in fcntl.h as O_NONBLOCK,
-     and that causes a value other than 0 when there is no input.  */
-  if (nread == 0)
-    return -2;          /* Close this terminal.  */
-#endif
 
 #ifndef USABLE_FIONREAD
 #ifdef USG
@@ -7165,7 +7139,7 @@ totally_unblock_input (void)
   unblock_input_to (0);
 }
 
-#if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
+#ifdef USABLE_SIGIO
 
 void
 handle_input_available_signal (int sig)
@@ -7181,7 +7155,7 @@ deliver_input_available_signal (int sig)
 {
   deliver_process_signal (sig, handle_input_available_signal);
 }
-#endif /* defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)  */
+#endif /* defined USABLE_SIGIO  */
 
 
 /* User signal events.  */
@@ -7251,7 +7225,7 @@ handle_user_signal (int sig)
           }
 
 	p->npending++;
-#if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
+#ifdef USABLE_SIGIO
 	if (interrupt_input)
 	  handle_input_available_signal (sig);
 	else
@@ -10847,7 +10821,7 @@ See also `current-input-mode'.  */)
   (Lisp_Object interrupt)
 {
   bool new_interrupt_input;
-#if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
+#ifdef USABLE_SIGIO
     new_interrupt_input = !NILP (interrupt);
 #else /* not USABLE_SIGIO || USABLE_SIGPOLL */
   new_interrupt_input = false;
@@ -11305,7 +11279,7 @@ init_keyboard (void)
 	 SIGQUIT and we can't tell which one it will give us.  */
       sigaction (SIGQUIT, &action, 0);
     }
-#if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
+#ifdef USABLE_SIGIO
   if (!noninteractive)
     {
       struct sigaction action;

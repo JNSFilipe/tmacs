@@ -204,8 +204,7 @@ BUF_TEMP_SET_PT (struct buffer *buffer, ptrdiff_t position)
 
 enum { GAP_BYTES_DFL = 2000 };
 
-/* Minimum gap size after compact_buffer, in bytes.  Also
-   used in make_gap_smaller to avoid too small gap size.  */
+/* Minimum gap size after compact_buffer, in bytes.  */
 
 enum { GAP_BYTES_MIN = 20 };
 
@@ -239,10 +238,7 @@ struct ts_linecol
 
 struct buffer_text
   {
-    /* Actual address of buffer contents.  If GMALLOC_REL_ALLOC is defined,
-       this address might change when blocks are relocated which can
-       e.g. happen when malloc is called.  So, don't pass a pointer
-       into a buffer's text to functions that malloc.  */
+    /* Actual address of buffer contents.  */
     unsigned char *beg;
 
     ptrdiff_t gpt;		/* Char pos of gap in buffer.  */

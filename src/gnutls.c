@@ -178,13 +178,6 @@ emacs_gnutls_nonblock_errno (gnutls_transport_ptr_t ptr)
 
   switch (err)
     {
-#  ifdef _AIX
-      /* This is taken from the GnuTLS system_errno function circa 2016;
-	 see <https://savannah.gnu.org/support/?107464>.  */
-    case 0:
-      errno = EAGAIN;
-      /* Fall through.  */
-#  endif
     case EINPROGRESS:
     case ENOTCONN:
       return EAGAIN;

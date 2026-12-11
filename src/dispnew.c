@@ -3901,9 +3901,6 @@ write_matrix (struct frame *f, bool inhibit_id_p, bool updating_menu_p)
 static void
 scrolling (struct frame *frame)
 {
-  /* In fact this code should never be reached at all under
-     Android.  */
-
   int unchanged_at_top, unchanged_at_bottom;
   int window_size;
   int changed_lines;
@@ -5028,7 +5025,7 @@ sit_for (Lisp_Object timeout, bool reading, int display_option)
     wrong_type_argument (Qnumberp, timeout);
 
 
-#if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
+#ifdef USABLE_SIGIO
   gobble_input ();
 #endif
 

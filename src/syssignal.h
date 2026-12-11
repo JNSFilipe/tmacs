@@ -39,9 +39,6 @@ extern void unblock_tty_out_signal (sigset_t const *);
 #define FORWARD_SIGNAL_TO_MAIN_THREAD
 #endif
 
-/* On Cygwin as of 2015-06-22 SIGEV_SIGNAL is defined as an enum
-   constant but not as a macro. */
-
 #if defined HAVE_TIMER_SETTIME && defined SIGEV_SIGNAL
 # define HAVE_ITIMERSPEC
 #endif
@@ -57,11 +54,6 @@ typedef void (*signal_handler_t) (int);
 
 extern void emacs_sigaction_init (struct sigaction *, signal_handler_t);
 char const *safe_strsignal (int) ATTRIBUTE_CONST;
-
-#if NSIG < NSIG_MINIMUM
-# undef NSIG
-# define NSIG NSIG_MINIMUM
-#endif
 
 #ifndef SA_SIGINFO
 # define SA_SIGINFO 0

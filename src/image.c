@@ -2072,7 +2072,6 @@ image_find_image_fd (Lisp_Object file, int *pfd)
 {
   Lisp_Object file_found, search_path;
   int fd;
-  void *platform;
 
   /* TODO I think this should use something like image-load-path
      instead.  Unfortunately, that can contain non-string elements.  */
@@ -2081,10 +2080,8 @@ image_find_image_fd (Lisp_Object file, int *pfd)
 		       Vx_bitmap_file_path);
 
   /* Try to find FILE in data-directory/images, then x-bitmap-file-path.  */
-  platform = NULL;
   fd = openp (search_path, file, Qnil, &file_found,
-	      pfd ? Qt : make_fixnum (R_OK), false, false,
-	      pfd ? &platform : NULL);
+	      pfd ? Qt : make_fixnum (R_OK), false, false);
   if (fd == -2)
     {
       /* The file exists locally, but has a file name handler.
@@ -2094,9 +2091,7 @@ image_find_image_fd (Lisp_Object file, int *pfd)
       Lisp_Object encoded_name = ENCODE_FILE (file_found);
       fd = emacs_open (SSDATA (encoded_name), O_RDONLY, 0);
     }
-  /* FD is -3 if PLATFORM is set to a valid asset file descriptor on
-     Android.  */
-  else if (fd < 0 && fd != -3)
+  else if (fd < 0)
     return Qnil;
 
   if (pfd)
@@ -3271,9 +3266,8 @@ xpm_image_p (Lisp_Object object)
 /* Load image IMG which will be displayed on frame F.  Value is
    true if successful.  */
 
-/* XPM support functions for NS, Haiku and Android where libxpm is not
-   available, and for Cairo.  Only XPM version 3 (without any
-   extensions) is supported.  */
+/* XPM support functions.  Only XPM version 3 (without any extensions)
+   is supported.  */
 
 static void xpm_put_color_table_v (Lisp_Object, const char *,
                                    int, Lisp_Object);
@@ -5530,20 +5524,10 @@ tiff_size_of_memory (thandle_t data)
   return ((tiff_memory_source *) data)->len;
 }
 
-/* GCC 3.x on x86 Windows targets has a bug that triggers an internal
-   compiler error compiling tiff_handler, see Bugzilla bug #17406
-   (https://gcc.gnu.org/bugzilla/show_bug.cgi?id=17406).  Declaring
-   this function as external works around that problem.  */
-# if defined (__MINGW32__) && __GNUC__ == 3
-#  define MINGW_STATIC
-# else
-#  define MINGW_STATIC static
-# endif
-
-MINGW_STATIC void
+static void
 tiff_handler (const char *, const char *, const char *, va_list)
   ATTRIBUTE_FORMAT_PRINTF (3, 0);
-MINGW_STATIC void
+static void
 tiff_handler (const char *log_format, const char *title,
 	      const char *format, va_list ap)
 {
@@ -5557,7 +5541,6 @@ tiff_handler (const char *log_format, const char *title,
   image_error (log_format, build_string (title),
 	       make_string (buf, max (0, min (len, sizeof buf - 1))));
 }
-# undef MINGW_STATIC
 
 static void tiff_error_handler (const char *, const char *, va_list)
   ATTRIBUTE_FORMAT_PRINTF (2, 0);

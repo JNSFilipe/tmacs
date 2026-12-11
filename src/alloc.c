@@ -258,16 +258,8 @@ static struct gcstat
    objects, both dead and alive.  This number is always kept up-to-date.  */
 static ptrdiff_t hash_table_allocated_bytes = 0;
 
-#ifdef GMALLOC_REL_ALLOC
-/* Points to memory space allocated as "spare", to be freed if we run
-   out of memory.  We keep one large block, four cons-blocks, and
-   two string blocks.  */
-
-static char *spare_memory[7];
-#endif
-
-/* Amount of spare memory to keep in large reserve block, or to see
-   whether this much is available when malloc fails on a larger request.  */
+/* Amount of memory to check is still available when malloc fails on
+   a larger request.  */
 
 #define SPARE_MEMORY (1 << 14)
 
@@ -278,11 +270,6 @@ intptr_t garbage_collection_inhibited;
 /* The GC threshold in bytes, the last time it was calculated
    from gc-cons-threshold and gc-cons-percentage.  */
 static EMACS_INT gc_threshold;
-
-/* If nonzero, this is a warning delivered by malloc and not yet
-   displayed.  */
-
-const char *pending_malloc_warning;
 
 /* Maximum amount of C stack to save when a GC happens.  */
 
@@ -349,9 +336,7 @@ enum mem_type
      large regular vectors and large bool pseudovectors.  */
   MEM_TYPE_VECTORLIKE,
   /* Special type to denote vector blocks.  */
-  MEM_TYPE_VECTOR_BLOCK,
-  /* Special type to denote reserved memory.  */
-  MEM_TYPE_SPARE
+  MEM_TYPE_VECTOR_BLOCK
 };
 
 static bool
@@ -470,52 +455,7 @@ struct Lisp_Finalizer doomed_finalizers;
 /************************************************************************
 				Malloc
  ************************************************************************/
-
-#if defined SIGDANGER || defined GMALLOC_REL_ALLOC
-
-/* Function malloc calls this if it finds we are near exhausting storage.  */
-
-void
-malloc_warning (const char *str)
-{
-  pending_malloc_warning = str;
-}
-
-#endif
-
-/* Display an already-pending malloc warning.  */
-
-void
-display_malloc_warning (void)
-{
-  calln (Qdisplay_warning,
-	 Qalloc,
-	 build_string (pending_malloc_warning),
-	 QCemergency);
-  pending_malloc_warning = 0;
-}
 
-/* Called if we can't allocate relocatable space for a buffer.  */
-
-void
-buffer_memory_full (ptrdiff_t nbytes)
-{
-  /* If buffers use the relocating allocator, no need to free
-     spare_memory, because we may have plenty of malloc space left
-     that we could get, and if we don't, the malloc that fails will
-     itself cause spare_memory to be freed.  If buffers don't use the
-     relocating allocator, treat this like any other failing
-     malloc.  */
-
-#ifndef GMALLOC_REL_ALLOC
-  memory_full (nbytes);
-#else
-  /* This used to call error, but if we've run out of memory, we could
-     get infinite recursion trying to build the string.  */
-  xsignal (Qnil, Vmemory_signal_data);
-#endif
-}
-
 /* A common multiple of the positive integers A and B.  Ideally this
    would be the least common multiple, but there's no way to do that
    as a constant expression in C, so do the best that we can easily do.  */
@@ -880,7 +820,7 @@ static_assert (POWER_OF_2 (BLOCK_ALIGN));
 
 /* Use aligned_alloc if it or a simple substitute is available. */
 
-#if defined HAVE_ALIGNED_ALLOC || defined GMALLOC_REL_ALLOC
+#if defined HAVE_ALIGNED_ALLOC
 # define USE_ALIGNED_ALLOC 1
 #elif defined HAVE_POSIX_MEMALIGN
 # define USE_ALIGNED_ALLOC 1
@@ -3991,21 +3931,6 @@ memory_full (size_t nbytes)
     {
       Vmemory_full = Qt;
       consing_until_gc = min (consing_until_gc, memory_full_cons_threshold);
-
-#ifdef GMALLOC_REL_ALLOC
-      /* The first time we get here, free the spare memory.  */
-      for (int i = 0; i < countof (spare_memory); i++)
-	if (spare_memory[i])
-	  {
-	    if (i == 0)
-	      free (spare_memory[i]);
-	    else if (i >= 1 && i <= 4)
-	      lisp_align_free (spare_memory[i]);
-	    else
-	      lisp_free (spare_memory[i]);
-	    spare_memory[i] = 0;
-	  }
-#endif
     }
 
   /* This used to call error, but if we've run out of memory, we could
@@ -4023,43 +3948,6 @@ memory_full_up (void)
   memory_full (SIZE_MAX);
 }
 
-#ifdef GMALLOC_REL_ALLOC
-
-/* If we released our reserve (due to running out of memory),
-   and we have a fair amount free once again,
-   try to set aside another reserve in case we run out once more.
-
-   This is called when a relocatable block is freed in ralloc.c,
-   and also directly from this file, in case we're not using ralloc.c.  */
-
-void
-refill_memory_reserve (void)
-{
-  if (spare_memory[0] == 0)
-    spare_memory[0] = malloc (SPARE_MEMORY);
-  if (spare_memory[1] == 0)
-    spare_memory[1] = lisp_align_malloc (sizeof (struct cons_block),
-						  MEM_TYPE_SPARE);
-  if (spare_memory[2] == 0)
-    spare_memory[2] = lisp_align_malloc (sizeof (struct cons_block),
-					 MEM_TYPE_SPARE);
-  if (spare_memory[3] == 0)
-    spare_memory[3] = lisp_align_malloc (sizeof (struct cons_block),
-					 MEM_TYPE_SPARE);
-  if (spare_memory[4] == 0)
-    spare_memory[4] = lisp_align_malloc (sizeof (struct cons_block),
-					 MEM_TYPE_SPARE);
-  if (spare_memory[5] == 0)
-    spare_memory[5] = lisp_malloc (sizeof (struct string_block),
-				   false, MEM_TYPE_SPARE);
-  if (spare_memory[6] == 0)
-    spare_memory[6] = lisp_malloc (sizeof (struct string_block),
-				   false, MEM_TYPE_SPARE);
-  if (spare_memory[0] && spare_memory[1] && spare_memory[5])
-    Vmemory_full = Qnil;
-}
-#endif
-
 /************************************************************************
 			   C Stack Marking
  ************************************************************************/
@@ -4774,7 +4662,6 @@ mark_maybe_pointer (void *p, bool symbol_only)
       switch (m->type)
 	{
 	case MEM_TYPE_NON_LISP:
-	case MEM_TYPE_SPARE:
 	  /* Nothing to do; not a pointer to Lisp memory.  */
 	  return;
 
@@ -5202,7 +5089,6 @@ valid_lisp_object_p (Lisp_Object obj)
   switch (m->type)
     {
     case MEM_TYPE_NON_LISP:
-    case MEM_TYPE_SPARE:
       return 0;
 
     case MEM_TYPE_CONS:
@@ -7031,9 +6917,6 @@ init_alloc_once_for_pdumper (void)
   mem_init ();
   init_finalizer_list (&finalizers);
   init_finalizer_list (&doomed_finalizers);
-#ifdef GMALLOC_REL_ALLOC
-  refill_memory_reserve ();
-#endif
 }
 
 void
@@ -7203,8 +7086,6 @@ N should be nonnegative.  */);
        4, 4, "watch_gc_cons_percentage", {0}, lisp_h_Qnil}};
   XSETSUBR (watcher, &Swatch_gc_cons_percentage.s);
   Fadd_variable_watcher (Qgc_cons_percentage, watcher);
-  DEFSYM (Qalloc, "alloc");
-  DEFSYM (QCemergency, ":emergency");
 }
 
 /* The below is for being able to do platform-specific stuff in .gdbinit

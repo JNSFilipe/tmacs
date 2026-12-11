@@ -270,7 +270,7 @@ sound_perror (const char *msg)
   int saved_errno = errno;
 
   turn_on_atimers (1);
-#if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
+#ifdef USABLE_SIGIO
   {
     sigset_t unblocked;
     sigemptyset (&unblocked);
@@ -659,7 +659,7 @@ static void
 vox_configure (struct sound_device *sd)
 {
   int val;
-#if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
+#ifdef USABLE_SIGIO
   sigset_t oldset, blocked;
 #endif
 
@@ -669,7 +669,7 @@ vox_configure (struct sound_device *sd)
      interrupted by a signal.  Block the ones we know to cause
      troubles.  */
   turn_on_atimers (0);
-#if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
+#ifdef USABLE_SIGIO
   sigemptyset (&blocked);
 #ifdef USABLE_SIGIO
   sigaddset (&blocked, SIGIO);
@@ -709,7 +709,7 @@ vox_configure (struct sound_device *sd)
     }
 
   turn_on_atimers (1);
-#if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
+#ifdef USABLE_SIGIO
   pthread_sigmask (SIG_SETMASK, &oldset, 0);
 #endif
 }
@@ -725,7 +725,7 @@ vox_close (struct sound_device *sd)
       /* On GNU/Linux, it seems that the device driver doesn't like to
 	 be interrupted by a signal.  Block the ones we know to cause
 	 troubles.  */
-#if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
+#ifdef USABLE_SIGIO
       sigset_t blocked, oldset;
       sigemptyset (&blocked);
 #ifdef USABLE_SIGIO
@@ -741,7 +741,7 @@ vox_close (struct sound_device *sd)
       ioctl (sd->fd, SNDCTL_DSP_SYNC, NULL);
 
       turn_on_atimers (1);
-#if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
+#ifdef USABLE_SIGIO
       pthread_sigmask (SIG_SETMASK, &oldset, 0);
 #endif
 
@@ -1194,7 +1194,7 @@ Internal use only, use `play-sound' instead.  */)
       /* Open the sound file.  */
       current_sound->fd =
 	openp (list1 (Vdata_directory), attrs[SOUND_FILE], Qnil, &file, Qnil,
-	       false, false, NULL);
+	       false, false);
       if (current_sound->fd < 0)
 	sound_perror ("Could not open sound file");
 

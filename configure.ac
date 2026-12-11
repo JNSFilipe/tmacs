@@ -222,14 +222,9 @@ AC_ARG_WITH([mailutils],
 AC_ARG_WITH([pop],
   [AS_HELP_STRING([--with-pop],
      [Support POP mail retrieval if Emacs movemail is used (not recommended,
-      as Emacs movemail POP is insecure).  This is the default only on
-      Android.])],
+      as Emacs movemail POP is insecure).])],
   [],
-  dnl Enable movemail POP support on Android as GNU Mailutils is
-  dnl normally unavailable on that platform.
-  [AS_CASE([$host],
-     [*android*], [with_pop=yes],
-     [with_pop=no-by-default])])
+  [with_pop=no-by-default])
 if test "$with_pop" = yes; then
    AC_DEFINE([MAIL_USE_POP])
 fi
@@ -587,11 +582,6 @@ dnl quotation begins
 opsys='' unported=no
 case "${canonical}" in
 
-  ## Android
-  *linux-android* )
-    opsys=android
-  ;;
-
   ## GNU/Linux and similar ports
   *-*-linux* )
     opsys=gnu-linux
@@ -605,11 +595,6 @@ case "${canonical}" in
   ## DragonFly ports
   *-*-dragonfly* )
     opsys=dragonfly
-  ;;
-
-  ## FreeBSD kernel + glibc based userland
-  *-*-kfreebsd*gnu* )
-    opsys=gnu-kfreebsd
   ;;
 
   ## NetBSD ports
@@ -633,92 +618,10 @@ case "${canonical}" in
     ## FIXME: Find a way to use Fink if available (Bug#11507).
   ;;
 
-  ## Chromium Native Client
-  *-nacl )
-    opsys=nacl
-  ;;
-
-  ## HP 9000 series 700 and 800, running HP/UX
-  hppa*-hp-hpux10.2* )
-    opsys=hpux10-20
-  ;;
-  hppa*-hp-hpux1[1-9]* )
-    opsys=hpux11
-    CFLAGS="-D_INCLUDE__STDC_A1_SOURCE $CFLAGS"
-  ;;
-
-  ## IBM machines
-  rs6000-ibm-aix4.[23]* )
-    opsys=aix4-2
-  ;;
-  powerpc-ibm-aix4.[23]*  )
-    opsys=aix4-2
-  ;;
-  rs6000-ibm-aix[56]* )
-    opsys=aix4-2
-  ;;
-  powerpc-ibm-aix[5-9]* | powerpc-ibm-aix[1-9][0-9]* )
-    opsys=aix4-2
-  ;;
-
-  ## Solaris
-  *-*-solaris* | *-*-sunos*)
-    case "${canonical}" in
-      i[3456]86-*-* )   ;;
-      amd64-*-*|x86_64-*-*) ;;
-      sparc* )		;;
-      * )		unported=yes ;;
-    esac
-    opsys=solaris
-    ## Watch out for a compiler that we know will not work.
-    if [ "$CC" = /usr/ucb/cc ]; then
-      ## /usr/ucb/cc doesn't work;
-      ## we should find some other compiler that does work.
-      unset CC
-    fi
-  ;;
-
-  ## QNX Neutrino
-  *-nto-qnx* )
-    opsys=qnxnto
-    test -z "$CC" && CC=qcc
-    LDFLAGS="-N2M $LDFLAGS"
-  ;;
-
-  *-haiku )
-    opsys=haiku
-  ;;
-
-  ## Intel 386 machines where we don't care about the manufacturer.
-  i[3456]86-*-* )
-    case "${canonical}" in
-      *-darwin* )               opsys=darwin ;;
-      *-sysv4.2uw* )		opsys=unixware ;;
-      *-sysv5uw* )		opsys=unixware ;;
-      *-sysv5OpenUNIX* )	opsys=unixware ;;
-      ## Otherwise, we'll fall through to the generic opsys code at the bottom.
-    esac
-  ;;
-
   * )
     unported=yes
   ;;
 esac
-
-### If the code above didn't choose an operating system, just choose
-### an operating system based on the configuration name.  You really
-### only want to use this when you have no idea what the right
-### operating system is; if you know what operating systems a machine
-### runs, it's cleaner to make it explicit in the case statement
-### above.
-if test x"${opsys}" = x; then
-  case "${canonical}" in
-    *-gnu* )				opsys=gnu ;;
-    * )
-      unported=yes
-    ;;
-  esac
-fi
 
 ]
 dnl quotation ends
@@ -794,18 +697,13 @@ if test "$ac_test_CFLAGS" != set; then
     if test $emacs_cv_prog_cc_g3 != yes; then
       CFLAGS=$emacs_save_CFLAGS
     fi
-    # Haiku also needs -gdwarf-2 because its GDB is too old
-    # to understand newer formats.
-    if test $opsys = haiku; then
-      CFLAGS="$CFLAGS -gdwarf-2"
-    fi
   fi
 
   case $CFLAGS in
     *-O*) ;;
     *)
       # No optimization flag was inferred for this non-GCC compiler.
-      # Try -O.  This is needed for xlc on AIX; see Bug#14258.
+      # Try -O.
       emacs_save_CFLAGS=$CFLAGS
       test -z "$CFLAGS" || CFLAGS="$CFLAGS "
       CFLAGS=${CFLAGS}-O
@@ -1298,11 +1196,6 @@ AS_CASE([$emacs_cv_gcc_union_bugs_CFLAGS],
 AC_SUBST([C_SWITCH_MACHINE])
 
 C_SWITCH_SYSTEM=
-## Some programs in src produce warnings saying certain subprograms
-## are too complex and need a MAXMEM value greater than 2000 for
-## additional optimization.  --nils@exp-math.uni-essen.de
-test "$opsys" = "aix4.2" && test "x$GCC" != "xyes" && \
-  C_SWITCH_SYSTEM="-ma -qmaxmem=4000"
 ## gnu-linux might need -D_BSD_SOURCE on old libc5 systems.
 ## It is redundant in glibc2, since we define _GNU_SOURCE.
 AC_SUBST([C_SWITCH_SYSTEM])
@@ -1310,22 +1203,7 @@ AC_SUBST([C_SWITCH_SYSTEM])
 
 LIBS_SYSTEM=
 case "$opsys" in
-  ## IBM's X11R5 uses -lIM and -liconv in AIX 3.2.2.
-  aix4-2) LIBS_SYSTEM="-lrts -lIM -liconv" ;;
-
   freebsd|dragonfly) LIBS_SYSTEM="-lutil" ;;
-
-  hpux*) LIBS_SYSTEM="-l:libdld.sl" ;;
-
-  qnxnto) LIBS_SYSTEM="-lsocket" ;;
-
-  solaris) LIBS_SYSTEM="-lsocket -lnsl" ;;
-
-  ## Motif needs -lgen.
-  unixware) LIBS_SYSTEM="-lsocket -lnsl -lelf -lgen" ;;
-
-  # Haiku needs -lbsd for cfsetspeed.
-  haiku) LIBS_SYSTEM="-lnetwork -lbsd" ;;
 esac
 
 AC_SUBST([LIBS_SYSTEM])
@@ -1401,10 +1279,8 @@ case $emacs_cv_lib_math in
   *)  LIB_MATH=;;
 esac
 
-dnl Current possibilities handled by sed (aix4-2 -> aix,
-dnl gnu-linux -> gnu/linux, etc.):
-dnl gnu, gnu/linux, gnu/kfreebsd, aix, darwin, hpux.
-dnl And special cases: berkeley-unix, usg-unix-v.
+dnl Current possibilities handled by sed (gnu-linux -> gnu/linux):
+dnl gnu/linux, darwin.  And the special case berkeley-unix.
 SYSTEM_TYPE=`echo $opsys | sed -e 's/[[0-9]].*//' -e 's|-|/|'`
 
 case $opsys in
@@ -1415,18 +1291,9 @@ case $opsys in
   freebsd | dragonfly )
     SYSTEM_TYPE=berkeley-unix
     ;;
-  gnu-linux | gnu-kfreebsd )
-    ;;
-  hpux10-20 | hpux11 )
-    ;;
   netbsd | openbsd )
     SYSTEM_TYPE=berkeley-unix
     ;;
-
-  solaris | unixware )
-    SYSTEM_TYPE=usg-unix-v
-    ;;
-
 esac
 
 AC_SUBST([LIB_MATH])
@@ -1627,12 +1494,6 @@ AS_IF([test x"$ac_cv_member_struct_passwd_pw_gecos" = "xyes"],
 
 AC_SUBST([CM_OBJ])
 
-HAIKU_OBJ=
-if test "$opsys" = "haiku"; then
-  HAIKU_OBJ="haiku.o"
-fi
-AC_SUBST([HAIKU_OBJ])
-
 AC_CHECK_ALIGNOF([EMACS_INT],
   [[#include <limits.h>
     #include <stddef.h>
@@ -1718,17 +1579,6 @@ if test "$ac_cv_header_pthread_h"; then
       -*) LIB_PTHREAD=$emacs_cv_pthread_lib;;
     esac
     ac_cv_func_pthread_sigmask=yes
-    # Some systems optimize for single-threaded programs by default, and
-    # need special flags to disable these optimizations. For example, the
-    # definition of 'errno' in <errno.h>.
-    case $opsys in
-      hpux* | solaris)
-	AC_DEFINE([_REENTRANT], [1],
-	  [Define to 1 if your system requires this in multithreaded code.]);;
-      aix4-2)
-	AC_DEFINE([_THREAD_SAFE], [1],
-	  [Define to 1 if your system requires this in multithreaded code.]);;
-    esac
   fi
 fi
 AC_SUBST([LIB_PTHREAD])
@@ -1743,22 +1593,6 @@ if test "$with_threads" = yes; then
    fi
 fi
 AC_MSG_RESULT([$threads_enabled])
-
-dnl Check for need for bigtoc support on IBM AIX
-
-case ${host_os} in
-aix*)
-  AC_CACHE_CHECK([for -bbigtoc option], [gdb_cv_bigtoc], [
-    case $GCC in
-    yes) gdb_cv_bigtoc=-Wl,-bbigtoc ;;
-    *) gdb_cv_bigtoc=-bbigtoc ;;
-    esac
-
-    LDFLAGS=$LDFLAGS\ $gdb_cv_bigtoc
-    AC_LINK_IFELSE([AC_LANG_PROGRAM([[]], [[int i;]])], [], [gdb_cv_bigtoc=])
-  ])
-  ;;
-esac
 
 # Save CFLAGS, CPPFLAGS, and LIBS so that the tests that follow can
 # change them temporarily.  We set them back later on.
@@ -2089,10 +1923,8 @@ case $with_file_notification,$NOTIFY_OBJ in
     fi ;;
 esac
 
-AS_IF([test "$opsys" != "haiku"], [
- dnl kqueue is available on BSD-like systems and Haiku, but Haiku's
- dnl implementation cannot monitor filesystem activity.
- case $with_file_notification,$NOTIFY_OBJ in
+dnl kqueue is available on BSD-like systems.
+case $with_file_notification,$NOTIFY_OBJ in
    kqueue,* | yes,)
      EMACS_CHECK_MODULES([KQUEUE], [libkqueue])
      if test "$HAVE_KQUEUE" = "yes"; then
@@ -2110,7 +1942,7 @@ AS_IF([test "$opsys" != "haiku"], [
 	  NOTIFY_SUMMARY="yes (kqueue)"
 	fi
      fi ;;
- esac])
+esac
 
 dnl g_file_monitor exists since glib 2.18.  G_FILE_MONITOR_EVENT_MOVED
 dnl has been added in glib 2.24.  It has been tested under
@@ -2203,7 +2035,7 @@ MODULES_SECONDARY_SUFFIX="${DYNAMIC_LIB_SECONDARY_SUFFIX}"
 
 AS_IF([test "x$with_modules" != "xno"],
   [AS_CASE(["$opsys"],
-    [gnu|gnu-linux],
+    [gnu-linux],
       [LIBMODULES="-ldl"
        HAVE_MODULES=yes],
     [darwin],
@@ -2435,9 +2267,9 @@ if test "${with_native_compilation}" != "no"; then
     SAVE_LIBS=$LIBS
     HAVE_NATIVE_COMP=yes
     case "${opsys}" in
-      # Neither NetBSD, OpenBSD nor Haiku have libdl, with all dynamic
+      # Neither NetBSD nor OpenBSD have libdl, with all dynamic
       # linker functions placed within libc.
-      netbsd|openbsd|haiku)
+      netbsd|openbsd)
         LIBGCCJIT_LIBS="-lgccjit" ;;
       darwin)
         LIBGCCJIT_CFLAGS="${MAC_CFLAGS}"
@@ -2604,9 +2436,7 @@ There may be a 'development' package to install containing liblockfile.])
   ## /usr/spool/mail/$USER.lock.
   mail_lock=no
   case $opsys in
-    aix4-2) mail_lock="lockf" ;;
-
-    gnu|freebsd|dragonfly|netbsd|openbsd|darwin) mail_lock="flock" ;;
+    freebsd|dragonfly|netbsd|openbsd|darwin) mail_lock="flock" ;;
 
     ## On GNU/Linux systems, both methods are used by various mail programs.
     ## I assume most people are using newer mailers that have heard of flock.
@@ -2840,7 +2670,7 @@ TERMINFO=yes
 ## FIXME?  In the cases below where we unconditionally set
 ## LIBS_TERMCAP="-lncurses", this overrides LIBS_TERMCAP = -ltinfo,
 ## if that was found above to have tputs.
-## Should we use the gnu* logic everywhere?
+## Should we use the gnu-linux logic everywhere?
 case "$opsys" in
   ## darwin: Prevents crashes when running Emacs in Terminal.app under 10.2.
   ##  The ncurses library has been moved out of the System framework in
@@ -2848,7 +2678,7 @@ case "$opsys" in
   ##  option to use it.
   darwin) LIBS_TERMCAP="-lncurses" ;;
 
-  gnu*) test -z "$LIBS_TERMCAP" && LIBS_TERMCAP="-lncurses" ;;
+  gnu-linux) test -z "$LIBS_TERMCAP" && LIBS_TERMCAP="-lncurses" ;;
 
   freebsd)
     AC_MSG_CHECKING([whether FreeBSD is new enough to use terminfo])
@@ -2882,14 +2712,6 @@ fail;
     ;;
 
   openbsd | dragonfly) LIBS_TERMCAP="-lncurses" ;;
-
-  ## hpux: Make sure we get select from libc rather than from libcurses
-  ##  because libcurses on HPUX 10.10 has a broken version of select.
-  ##  We used to use -lc -lcurses, but this may be cleaner.
-  ## FIXME?  But TERMINFO = yes on hpux (it used to be explicitly
-  # set that way, now it uses the default).  Isn't this a contradiction?
-  hpux*) LIBS_TERMCAP="-ltermcap" ;;
-
 esac
 
 TERMCAP_OBJ=tparam.o
@@ -3175,23 +2997,6 @@ AC_DEFINE([IS_ANY_SEP(_c_)], [(IS_DIRECTORY_SEP (_c_))],
   [Returns true if character is any form of separator.])
 
 case $opsys in
-  solaris | unixware )
-    dnl Some SVr4s don't define NSIG in sys/signal.h for ANSI environments;
-    dnl instead, there's a system variable _sys_nsig.  Unfortunately, we
-    dnl need the constant to dimension an array.  So wire in the appropriate
-    dnl value here.
-    AC_DEFINE([NSIG_MINIMUM], [32], [Minimum value of NSIG.])
-    ;;
-esac
-
-emacs_broken_SIGIO=no
-
-case $opsys in
-  dnl SIGIO exists, but the feature doesn't work in the way Emacs needs.
-  hpux* | nacl | solaris | unixware )
-    emacs_broken_SIGIO=yes
-    ;;
-
   freebsd)
     dnl Circumvent a bug in FreeBSD.  In the following sequence of
     dnl writes/reads on a PTY, read(2) returns bogus data:
@@ -3212,7 +3017,7 @@ case $opsys in
 esac
 
 case $opsys in
-  gnu-* | android | solaris )
+  gnu-linux )
     dnl FIXME Can't we test if this exists (eg /proc/$$)?
     AC_DEFINE([HAVE_PROCFS], [1], [Define if you have the /proc filesystem.])
   ;;
@@ -3259,21 +3064,8 @@ dnl It would have Emacs fork off a separate process
 dnl to read the input and send it to the true Emacs process
 dnl through a pipe.
 case $opsys in
-  darwin | gnu-linux | gnu-kfreebsd)
+  darwin | gnu-linux)
     AC_DEFINE([INTERRUPT_INPUT], [1], [Define to read input using SIGIO.])
-  ;;
-esac
-
-
-dnl If the system's imake configuration file defines 'NeedWidePrototypes'
-dnl as 'NO', we must define NARROWPROTO manually.  Such a define is
-dnl generated in the Makefile generated by 'xmkmf'.  If we don't define
-dnl NARROWPROTO, we will see the wrong function prototypes for X functions
-dnl taking float or double parameters.
-case $opsys in
-  gnu|gnu-linux|gnu-kfreebsd|freebsd|netbsd|openbsd)
-    AC_DEFINE([NARROWPROTO], [1], [Define if system's imake configuration
-      file defines 'NeedWidePrototypes' as 'NO'.])
   ;;
 esac
 
@@ -3291,38 +3083,7 @@ AH_TEMPLATE([PTY_TTY_NAME_SPRINTF], [How to get device name of the tty
   end of a PTY, if non-standard.])
 
 case $opsys in
-  aix4-2 )
-    AC_DEFINE([PTY_ITERATION], [int c; for (c = 0; !c ; c++)])
-    dnl You allocate a pty by opening /dev/ptc to get the master side.
-    dnl To get the name of the slave side, you just ttyname() the master side.
-    AC_DEFINE([PTY_NAME_SPRINTF], [strcpy (pty_name, "/dev/ptc");])
-    AC_DEFINE([PTY_TTY_NAME_SPRINTF], [strcpy (pty_name, ttyname (fd));])
-    ;;
-
-  gnu | qnxnto )
-    AC_DEFINE([FIRST_PTY_LETTER], ['p'])
-    ;;
-
-  android )
-    AC_DEFINE([PTY_ITERATION], [int i; for (i = 0; i < 1; ++i)])
-    dnl grantpt may be defined in libc but not declared.  The same
-    dnl goes for posix_openpt.  When that is the case, it means that
-    dnl grantpt or posix_openpt cannot actually be used.
-    AC_CHECK_DECLS([grantpt, posix_openpt])
-    AS_IF([test "x$ac_cv_have_decl_grantpt" = xyes],
-      [AC_DEFINE([PTY_TTY_NAME_SPRINTF],
-        [{ char *ptyname = 0; sigset_t blocked; sigemptyset (&blocked); sigaddset (&blocked, SIGCHLD); pthread_sigmask (SIG_BLOCK, &blocked, 0); if (grantpt (fd) != -1 && unlockpt (fd) != -1) ptyname = ptsname(fd); pthread_sigmask (SIG_UNBLOCK, &blocked, 0); if (!ptyname) { emacs_close (fd); return -1; } snprintf (pty_name, PTY_NAME_SIZE, "%s", ptyname); }])],
-      [AC_DEFINE([PTY_TTY_NAME_SPRINTF],
-        [{ char *ptyname = 0; sigset_t blocked; sigemptyset (&blocked); sigaddset (&blocked, SIGCHLD); pthread_sigmask (SIG_BLOCK, &blocked, 0); if (unlockpt (fd) != -1) ptyname = ptsname(fd); pthread_sigmask (SIG_UNBLOCK, &blocked, 0); if (!ptyname) { emacs_close (fd); return -1; } snprintf (pty_name, PTY_NAME_SIZE, "%s", ptyname); }])])
-    AS_IF([test "x$ac_cv_have_decl_posix_openpt" = xyes],
-      [AC_DEFINE([PTY_OPEN],
-        [do { fd = posix_openpt (O_RDWR | O_CLOEXEC | O_NOCTTY); if (fd < 0 && errno == EINVAL) fd = posix_openpt (O_RDWR | O_NOCTTY); } while (false)])
-       AC_DEFINE([PTY_NAME_SPRINTF], [])],
-      [AC_DEFINE([PTY_NAME_SPRINTF], [])
-       AC_DEFINE([PTY_OPEN], [fd = getpt ()])])
-    ;;
-
-  gnu-linux | gnu-kfreebsd | dragonfly | freebsd | openbsd | netbsd | darwin | nacl )
+  gnu-linux | dragonfly | freebsd | openbsd | netbsd | darwin )
     dnl if HAVE_GRANTPT
     if test "x$ac_cv_func_grantpt" = xyes; then
       AC_DEFINE([UNIX98_PTYS], [1], [Define if the system has Unix98 PTYs.])
@@ -3347,68 +3108,20 @@ case $opsys in
       AC_DEFINE([FIRST_PTY_LETTER], ['p'])
     fi
     ;;
-
-  hpux*)
-    AC_DEFINE([FIRST_PTY_LETTER], ['p'])
-    AC_DEFINE([PTY_NAME_SPRINTF],
-      [sprintf (pty_name, "/dev/ptym/pty%c%x", c, i);])
-    AC_DEFINE([PTY_TTY_NAME_SPRINTF],
-      [sprintf (pty_name, "/dev/pty/tty%c%x", c, i);])
-    ;;
-
-  solaris )
-    dnl On SysVr4, grantpt(3) forks a subprocess, so do not use
-    dnl O_CLOEXEC when opening the pty, and keep the SIGCHLD handler
-    dnl from intercepting that death.  If any child but grantpt's should die
-    dnl within, it should be caught after sigrelse(2).
-    AC_DEFINE([PTY_OPEN], [fd = open (pty_name, O_RDWR | O_NONBLOCK)])
-    AC_DEFINE([PTY_TTY_NAME_SPRINTF],
-      [{ char *ptsname (int), *ptyname; int grantpt_result; sigset_t blocked; sigemptyset (&blocked); sigaddset (&blocked, SIGCHLD); pthread_sigmask (SIG_BLOCK, &blocked, 0); grantpt_result = grantpt (fd); pthread_sigmask (SIG_UNBLOCK, &blocked, 0); if (grantpt_result == -1 || unlockpt (fd) == -1 || !(ptyname = ptsname (fd))) { emacs_close (fd); return -1; } snprintf (pty_name, PTY_NAME_SIZE, "%s", ptyname); }])
-    ;;
-
-  unixware )
-    dnl Comments are as per solaris.
-    AC_DEFINE([PTY_OPEN], [fd = open (pty_name, O_RDWR | O_NONBLOCK)])
-    AC_DEFINE([PTY_TTY_NAME_SPRINTF],
-      [{ char *ptsname (int), *ptyname; int grantpt_result; sigset_t blocked; sigemptyset (&blocked); sigaddset (&blocked, SIGCHLD); pthread_sigmask (SIG_BLOCK, &blocked, 0); grantpt_result = grantpt (fd); pthread_sigmask (SIG_UNBLOCK, &blocked, 0); if (grantpt_result == -1) fatal("could not grant slave pty"); if (unlockpt(fd) == -1) fatal("could not unlock slave pty"); if (!(ptyname = ptsname(fd))) fatal ("could not enable slave pty"); snprintf (pty_name, PTY_NAME_SIZE, "%s", ptyname); }])
-    ;;
-
-  haiku*)
-    AC_DEFINE([FIRST_PTY_LETTER], ['s'])
-    AC_DEFINE([PTY_NAME_SPRINTF], [])
-    dnl on Haiku pty names aren't distinctive, thus the use of posix_openpt
-    AC_DEFINE([PTY_OPEN], [fd = posix_openpt (O_RDWR | O_NONBLOCK)])
-    AC_DEFINE([PTY_TTY_NAME_SPRINTF],
-      [{ char *ptyname; int grantpt_result; sigset_t blocked; sigemptyset (&blocked); sigaddset (&blocked, SIGCHLD); pthread_sigmask (SIG_BLOCK, &blocked, 0); grantpt_result = grantpt (fd); pthread_sigmask (SIG_UNBLOCK, &blocked, 0); if (grantpt_result == -1) fatal("could not grant slave pty"); if (unlockpt(fd) == -1) fatal("could not unlock slave pty"); if (!(ptyname = ptsname(fd))) fatal ("could not enable slave pty"); snprintf (pty_name, PTY_NAME_SIZE, "%s", ptyname); }])
-    ;;
 esac
 
-
-case $opsys in
-  solaris | unixware )
-    dnl This change means that we don't loop through allocate_pty too
-    dnl many times in the (rare) event of a failure.
-    AC_DEFINE([FIRST_PTY_LETTER], ['z'])
-    AC_DEFINE([PTY_NAME_SPRINTF], [strcpy (pty_name, "/dev/ptmx");])
-    dnl Push various streams modules onto a PTY channel.  Used in process.c.
-    AC_DEFINE([SETUP_SLAVE_PTY],
-      [if (ioctl (std_in, I_PUSH, "ptem") == -1) fatal ("ioctl I_PUSH ptem"); if (ioctl (std_in, I_PUSH, "ldterm") == -1) fatal ("ioctl I_PUSH ldterm"); if (ioctl (std_in, I_PUSH, "ttcompat") == -1) fatal ("ioctl I_PUSH ttcompat");], [How to set up a slave PTY, if needed.])
-    ;;
-esac
 
 
 AH_TEMPLATE([SIGNALS_VIA_CHARACTERS], [Make process_send_signal work by
 "typing" a signal character on the pty.])
 
 case $opsys in
-  dnl Perry Smith <pedz@ddivt1.austin.ibm.com> says this is correct for AIX.
-  aix4-2 | gnu | dragonfly | freebsd | netbsd | openbsd | darwin )
+  dragonfly | freebsd | netbsd | openbsd | darwin )
     AC_DEFINE([SIGNALS_VIA_CHARACTERS], [1])
     ;;
 
   dnl 21 Jun 06: Eric Hanchrow <offby1@blarg.net> says this works.
-  dnl FIXME Does gnu-kfreebsd have linux/version.h?  It seems unlikely...
-  gnu-linux | gnu-kfreebsd )
+  gnu-linux )
 
     AC_CACHE_CHECK([for signals via characters], [emacs_cv_signals_via_chars],
     [AC_PREPROC_IFELSE([AC_LANG_PROGRAM([[
@@ -3431,12 +3144,12 @@ AH_TEMPLATE([TAB3], [Undocumented.])
 case $opsys in
   darwin) AC_DEFINE([TAB3], [OXTABS]) ;;
 
-  gnu | dragonfly | freebsd | netbsd | openbsd )
+  dragonfly | freebsd | netbsd | openbsd )
     AC_DEFINE([TABDLY], [OXTABS], [Undocumented.])
     AC_DEFINE([TAB3], [OXTABS])
     ;;
 
-  gnu-linux | gnu-kfreebsd )
+  gnu-linux )
     AC_PREPROC_IFELSE(
       [AC_LANG_PROGRAM(
 	 [[
@@ -3447,11 +3160,6 @@ case $opsys in
       [AC_DEFINE([GC_MARK_SECONDARY_STACK()],
         [do { extern void *__libc_ia64_register_backing_store_base; __builtin_ia64_flushrs (); mark_memory (__libc_ia64_register_backing_store_base, __builtin_ia64_bsp ());} while (false)],
 	[Mark a secondary stack, like the register stack on the ia64.])], [])
-    ;;
-
-  hpux*)
-    AC_DEFINE([RUN_TIME_REMAP], [1], [Define if emacs.c needs to call
-      run_time_remap; for HPUX.])
     ;;
 esac
 
@@ -3467,7 +3175,7 @@ case $opsys in
   dnl for SCM and/or Guile on them, so the technique must work.  See also
   dnl comments in alloc.c concerning setjmp and gcc.
   dnl Fixme: it's probably safe to just use the GCC conditional below.
-  gnu-linux | gnu-kfreebsd )
+  gnu-linux )
     AC_PREPROC_IFELSE([AC_LANG_PROGRAM([[
 #if defined __i386__ || defined __sparc__ || defined __mc68000__ \
   || defined __alpha__ || defined __mips__ || defined __s390__ \
@@ -3488,7 +3196,7 @@ if test x$GCC = xyes; then
    AC_DEFINE([GC_SETJMP_WORKS], [1])
 else
   case $opsys in
-    aix* | dragonfly | freebsd | netbsd | openbsd | solaris )
+    dragonfly | freebsd | netbsd | openbsd )
       AC_DEFINE([GC_SETJMP_WORKS], [1])
       ;;
   esac
@@ -3530,42 +3238,11 @@ case $emacs_cv_func_sigsetjmp,$emacs_cv_alternate_stack,$opsys in
       [Define to 1 if C stack overflow can be handled in some cases.]);;
 esac
 
-case $opsys in
-  solaris | unixware )
-    dnl TIOCGPGRP is broken in SysVr4, so we can't send signals to PTY
-    dnl subprocesses the usual way.  But TIOCSIGNAL does work for PTYs,
-    dnl and this is all we need.
-    AC_DEFINE([TIOCSIGSEND], [TIOCSIGNAL], [Some platforms redefine this.])
-    ;;
-esac
-
-
-case $opsys in
-  hpux* | solaris )
-    dnl Used in xfaces.c.
-    AC_DEFINE([XOS_NEEDS_TIME_H], [1], [Compensate for a bug in Xos.h on
-      some systems, where it requires time.h.])
-    ;;
-esac
-
-
 dnl Define symbols to identify the version of Unix this is.
 dnl Define all the symbols that apply correctly.
 AH_TEMPLATE([USG], [Define if the system is compatible with System III.])
-AH_TEMPLATE([USG5_4],
-  [Define if the system is compatible with System V Release 4.])
 
 case $opsys in
-  aix4-2)
-    AC_DEFINE([USG], [])
-    dnl This symbol should be defined on AIX Version 3  ???????
-    AC_PREPROC_IFELSE([AC_LANG_PROGRAM([[
-#ifndef _AIX
-# error "_AIX not defined"
-#endif
-    ]], [[]])], [], [AC_DEFINE([_AIX], [], [Define if the system is AIX.])])
-    ;;
-
   darwin)
     dnl Not __APPLE__, as this may not be defined on non-macOS Darwin.
     dnl Not DARWIN, because Panther and lower CoreFoundation.h use DARWIN to
@@ -3573,30 +3250,10 @@ case $opsys in
     AC_DEFINE([DARWIN_OS], [], [Define if the system is Darwin.])
     ;;
 
-  gnu-linux | gnu-kfreebsd )
+  gnu-linux )
     AC_DEFINE([USG], [])
     AC_DEFINE([GNU_LINUX], [],
       [Define if this system is compatible with GNU/Linux.])
-    ;;
-
-  hpux*)
-    AC_DEFINE([USG], [])
-    AC_DEFINE([HPUX], [], [Define if the system is HPUX.])
-    ;;
-
-  solaris)
-    AC_DEFINE([USG], [])
-    AC_DEFINE([USG5_4], [])
-    AC_DEFINE([SOLARIS2], [], [Define if the system is Solaris.])
-    ;;
-
-  unixware)
-    AC_DEFINE([USG], [])
-    AC_DEFINE([USG5_4], [])
-    ;;
-
-  haiku)
-    AC_DEFINE([HAIKU], [], [Define if the system is Haiku.])
     ;;
 esac
 
@@ -3614,78 +3271,33 @@ if test $ac_cv_sys_posix_termios = yes; then
 fi
 
 AC_CACHE_CHECK([for usable FIONREAD], [emacs_cv_usable_FIONREAD],
-  [case $opsys in
-     aix4-2 | nacl)
-       dnl BUILD 9008 - FIONREAD problem still exists in X-Windows.
-       emacs_cv_usable_FIONREAD=no
-       ;;
-
-     *)
-       AC_COMPILE_IFELSE(
-	 [AC_LANG_PROGRAM([[#include <sys/types.h>
-			    #include <sys/ioctl.h>
-			    #ifdef USG5_4
-			    # include <sys/filio.h>
-			    #endif
-			    #ifdef HAVE_UNISTD_H
-			    # include <unistd.h> /* defines ioctl() on Solaris */
-			    #endif
-			  ]],
-			  [[int foo = ioctl (0, FIONREAD, &foo);]])],
-	 [emacs_cv_usable_FIONREAD=yes],
-	 [emacs_cv_usable_FIONREAD=no])
-       ;;
-   esac])
+  [AC_COMPILE_IFELSE(
+     [AC_LANG_PROGRAM([[#include <sys/types.h>
+			#include <sys/ioctl.h>
+			#ifdef HAVE_UNISTD_H
+			# include <unistd.h>
+			#endif
+		      ]],
+		      [[int foo = ioctl (0, FIONREAD, &foo);]])],
+     [emacs_cv_usable_FIONREAD=yes],
+     [emacs_cv_usable_FIONREAD=no])])
 if test $emacs_cv_usable_FIONREAD = yes; then
   AC_DEFINE([USABLE_FIONREAD], [1], [Define to 1 if FIONREAD is usable.])
 
-  if test $emacs_broken_SIGIO = no; then
-    AC_CACHE_CHECK([for usable SIGIO], [emacs_cv_usable_SIGIO],
-      [AC_COMPILE_IFELSE(
-	 [AC_LANG_PROGRAM([[#include <fcntl.h>
-			    #include <signal.h>
-			  ]],
-			  [[int foo = SIGIO | F_SETFL | FASYNC;]])],
-	 [emacs_cv_usable_SIGIO=yes],
-	 [emacs_cv_usable_SIGIO=no])],
-      [emacs_cv_usable_SIGIO=yes],
-      [emacs_cv_usable_SIGIO=no])
-    if test $emacs_cv_usable_SIGIO = yes; then
-      AC_DEFINE([USABLE_SIGIO], [1], [Define to 1 if SIGIO is usable.])
-    fi
-  fi
-
-  if test $emacs_broken_SIGIO = no && test $emacs_cv_usable_SIGIO = no; then
-    AC_CACHE_CHECK([for usable SIGPOLL], [emacs_cv_usable_SIGPOLL],
-      [AC_COMPILE_IFELSE(
-	 [AC_LANG_PROGRAM([[#include <fcntl.h>
-			    #include <signal.h>
-			  ]],
-			  [[int foo = SIGPOLL | F_SETFL;]])],
-	 [emacs_cv_usable_SIGPOLL=yes],
-	 [emacs_cv_usable_SIGPOLL=no])],
-      [emacs_cv_usable_SIGPOLL=yes],
-      [emacs_cv_usable_SIGPOLL=no])
-    if test $emacs_cv_usable_SIGPOLL = yes; then
-      AC_DEFINE([USABLE_SIGPOLL], [1], [Define to 1 if SIGPOLL is usable but SIGIO is not.])
-    fi
+  AC_CACHE_CHECK([for usable SIGIO], [emacs_cv_usable_SIGIO],
+    [AC_COMPILE_IFELSE(
+       [AC_LANG_PROGRAM([[#include <fcntl.h>
+			  #include <signal.h>
+			]],
+			[[int foo = SIGIO | F_SETFL | FASYNC;]])],
+       [emacs_cv_usable_SIGIO=yes],
+       [emacs_cv_usable_SIGIO=no])],
+    [emacs_cv_usable_SIGIO=yes],
+    [emacs_cv_usable_SIGIO=no])
+  if test $emacs_cv_usable_SIGIO = yes; then
+    AC_DEFINE([USABLE_SIGIO], [1], [Define to 1 if SIGIO is usable.])
   fi
 fi
-
-case $opsys in
-  hpux11)
-    dnl It works to open the pty's tty in the parent (Emacs), then
-    dnl close and reopen it in the child.
-    AC_DEFINE([USG_SUBTTY_WORKS], [1], [Define for USG systems where it
-      works to open a pty's tty in the parent process, then close and
-      reopen it in the child.])
-    ;;
-
-  solaris)
-    AC_DEFINE([_STRUCTURED_PROC], [1], [Needed for system_process_attributes
-      on Solaris.])
-    ;;
-esac
 
 # Set up the CFLAGS for real compilation, so we can substitute it.
 CFLAGS="$REAL_CFLAGS"
@@ -3829,8 +3441,6 @@ AC_CHECK_FUNCS([timer_getoverrun])
 LIBS=$OLD_LIBS
 
 case "$opsys" in
-  aix4-2) LD_SWITCH_SYSTEM_TEMACS="-Wl,-bnodelcsect" ;;
-
   darwin)
    LD_SWITCH_SYSTEM_TEMACS=
    ## The -headerpad option tells ld (see man page) to leave room at the

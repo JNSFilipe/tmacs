@@ -493,8 +493,6 @@ readbyte_from_file (void)
 
   block_input ();
 
-#if !defined USE_ANDROID_ASSETS
-
   /* Interrupted reads have been observed while reading over the network.  */
   while ((c = getc (instream)) == EOF && errno == EINTR && ferror (instream))
     {
@@ -503,35 +501,6 @@ readbyte_from_file (void)
       block_input ();
       clearerr (instream);
     }
-
-#else
-
-  {
-    char byte;
-    ssize_t rc;
-
-  retry:
-    rc = android_asset_read (instream, &byte, 1);
-
-    if (rc == 0)
-      c = EOF;
-    else if (rc == -1)
-      {
-	if (errno == EINTR)
-	  {
-	    unblock_input ();
-	    maybe_quit ();
-	    block_input ();
-	    goto retry;
-	  }
-	else
-	  c = EOF;
-      }
-    else
-      c = (unsigned char) byte;
-  }
-
-#endif
 
   unblock_input ();
 
@@ -950,22 +919,6 @@ loadhist_initialize (Lisp_Object filename)
   specbind (Qcurrent_load_list, Fcons (filename, Qnil));
 }
 
-#ifdef USE_ANDROID_ASSETS
-
-/* Like `close_file_unwind'.  However, PTR is a pointer to an Android
-   file descriptor instead of a system file descriptor.  */
-
-static void
-close_file_unwind_android_fd (void *ptr)
-{
-  struct android_fd_or_asset *fd;
-
-  fd = ptr;
-  android_close_asset (*fd);
-}
-
-#endif
-
 static Lisp_Object
 get_lexical_binding (Lisp_Object stream, Lisp_Object from)
 {
@@ -1031,10 +984,6 @@ Return t if the file exists and loads successfully.  */)
 {
   file_stream stream UNINIT;
   lread_fd fd;
-#ifdef USE_ANDROID_ASSETS
-  int rc;
-  void *asset;
-#endif
   specpdl_ref fd_index UNINIT;
   specpdl_ref count = SPECPDL_INDEX ();
   Lisp_Object found, efound, hist_file_name;
@@ -1075,12 +1024,7 @@ Return t if the file exists and loads successfully.  */)
      since it would try to load a directory as a Lisp file.  */
   if (SCHARS (file) == 0)
     {
-#if !defined USE_ANDROID_ASSETS
       fd = -1;
-#else
-      fd.asset = NULL;
-      fd.fd = -1;
-#endif
       errno = ENOENT;
     }
   else
@@ -1123,19 +1067,8 @@ Return t if the file exists and loads successfully.  */)
       if (FUNCTIONP (Vload_path_filter_function))
 	load_path = calln (Vload_path_filter_function, load_path, file, suffixes);
 
-#if !defined USE_ANDROID_ASSETS
       fd = openp (load_path, file, suffixes, &found, Qnil,
-		  load_prefer_newer, no_native, NULL);
-#else
-      asset = NULL;
-      rc = openp (load_path, file, suffixes, &found, Qnil,
-		  load_prefer_newer, no_native, &asset);
-      fd.fd = rc;
-      fd.asset = asset;
-
-      /* fd.asset will be non-NULL if this is actually an asset
-	 file.  */
-#endif
+		  load_prefer_newer, no_native);
     }
 
   if (lread_fd_cmp (-1))
@@ -1163,21 +1096,11 @@ Return t if the file exists and loads successfully.  */)
 	return calln (handler, Qload, found, noerror, nomessage, Qt);
     }
 
-#if !defined USE_ANDROID_ASSETS
   if (0 <= fd)
     {
       fd_index = SPECPDL_INDEX ();
       record_unwind_protect_int (close_file_unwind, fd);
     }
-#else
-  if (fd.asset || fd.fd >= 0)
-    {
-      /* Use a different kind of unwind_protect here.  */
-      fd_index = SPECPDL_INDEX ();
-      record_unwind_protect_ptr (close_file_unwind_android_fd,
-				 &fd);
-    }
-#endif
 
 #ifdef HAVE_MODULES
   bool is_module =
@@ -1327,15 +1250,7 @@ Return t if the file exists and loads successfully.  */)
     }
   else if (!is_module && !is_native_elisp)
     {
-#if !defined USE_ANDROID_ASSETS
       stream = emacs_fdopen (fd, fmode);
-#else
-      /* Android systems use special file descriptors which can point
-	 into compressed data and double as file streams.  FMODE is
-	 unused.  */
-      ((void) fmode);
-      stream = fd;
-#endif
     }
 
   /* Declare here rather than inside the else-part because the storage
@@ -1493,8 +1408,7 @@ directories, make sure the PREDICATE function returns `dir-ok' for them.  */)
   (Lisp_Object filename, Lisp_Object path, Lisp_Object suffixes, Lisp_Object predicate)
 {
   Lisp_Object file;
-  int fd = openp (path, filename, suffixes, &file, predicate, false, true,
-		  NULL);
+  int fd = openp (path, filename, suffixes, &file, predicate, false, true);
   if (NILP (predicate) && fd >= 0)
     emacs_close (fd);
   return file;
@@ -1634,21 +1548,15 @@ maybe_swap_for_eln (bool no_native, Lisp_Object *filename, int *fd,
    but store the found remote file name in *STOREPTR.
 
    If NEWER is true, try all SUFFIXes and return the result for the
-   newest file that exists.  Does not apply to remote files,
-   platform-specific files, or if a non-nil and non-t PREDICATE is
-   specified.
+   newest file that exists.  Does not apply to remote files, or if a
+   non-nil and non-t PREDICATE is specified.
 
-   If NO_NATIVE is true do not try to load native code.
-
-   If PLATFORM is non-NULL and the file being loaded lies in a special
-   directory, such as the Android `/assets' directory, return a handle
-   to that directory in *PLATFORM instead of a file descriptor; in
-   that case, value is -3.  */
+   If NO_NATIVE is true do not try to load native code.  */
 
 int
 openp (Lisp_Object path, Lisp_Object str, Lisp_Object suffixes,
        Lisp_Object *storeptr, Lisp_Object predicate, bool newer,
-       bool no_native, void **platform)
+       bool no_native)
 {
   ptrdiff_t fn_size = 100;
   char buf[100];
@@ -1660,9 +1568,6 @@ openp (Lisp_Object path, Lisp_Object str, Lisp_Object suffixes,
   ptrdiff_t max_suffix_len = 0;
   int last_errno = ENOENT;
   int save_fd = -1;
-#ifdef USE_ANDROID_ASSETS
-  struct android_fd_or_asset platform_fd;
-#endif
   USE_SAFE_ALLOCA;
 
   /* The last-modified time of the newest matching file found.
@@ -1828,36 +1733,7 @@ openp (Lisp_Object path, Lisp_Object str, Lisp_Object suffixes,
                     it.  Only open the file when we are sure that it
                     exists.  */
 		  {
-#if !defined USE_ANDROID_ASSETS
 		    fd = emacs_open (pfn, O_RDONLY, 0);
-#else
-		    if (platform)
-		      {
-			platform_fd = android_open_asset (pfn, O_RDONLY, 0);
-
-			if (platform_fd.asset
-			    && platform_fd.asset != (void *) -1)
-			  {
-			    /* Here, openp found a platform specific
-			       file descriptor.  It can't be a directory
-			       under Android, so return it in *PLATFORM
-			       and then indicate this by returning -3
-			       for the file descriptor.  */
-			    if (storeptr)
-			      *storeptr = string;
-			    *platform = platform_fd.asset;
-			    SAFE_FREE ();
-			    return -3;
-			  }
-
-			if (platform_fd.asset == (void *) -1)
-			  fd = -1;
-			else
-			  fd = platform_fd.fd;
-		      }
-		    else
-		      fd = emacs_open (pfn, O_RDONLY, 0);
-#endif
 		  }
 
 		if (fd < 0)

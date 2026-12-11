@@ -607,7 +607,7 @@ even if it is dead.  The return value is never nil.  */)
   alloc_buffer_text (b, BUF_GAP_SIZE (b) + 1);
   unblock_input ();
   if (! BUF_BEG_ADDR (b))
-    buffer_memory_full (BUF_GAP_SIZE (b) + 1);
+    memory_full (BUF_GAP_SIZE (b) + 1);
 
   b->pt = BEG;
   b->begv = BEG;
@@ -2335,10 +2335,6 @@ DEFUN ("current-buffer", Fcurrent_buffer, Scurrent_buffer, 0, 0, 0,
 void
 set_buffer_internal_1 (register struct buffer *b)
 {
-#ifdef USE_MMAP_FOR_BUFFERS
-  if (b->text->beg == NULL)
-    enlarge_buffer_text (b, 0);
-#endif /* USE_MMAP_FOR_BUFFERS */
 
   if (current_buffer == b)
     return;
@@ -2615,12 +2611,6 @@ results, see Info node `(elisp)Swapping Text'.  */)
   swapfield (own_text, struct buffer_text);
   eassert (current_buffer->text == &current_buffer->own_text);
   eassert (other_buffer->text == &other_buffer->own_text);
-#ifdef GMALLOC_REL_ALLOC
-  r_alloc_reset_variable ((void **) &current_buffer->own_text.beg,
-			  (void **) &other_buffer->own_text.beg);
-  r_alloc_reset_variable ((void **) &other_buffer->own_text.beg,
-			  (void **) &current_buffer->own_text.beg);
-#endif
 
   swapfield (pt, ptrdiff_t);
   swapfield (pt_byte, ptrdiff_t);
@@ -4270,364 +4260,6 @@ call_overlay_mod_hooks (Lisp_Object list, Lisp_Object overlay, bool after,
     }
 }
 
-/***********************************************************************
-			 Allocation with mmap
- ***********************************************************************/
-
-/* Note: WINDOWSNT implements this stuff on w32heap.c.  */
-#ifdef USE_MMAP_FOR_BUFFERS
-
-#include <sys/mman.h>
-
-#ifndef MAP_ANON
-#ifdef MAP_ANONYMOUS
-#define MAP_ANON MAP_ANONYMOUS
-#else
-#define MAP_ANON 0
-#endif
-#endif
-
-#ifndef MAP_FAILED
-#define MAP_FAILED ((void *) -1)
-#endif
-
-#if MAP_ANON == 0
-#include <fcntl.h>
-#endif
-
-
-/* Memory is allocated in regions which are mapped using mmap(2).
-   The current implementation lets the system select mapped
-   addresses;  we're not using MAP_FIXED in general, except when
-   trying to enlarge regions.
-
-   Each mapped region starts with a mmap_region structure, the user
-   area starts after that structure, aligned to MEM_ALIGN.
-
-	+-----------------------+
-	| struct mmap_info +	|
-	| padding		|
-	+-----------------------+
-	| user data		|
-	|			|
-	|			|
-	+-----------------------+  */
-
-struct mmap_region
-{
-  /* User-specified size.  */
-  size_t nbytes_specified;
-
-  /* Number of bytes mapped */
-  size_t nbytes_mapped;
-
-  /* Pointer to the location holding the address of the memory
-     allocated with the mmap'd block.  The variable actually points
-     after this structure.  */
-  void **var;
-
-  /* Next and previous in list of all mmap'd regions.  */
-  struct mmap_region *next, *prev;
-};
-
-/* Doubly-linked list of mmap'd regions.  */
-
-static struct mmap_region *mmap_regions;
-
-/* File descriptor for mmap.  If we don't have anonymous mapping,
-   /dev/zero will be opened on it.  */
-
-static int mmap_fd;
-
-/* Page size on this system.  */
-
-static int mmap_page_size;
-
-/* 1 means mmap has been initialized.  */
-
-static bool mmap_initialized_p;
-
-/* Value is X rounded up to the next multiple of N.  */
-
-#define ROUND(X, N)	(((X) + (N) - 1) / (N) * (N))
-
-/* Size of mmap_region structure plus padding.  */
-
-#define MMAP_REGION_STRUCT_SIZE	\
-     ROUND (sizeof (struct mmap_region), MEM_ALIGN)
-
-/* Given a pointer P to the start of the user-visible part of a mapped
-   region, return a pointer to the start of the region.  */
-
-#define MMAP_REGION(P) \
-     ((struct mmap_region *) ((char *) (P) - MMAP_REGION_STRUCT_SIZE))
-
-/* Given a pointer P to the start of a mapped region, return a pointer
-   to the start of the user-visible part of the region.  */
-
-#define MMAP_USER_AREA(P) \
-     ((void *) ((char *) (P) + MMAP_REGION_STRUCT_SIZE))
-
-#define MEM_ALIGN	sizeof (double)
-
-/* Predicate returning true if part of the address range [START .. END]
-   is currently mapped.  Used to prevent overwriting an existing
-   memory mapping.
-
-   Default is to conservatively assume the address range is occupied by
-   something else.  This can be overridden by system configuration
-   files if system-specific means to determine this exists.  */
-
-#ifndef MMAP_ALLOCATED_P
-#define MMAP_ALLOCATED_P(start, end) 1
-#endif
-
-/* Perform necessary initializations for the use of mmap.  */
-
-static void
-mmap_init (void)
-{
-#if MAP_ANON == 0
-  /* The value of mmap_fd is initially 0 in temacs, and -1
-     in a dumped Emacs.  */
-  if (mmap_fd <= 0)
-    {
-      /* No anonymous mmap -- we need the file descriptor.  */
-      mmap_fd = emacs_open_noquit ("/dev/zero", O_RDONLY, 0);
-      if (mmap_fd == -1)
-	fatal ("Cannot open /dev/zero: %s", emacs_strerror (errno));
-    }
-#endif /* MAP_ANON == 0 */
-
-  if (mmap_initialized_p)
-    return;
-  mmap_initialized_p = 1;
-
-#if MAP_ANON != 0
-  mmap_fd = -1;
-#endif
-
-  mmap_page_size = getpagesize ();
-}
-
-/* Unmap a region.  P is a pointer to the start of the user-araa of
-   the region.  */
-
-static void
-mmap_free_1 (struct mmap_region *r)
-{
-  if (r->next)
-    r->next->prev = r->prev;
-  if (r->prev)
-    r->prev->next = r->next;
-  else
-    mmap_regions = r->next;
-
-  if (munmap (r, r->nbytes_mapped) == -1)
-    fprintf (stderr, "munmap: %s\n", emacs_strerror (errno));
-}
-
-
-/* Enlarge region R by NPAGES pages.  NPAGES < 0 means shrink R.
-   Value is true if successful.  */
-
-static bool
-mmap_enlarge (struct mmap_region *r, int npages)
-{
-  char *region_end = (char *) r + r->nbytes_mapped;
-  size_t nbytes;
-  bool success = 0;
-
-  if (npages < 0)
-    {
-      /* Unmap pages at the end of the region.  */
-      nbytes = - npages * mmap_page_size;
-      if (munmap (region_end - nbytes, nbytes) == -1)
-	fprintf (stderr, "munmap: %s\n", emacs_strerror (errno));
-      else
-	{
-	  r->nbytes_mapped -= nbytes;
-	  success = 1;
-	}
-    }
-  else if (npages > 0)
-    {
-      nbytes = npages * mmap_page_size;
-
-      /* Try to map additional pages at the end of the region.  We
-	 cannot do this if the address range is already occupied by
-	 something else because mmap deletes any previous mapping.
-	 I'm not sure this is worth doing, let's see.  */
-      if (!MMAP_ALLOCATED_P (region_end, region_end + nbytes))
-	{
-	  void *p;
-
-	  p = mmap (region_end, nbytes, PROT_READ | PROT_WRITE,
-		    MAP_ANON | MAP_PRIVATE | MAP_FIXED, mmap_fd, 0);
-	  if (p == MAP_FAILED)
-	    ; /* fprintf (stderr, "mmap: %s\n", emacs_strerror (errno)); */
-	  else if (p != region_end)
-	    {
-	      /* Kernels are free to choose a different address.  In
-		 that case, unmap what we've mapped above; we have
-		 no use for it.  */
-	      if (munmap (p, nbytes) == -1)
-		fprintf (stderr, "munmap: %s\n", emacs_strerror (errno));
-	    }
-	  else
-	    {
-	      r->nbytes_mapped += nbytes;
-	      success = 1;
-	    }
-	}
-    }
-
-  return success;
-}
-
-
-/* Allocate a block of storage large enough to hold NBYTES bytes of
-   data.  A pointer to the data is returned in *VAR.  VAR is thus the
-   address of some variable which will use the data area.
-
-   The allocation of 0 bytes is valid.
-
-   If we can't allocate the necessary memory, set *VAR to null, and
-   return null.  */
-
-static void *
-mmap_alloc (void **var, size_t nbytes)
-{
-  void *p;
-  size_t map;
-
-  mmap_init ();
-
-  map = ROUND (nbytes + MMAP_REGION_STRUCT_SIZE, mmap_page_size);
-  p = mmap (NULL, map, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE,
-	    mmap_fd, 0);
-
-  if (p == MAP_FAILED)
-    {
-      if (errno != ENOMEM)
-	fprintf (stderr, "mmap: %s\n", emacs_strerror (errno));
-      p = NULL;
-    }
-  else
-    {
-      struct mmap_region *r = p;
-
-      r->nbytes_specified = nbytes;
-      r->nbytes_mapped = map;
-      r->var = var;
-      r->prev = NULL;
-      r->next = mmap_regions;
-      if (r->next)
-	r->next->prev = r;
-      mmap_regions = r;
-
-      p = MMAP_USER_AREA (p);
-    }
-
-  return *var = p;
-}
-
-
-/* Free a block of relocatable storage whose data is pointed to by
-   PTR.  Store 0 in *PTR to show there's no block allocated.  */
-
-static void
-mmap_free (void **var)
-{
-  mmap_init ();
-
-  if (*var)
-    {
-      mmap_free_1 (MMAP_REGION (*var));
-      *var = NULL;
-    }
-}
-
-
-/* Given a pointer at address VAR to data allocated with mmap_alloc,
-   resize it to size NBYTES.  Change *VAR to reflect the new block,
-   and return this value.  If more memory cannot be allocated, then
-   leave *VAR unchanged, and return null.  */
-
-static void *
-mmap_realloc (void **var, size_t nbytes)
-{
-  void *result;
-
-  mmap_init ();
-
-  if (*var == NULL)
-    result = mmap_alloc (var, nbytes);
-  else if (nbytes == 0)
-    {
-      mmap_free (var);
-      result = mmap_alloc (var, nbytes);
-    }
-  else
-    {
-      struct mmap_region *r = MMAP_REGION (*var);
-      size_t room = r->nbytes_mapped - MMAP_REGION_STRUCT_SIZE;
-
-      if (room < nbytes)
-	{
-	  /* Must enlarge.  */
-	  void *old_ptr = *var;
-
-	  /* Try to map additional pages at the end of the region.
-	     If that fails, allocate a new region,  copy data
-	     from the old region, then free it.  */
-	  if (mmap_enlarge (r, (ROUND (nbytes - room, mmap_page_size)
-				/ mmap_page_size)))
-	    {
-	      r->nbytes_specified = nbytes;
-	      *var = result = old_ptr;
-	    }
-	  else if (mmap_alloc (var, nbytes))
-	    {
-	      memcpy (*var, old_ptr, r->nbytes_specified);
-	      mmap_free_1 (MMAP_REGION (old_ptr));
-	      result = *var;
-	      r = MMAP_REGION (result);
-	      r->nbytes_specified = nbytes;
-	    }
-	  else
-	    {
-	      *var = old_ptr;
-	      result = NULL;
-	    }
-	}
-      else if (room - nbytes >= mmap_page_size)
-	{
-	  /* Shrinking by at least a page.  Let's give some
-	     memory back to the system.
-
-	     The extra parens are to make the division happens first,
-	     on positive values, so we know it will round towards
-	     zero.  */
-	  mmap_enlarge (r, - ((room - nbytes) / mmap_page_size));
-	  result = *var;
-	  r->nbytes_specified = nbytes;
-	}
-      else
-	{
-	  /* Leave it alone.  */
-	  result = *var;
-	  r->nbytes_specified = nbytes;
-	}
-    }
-
-  return result;
-}
-
-
-#endif /* USE_MMAP_FOR_BUFFERS */
-
-
 
 /***********************************************************************
 			    Buffer-text Allocation
@@ -4638,24 +4270,8 @@ mmap_realloc (void **var, size_t nbytes)
 static void
 alloc_buffer_text (struct buffer *b, ptrdiff_t nbytes)
 {
-  void *p;
-
   block_input ();
-#if defined USE_MMAP_FOR_BUFFERS
-  p = mmap_alloc ((void **) &b->text->beg, nbytes);
-#elif defined GMALLOC_REL_ALLOC
-  p = r_alloc ((void **) &b->text->beg, nbytes);
-#else
-  p = xmalloc (nbytes);
-#endif
-
-  if (p == NULL)
-    {
-      unblock_input ();
-      memory_full (nbytes);
-    }
-
-  b->text->beg = p;
+  b->text->beg = xmalloc (nbytes);
   unblock_input ();
 }
 
@@ -4677,22 +4293,8 @@ enlarge_buffer_text (struct buffer *b, ptrdiff_t delta)
   else
     old_beg = NULL;
 
-#if defined USE_MMAP_FOR_BUFFERS
-  p = mmap_realloc ((void **) &b->text->beg, new_nbytes);
-#elif defined GMALLOC_REL_ALLOC
-  p = r_re_alloc ((void **) &b->text->beg, new_nbytes);
-#else
   p = xrealloc (b->text->beg, new_nbytes);
-#endif
   __lsan_ignore_object (p);
-
-  if (p == NULL)
-    {
-      if (old_beg)
-        b->text->beg = old_beg;
-      unblock_input ();
-      memory_full (new_nbytes);
-    }
 
   if (old_beg)
     memcpy (p, old_beg, min (old_nbytes, new_nbytes));
@@ -4711,13 +4313,7 @@ free_buffer_text (struct buffer *b)
 
   if (!pdumper_object_p (b->text->beg))
     {
-#if defined USE_MMAP_FOR_BUFFERS
-      mmap_free ((void **) &b->text->beg);
-#elif defined GMALLOC_REL_ALLOC
-      r_alloc_free ((void **) &b->text->beg);
-#else
       xfree (b->text->beg);
-#endif
     }
 
   BUF_BEG_ADDR (b) = NULL;

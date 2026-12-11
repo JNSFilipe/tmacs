@@ -205,12 +205,6 @@ set_alarm (void)
 	      && timer_settime (alarm_timer, TIMER_ABSTIME, &ispec, 0) == 0)
 	    exit = true;
 
-	  /* Don't start both timerfd and POSIX timers on Cygwin; this
-	     causes a slowdown (bug#51734).  Prefer POSIX timers
-	     because the timerfd notifications aren't delivered while
-	     Emacs is busy, which prevents things like the hourglass
-	     pointer from being displayed reliably (bug#19776). */
-
 # ifdef HAVE_TIMERFD
 	  if (0 <= timerfd
 	      && timerfd_settime (timerfd, TFD_TIMER_ABSTIME, &ispec, 0) == 0)
@@ -352,8 +346,7 @@ do_pending_atimers (void)
 }
 
 
-/* Turn alarms on/off.  This seems to be temporarily necessary on
-   some systems like HPUX (see process.c).  */
+/* Turn alarms on/off.  */
 
 void
 turn_on_atimers (bool on)
@@ -465,23 +458,13 @@ Return t if all self-tests are passed, nil otherwise.  */)
 
 #endif /* ENABLE_CHECKING */
 
-/* Cygwin has the timerfd interface starting with release 3.0.0, but
-   it is buggy until release 3.0.2. */
-#ifdef HAVE_TIMERFD
-static bool
-have_buggy_timerfd (void)
-{
-  return false;
-}
-#endif
-
 void
 init_atimer (void)
 {
 #ifdef HAVE_ITIMERSPEC
 # ifdef HAVE_TIMERFD
   /* Until this feature is considered stable, you can ask to not use it.  */
-  timerfd = (egetenv ("EMACS_IGNORE_TIMERFD") || have_buggy_timerfd () ? -1 :
+  timerfd = (egetenv ("EMACS_IGNORE_TIMERFD") ? -1 :
 	     timerfd_create (CLOCK_REALTIME, TFD_NONBLOCK | TFD_CLOEXEC));
 # endif
   /* We're starting the alarms even if we have timerfd, because

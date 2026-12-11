@@ -506,10 +506,6 @@ child_setup_tty (int out)
   s.main.c_cc[VERASE] = CDISABLE;	/* disable erase processing */
   s.main.c_cc[VKILL] = CDISABLE;	/* disable kill processing */
 
-#ifdef HPUX
-  s.main.c_cflag = (s.main.c_cflag & ~CBAUD) | B9600; /* baud rate sanity */
-#endif /* HPUX */
-
 #ifdef SIGNALS_VIA_CHARACTERS
   /* the QUIT and INTR character are used in process_send_signal
      so set them here to something useful.  */
@@ -518,17 +514,6 @@ child_setup_tty (int out)
   if (s.main.c_cc[VINTR] == CDISABLE)
     s.main.c_cc[VINTR] = 'C'&037;	/* Control-C */
 #endif /* not SIGNALS_VIA_CHARACTERS */
-
-#ifdef AIX
-  /* Also, PTY overloads NUL and BREAK.
-     don't ignore break, but don't signal either, so it looks like NUL.  */
-  s.main.c_iflag &= ~IGNBRK;
-  s.main.c_iflag &= ~BRKINT;
-  /* rms: Formerly it set s.main.c_cc[VINTR] to 0377 here
-     unconditionally.  Then a SIGNALS_VIA_CHARACTERS conditional
-     would force it to 0377.  That looks like duplicated code.  */
-  s.main.c_cflag = (s.main.c_cflag & ~CBAUD) | B9600; /* baud rate sanity */
-#endif /* AIX */
 
   /* We originally enabled ICANON (and set VEOF to 04), and then had
      process.c send additional EOF chars to flush the output when faced
@@ -599,9 +584,6 @@ sys_subshell (void)
   saved_handlers[2].code = SIGTERM;
 #ifdef USABLE_SIGIO
   saved_handlers[3].code = SIGIO;
-  saved_handlers[4].code = 0;
-#elif defined (USABLE_SIGPOLL)
-  saved_handlers[3].code = SIGPOLL;
   saved_handlers[4].code = 0;
 #else
   saved_handlers[3].code = 0;
@@ -684,7 +666,7 @@ reset_sigio (int fd)
 void
 request_sigio (void)
 {
-#if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
+#ifdef USABLE_SIGIO
   sigset_t unblocked;
 
   if (noninteractive)
@@ -708,7 +690,7 @@ request_sigio (void)
 void
 unrequest_sigio (void)
 {
-#if defined (USABLE_SIGIO) || defined (USABLE_SIGPOLL)
+#ifdef USABLE_SIGIO
   sigset_t blocked;
 
   if (noninteractive)
@@ -1077,39 +1059,14 @@ init_sys_modes (struct tty_display_info *tty_out)
 #endif /* VSTOP */
     }
 
-#ifdef AIX
-  tty.main.c_cc[VSTRT] = CDISABLE;
-  tty.main.c_cc[VSTOP] = CDISABLE;
-  tty.main.c_cc[VSUSP] = CDISABLE;
-  tty.main.c_cc[VDSUSP] = CDISABLE;
-  if (tty_out->flow_control)
-    {
-#ifdef VSTART
-      tty.main.c_cc[VSTART] = '\021';
-#endif /* VSTART */
-#ifdef VSTOP
-      tty.main.c_cc[VSTOP] = '\023';
-#endif /* VSTOP */
-    }
-  /* Also, PTY overloads NUL and BREAK.
-     don't ignore break, but don't signal either, so it looks like NUL.
-     This really serves a purpose only if running in an XTERM window
-     or via TELNET or the like, but does no harm elsewhere.  */
-  tty.main.c_iflag &= ~IGNBRK;
-  tty.main.c_iflag &= ~BRKINT;
-#endif
-
   emacs_set_tty (fileno (tty_out->input), &tty, 0);
 
   /* This code added to insure that, if flow-control is not to be used,
      we have an unlocked terminal at the start. */
 
-#ifndef HAIKU /* On Haiku, TCXONC is a no-op and causes spurious
-		 compiler warnings. */
 #ifdef TCXONC
   if (!tty_out->flow_control) ioctl (fileno (tty_out->input), TCXONC, 1);
 #endif
-#endif /* HAIKU */
 #ifdef TIOCSTART
   if (!tty_out->flow_control) ioctl (fileno (tty_out->input), TIOCSTART, 0);
 #endif
@@ -1500,9 +1457,6 @@ emacs_sigaction_init (struct sigaction *action, signal_handler_t handler)
 #ifdef SIGCHLD
   sigaddset (&action->sa_mask, SIGCHLD);
 #endif
-#ifdef SIGDANGER
-  sigaddset (&action->sa_mask, SIGDANGER);
-#endif
 #ifdef PROFILER_CPU_SUPPORT
   sigaddset (&action->sa_mask, SIGPROF);
 #endif
@@ -1515,8 +1469,6 @@ emacs_sigaction_init (struct sigaction *action, signal_handler_t handler)
       sigaddset (&action->sa_mask, SIGQUIT);
 #ifdef USABLE_SIGIO
       sigaddset (&action->sa_mask, SIGIO);
-#elif defined (USABLE_SIGPOLL)
-      sigaddset (&action->sa_mask, SIGPOLL);
 #endif
     }
 
@@ -1789,25 +1741,6 @@ deliver_arith_signal (int sig)
   deliver_thread_signal (sig, handle_arith_signal);
 }
 
-#ifdef SIGDANGER
-
-/* Handler for SIGDANGER.  */
-static void
-handle_danger_signal (int sig)
-{
-  malloc_warning ("Operating system warns that virtual memory is running low.\n");
-
-  /* It might be unsafe to call do_auto_save now.  */
-  force_auto_save_soon ();
-}
-
-static void
-deliver_danger_signal (int sig)
-{
-  deliver_process_signal (sig, handle_danger_signal);
-}
-#endif
-
 /* Treat SIG as a terminating signal, unless it is already ignored and
    we are in --batch mode.  Among other things, this makes nohup work.  */
 static void
@@ -1882,8 +1815,6 @@ init_signals (void)
 #endif /* __vax__ */
     }
 
-  /* SIGUSR1 and SIGUSR2 are used internally by the android_select
-     function.  */
 #ifdef SIGUSR1
   add_user_signal (SIGUSR1, "sigusr1");
 #endif
@@ -1933,32 +1864,6 @@ init_signals (void)
 #endif
 #ifdef SIGXFSZ
   sigaction (SIGXFSZ, &process_fatal_action, 0);
-#endif
-
-#ifdef SIGDANGER
-  /* This just means available memory is getting low.  */
-  emacs_sigaction_init (&action, deliver_danger_signal);
-  sigaction (SIGDANGER, &action, 0);
-#endif
-
-  /* AIX-specific signals.  */
-#ifdef SIGGRANT
-  sigaction (SIGGRANT, &process_fatal_action, 0);
-#endif
-#ifdef SIGMIGRATE
-  sigaction (SIGMIGRATE, &process_fatal_action, 0);
-#endif
-#ifdef SIGMSG
-  sigaction (SIGMSG, &process_fatal_action, 0);
-#endif
-#ifdef SIGRETRACT
-  sigaction (SIGRETRACT, &process_fatal_action, 0);
-#endif
-#ifdef SIGSAK
-  sigaction (SIGSAK, &process_fatal_action, 0);
-#endif
-#ifdef SIGSOUND
-  sigaction (SIGSOUND, &process_fatal_action, 0);
 #endif
 #ifdef SIGTALRM
   sigaction (SIGTALRM, &thread_fatal_action, 0);
@@ -2377,8 +2282,7 @@ emacs_close (int fd)
     }
 }
 
-/* Wrapper around fdopen.  On Android, this calls `android_fclose' to
-   clear information associated with FD if necessary.  */
+/* Wrapper around fdopen.  */
 
 FILE *
 emacs_fdopen (int fd, const char *mode)
@@ -2386,13 +2290,8 @@ emacs_fdopen (int fd, const char *mode)
   return fdopen (fd, mode);
 }
 
-/* Wrapper around fclose.  On Android, this calls `android_fclose' to
-   clear information associated with the FILE's file descriptor if
-   necessary.  */
-
 /* Wrappers around unlink, symlink, rename, renameat_noreplace, and
-   rmdir.  These operations handle asset and content directories on
-   Android, and may return EINTR.  */
+   rmdir.  */
 
 int
 emacs_unlink (const char *name)
@@ -2631,17 +2530,6 @@ errwrite (void const *buf, ptrdiff_t nbuf)
 void
 close_output_streams (void)
 {
-  /* Android comes with some kind of ``file descriptor sanitizer''
-     that aborts when stdout or stderr is closed.  (bug#65340)
-
-     Perform this unconditionally as long as __ANDROID__ is defined,
-     since the file descriptor sanitizer also applies to regular TTY
-     builds under Android.  */
-
-#ifdef __ANDROID__
-  fflush (stderr);
-  fflush (stdout);
-#else /* !__ANDROID__ */
   if (close_stream (stdout) != 0)
     {
       emacs_perror ("Write error to standard output");
@@ -2655,7 +2543,6 @@ close_output_streams (void)
 	     ? fflush (stderr) != 0 || ferror (stderr)
 	     : close_stream (stderr) != 0))
     _exit (EXIT_FAILURE);
-#endif /* __ANDROID__ */
 }
 
 /* For make-serial-process  */
@@ -3071,8 +2958,7 @@ list_system_processes (void)
   return  proclist;
 }
 
-/* The Haiku implementation is in haiku.c.  */
-#elif !defined HAIKU
+#else
 
 Lisp_Object
 list_system_processes (void)
@@ -3080,7 +2966,7 @@ list_system_processes (void)
   return Qnil;
 }
 
-#endif /* !HAIKU */
+#endif
 
 #if (HAVE_GETRUSAGE \
      || defined __FreeBSD__ || defined DARWIN_OS || defined __OpenBSD__)
@@ -3107,7 +2993,7 @@ make_lisp_timeval (struct timeval t)
 
 #endif
 
-#if defined (GNU_LINUX) || defined __ANDROID__
+#ifdef GNU_LINUX
 
 static Lisp_Object
 time_from_jiffies (unsigned long long ticks, Lisp_Object hz, Lisp_Object form)
@@ -3128,7 +3014,7 @@ put_jiffies (Lisp_Object attrs, Lisp_Object propname,
 static Lisp_Object
 get_host_uptime (Lisp_Object hz)
 {
-  /* clock_gettime is available in glibc 2.14+, Android, and musl libc.  */
+  /* clock_gettime is available in glibc 2.14+ and musl libc.  */
 # if !defined __GLIBC__ || 2 < __GLIBC__ + (14 <= __GLIBC_MINOR__)
   struct timespec upt;
   if (0 <= clock_gettime (CLOCK_BOOTTIME, &upt))
@@ -3137,7 +3023,7 @@ get_host_uptime (Lisp_Object hz)
   return Qnil;
 }
 
-# if defined GNU_LINUX || defined __ANDROID__
+# ifdef GNU_LINUX
 #define MAJOR(d) (((unsigned)(d) >> 8) & 0xfff)
 #define MINOR(d) (((unsigned)(d) & 0xff) | (((unsigned)(d) & 0xfff00000) >> 12))
 
@@ -3183,7 +3069,7 @@ procfs_ttyname (int rdev)
   unblock_input ();
   return build_string (name);
 }
-# endif	/* GNU_LINUX || __ANDROID__ */
+# endif	/* GNU_LINUX */
 
 /* Total usable RAM in KiB.  */
 static uintmax_t
@@ -3333,9 +3219,9 @@ system_process_attributes (Lisp_Object pid)
 	  attrs = Fcons (Fcons (Qppid, INT_TO_INTEGER (ppid)), attrs);
 	  attrs = Fcons (Fcons (Qpgrp, INT_TO_INTEGER (pgrp)), attrs);
 	  attrs = Fcons (Fcons (Qsess, INT_TO_INTEGER (sess)), attrs);
-# if defined GNU_LINUX || defined __ANDROID__
+# ifdef GNU_LINUX
 	  attrs = Fcons (Fcons (Qttname, procfs_ttyname (tty)), attrs);
-# endif /* GNU_LINUX || __ANDROID__ */
+# endif /* GNU_LINUX */
 	  attrs = Fcons (Fcons (Qtpgid, INT_TO_INTEGER (tpgid)), attrs);
 	  attrs = Fcons (Fcons (Qminflt, INT_TO_INTEGER (minflt)), attrs);
 	  attrs = Fcons (Fcons (Qmajflt, INT_TO_INTEGER (majflt)), attrs);
@@ -3448,139 +3334,6 @@ system_process_attributes (Lisp_Object pid)
     }
 
   return attrs;
-}
-
-#elif defined (SOLARIS2) && defined (HAVE_PROCFS)
-
-/* The <procfs.h> header does not like to be included if _LP64 is defined and
-   __FILE_OFFSET_BITS == 64.  This is an ugly workaround that.  */
-#if !defined (_LP64) && defined (_FILE_OFFSET_BITS) &&  (_FILE_OFFSET_BITS  ==  64)
-#define PROCFS_FILE_OFFSET_BITS_HACK 1
-#undef _FILE_OFFSET_BITS
-#else
-#define PROCFS_FILE_OFFSET_BITS_HACK 0
-#endif
-
-#include <procfs.h>
-
-#if PROCFS_FILE_OFFSET_BITS_HACK ==  1
-#define _FILE_OFFSET_BITS 64
-#ifdef _FILE_OFFSET_BITS /* Avoid unused-macro warnings.  */
-#endif
-#endif /* PROCFS_FILE_OFFSET_BITS_HACK ==  1 */
-
-Lisp_Object
-system_process_attributes (Lisp_Object pid)
-{
-  char procfn[PATH_MAX], fn[PATH_MAX];
-  struct stat st;
-  struct passwd *pw;
-  struct group *gr;
-  char *procfn_end;
-  struct psinfo pinfo;
-  int fd;
-  ssize_t nread;
-  intmax_t proc_id;
-  uid_t uid;
-  gid_t gid;
-  Lisp_Object attrs = Qnil;
-  Lisp_Object decoded_cmd;
-
-  CHECK_NUMBER (pid);
-  CONS_TO_INTEGER (pid, pid_t, proc_id);
-  sprintf (procfn, "/proc/%"PRIdMAX, proc_id);
-  if (stat (procfn, &st) < 0)
-    return attrs;
-
-  /* euid egid */
-  uid = st.st_uid;
-  attrs = Fcons (Fcons (Qeuid, INT_TO_INTEGER (uid)), attrs);
-  block_input ();
-  pw = getpwuid (uid);
-  unblock_input ();
-  if (pw)
-    attrs = Fcons (Fcons (Quser, build_string (pw->pw_name)), attrs);
-
-  gid = st.st_gid;
-  attrs = Fcons (Fcons (Qegid, INT_TO_INTEGER (gid)), attrs);
-  block_input ();
-  gr = getgrgid (gid);
-  unblock_input ();
-  if (gr)
-    attrs = Fcons (Fcons (Qgroup, build_string (gr->gr_name)), attrs);
-
-  specpdl_ref count = SPECPDL_INDEX ();
-  strcpy (fn, procfn);
-  procfn_end = fn + strlen (fn);
-  strcpy (procfn_end, "/psinfo");
-  fd = emacs_open (fn, O_RDONLY, 0);
-  if (fd < 0)
-    nread = 0;
-  else
-    {
-      record_unwind_protect_int (close_file_unwind, fd);
-      nread = emacs_read_quit (fd, &pinfo, sizeof pinfo);
-    }
-
-  if (nread == sizeof pinfo)
-    {
-      attrs = Fcons (Fcons (Qppid, INT_TO_INTEGER (pinfo.pr_ppid)), attrs);
-      attrs = Fcons (Fcons (Qpgrp, INT_TO_INTEGER (pinfo.pr_pgid)), attrs);
-      attrs = Fcons (Fcons (Qsess, INT_TO_INTEGER (pinfo.pr_sid)), attrs);
-
-      {
-	char state_str[2];
-	state_str[0] = pinfo.pr_lwp.pr_sname;
-	state_str[1] = '\0';
-	attrs = Fcons (Fcons (Qstate, build_string (state_str)), attrs);
-      }
-
-      /* FIXME: missing Qttyname. psinfo.pr_ttydev is a dev_t,
-	 need to get a string from it. */
-
-      /* FIXME: missing: Qtpgid */
-
-      /* FIXME: missing:
-	    Qminflt
-	    Qmajflt
-	    Qcminflt
-	    Qcmajflt
-
-	    Qutime
-	    Qcutime
-	    Qstime
-	    Qcstime
-	    Are they available? */
-
-      attrs = Fcons (Fcons (Qtime, make_lisp_time (pinfo.pr_time)), attrs);
-      attrs = Fcons (Fcons (Qctime, make_lisp_time (pinfo.pr_ctime)), attrs);
-      attrs = Fcons (Fcons (Qpri, make_fixnum (pinfo.pr_lwp.pr_pri)), attrs);
-      attrs = Fcons (Fcons (Qnice, make_fixnum (pinfo.pr_lwp.pr_nice)), attrs);
-      attrs = Fcons (Fcons (Qthcount, INT_TO_INTEGER (pinfo.pr_nlwp)), attrs);
-
-      attrs = Fcons (Fcons (Qstart, make_lisp_time (pinfo.pr_start)), attrs);
-      attrs = Fcons (Fcons (Qvsize, INT_TO_INTEGER (pinfo.pr_size)), attrs);
-      attrs = Fcons (Fcons (Qrss, INT_TO_INTEGER (pinfo.pr_rssize)), attrs);
-
-      /* pr_pctcpu and pr_pctmem are unsigned integers in the
-	 range 0 .. 2**15, representing 0.0 .. 1.0.  */
-      attrs = Fcons (Fcons (Qpcpu,
-			    make_float (100.0 / 0x8000 * pinfo.pr_pctcpu)),
-		     attrs);
-      attrs = Fcons (Fcons (Qpmem,
-			    make_float (100.0 / 0x8000 * pinfo.pr_pctmem)),
-		     attrs);
-
-      AUTO_STRING (fname, pinfo.pr_fname);
-      decoded_cmd = code_convert_string_norecord (fname,
-						  Vlocale_coding_system, 0);
-      attrs = Fcons (Fcons (Qcomm, decoded_cmd), attrs);
-      AUTO_STRING (psargs, pinfo.pr_psargs);
-      decoded_cmd = code_convert_string_norecord (psargs,
-						  Vlocale_coding_system, 0);
-      attrs = Fcons (Fcons (Qargs, decoded_cmd), attrs);
-    }
-  return unbind_to (count, attrs);
 }
 
 #elif defined __FreeBSD__
@@ -4170,8 +3923,7 @@ system_process_attributes (Lisp_Object pid)
   return attrs;
 }
 
-/* The Haiku implementation is in haiku.c.  */
-#elif !defined HAIKU
+#else
 
 Lisp_Object
 system_process_attributes (Lisp_Object pid)
@@ -4179,7 +3931,7 @@ system_process_attributes (Lisp_Object pid)
   return Qnil;
 }
 
-#endif	/* !HAIKU */
+#endif
 
 DEFUN ("get-internal-run-time", Fget_internal_run_time, Sget_internal_run_time,
        0, 0, 0,

@@ -35,10 +35,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
   && (defined HAVE_POSIX_SPAWN_FILE_ACTIONS_ADDCHDIR        \
       || defined HAVE_POSIX_SPAWN_FILE_ACTIONS_ADDCHDIR_NP) \
   && defined HAVE_DECL_POSIX_SPAWN_SETSID                   \
-  && HAVE_DECL_POSIX_SPAWN_SETSID == 1			    \
-  /* posix_spawnattr_setflags rejects POSIX_SPAWN_SETSID on \
-     Haiku */						    \
-  && !defined HAIKU
+  && HAVE_DECL_POSIX_SPAWN_SETSID == 1
 # include <spawn.h>
 # define USABLE_POSIX_SPAWN 1
 #else
@@ -46,11 +43,6 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #endif
 
 #include "lisp.h"
-
-#ifdef SETUP_SLAVE_PTY
-# include <sys/stream.h>
-# include <sys/stropts.h>
-#endif
 
 #include "commands.h"
 #include "buffer.h"
@@ -445,7 +437,7 @@ call_process (ptrdiff_t nargs, Lisp_Object *args, int filefd,
     int ok;
 
     ok = openp (Vexec_path, args[0], Fdefault_value (Qexec_suffixes), &path,
-		make_fixnum (X_OK), false, false, NULL);
+		make_fixnum (X_OK), false, false);
     if (ok < 0)
       report_file_error ("Searching for program", args[0]);
   }
@@ -1134,9 +1126,7 @@ emacs_posix_spawn_init_actions (posix_spawn_file_actions_t *actions,
   if (error != 0)
     goto out;
 
-  /* Haiku appears to have linkable posix_spawn_file_actions_chdir,
-     but it always fails.  So use the _np function instead.  */
-#if defined HAVE_POSIX_SPAWN_FILE_ACTIONS_ADDCHDIR && !defined HAIKU
+#ifdef HAVE_POSIX_SPAWN_FILE_ACTIONS_ADDCHDIR
   error = posix_spawn_file_actions_addchdir (actions, cwd);
 #else
   error = posix_spawn_file_actions_addchdir_np (actions, cwd);
@@ -1384,12 +1374,6 @@ emacs_spawn (pid_t *newpid, int std_in, int std_out, int std_err,
 	}
 #endif /* not DONT_REOPEN_PTY */
 
-#ifdef SETUP_SLAVE_PTY
-      if (pty_in && std_in >= 0)
-	{
-	  SETUP_SLAVE_PTY;
-	}
-#endif /* SETUP_SLAVE_PTY */
 #endif /* HAVE_PTYS */
 
 #ifdef DARWIN_OS
@@ -1479,12 +1463,6 @@ getenv_internal (const char *var, ptrdiff_t varlen, char **value,
   if (getenv_internal_1 (var, varlen, value, valuelen,
 			 Vprocess_environment))
     return *value ? 1 : 0;
-
-  /* On Windows we make some modifications to Emacs's environment
-     without recording them in Vprocess_environment.  */
-
-  /* Setting DISPLAY under Android hinders attempts to display other
-     programs within X servers that are available for Android.  */
 
   /* For DISPLAY try to get the values from the frame or the initial env.  */
   if (strcmp (var, "DISPLAY") == 0)
@@ -1601,9 +1579,6 @@ make_environment_block (Lisp_Object current_dir)
 	new_length++;
       }
 
-    /* Setting DISPLAY under Android hinders attempts to display other
-       programs within X servers that are available for Android.  */
-
     /* If not provided yet, use the frame's DISPLAY.  */
     if (NILP (display))
       {
@@ -1695,7 +1670,6 @@ init_callproc (void)
       Lisp_Object tem;
       tem = Fexpand_file_name (build_string ("lib-src"),
 			       Vinstallation_directory);
-	  /* MSDOS uses wrapped binaries, so don't do this.  */
       if (NILP (Fmember (tem, Vexec_path)))
 	{
 	  /* Running uninstalled, so default to tem rather than PATH_EXEC.  */
