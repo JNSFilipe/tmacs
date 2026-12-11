@@ -1943,8 +1943,8 @@ main (int argc, char **argv)
 #endif
 
   /* This can create a thread that may call getenv, so it must follow
-     all calls to putenv and setenv.  Also, this sets up
-     add_keyboard_wait_descriptor, which init_display uses.  */
+     all calls to putenv and setenv.  Also, this sets up the
+     descriptor tables that init_display uses through init_sys_modes.  */
   init_process_emacs (sockfd);
 
   init_keyboard ();	/* This too must precede init_sys_modes.  */

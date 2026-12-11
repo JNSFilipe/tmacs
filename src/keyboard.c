@@ -311,8 +311,9 @@ unsigned timers_run;
    happens.  */
 struct timespec *input_available_clear_time;
 
-/* True means learn about terminal input as it arrives (see
-   watch_input_fd); false means use CBREAK mode.
+/* True means learn about terminal input as it arrives, even while
+   Lisp code runs (see watch_input_fd); false means use CBREAK mode,
+   and look at terminal input only when waiting or asked to.
    Default is true if INTERRUPT_INPUT is defined.  */
 bool interrupt_input;
 
@@ -6928,22 +6929,8 @@ tty_read_avail_input (struct terminal *terminal,
   }
 #endif /* HAVE_GPM */
 
-/* Determine how many characters we should *try* to read.  */
-  /* Find out how much input is available.  */
-  if (ioctl (fileno (tty->input), FIONREAD, &n_to_read) < 0)
-    {
-      if (! noninteractive)
-        return -2;          /* Close this terminal.  */
-      else
-        n_to_read = 0;
-    }
-  if (n_to_read == 0)
-    {
-      rearm_input_notification (fileno (tty->input));
-      return 0;
-    }
-  if (n_to_read > sizeof cbuf - tty->carryover_len)
-    n_to_read = sizeof cbuf - tty->carryover_len;
+  /* Determine how many characters we should *try* to read.  */
+  n_to_read = sizeof cbuf - tty->carryover_len;
 
   unsigned char *cbuf_read_into = cbuf;
   /* Don't read more than we can store.  */
@@ -6956,25 +6943,21 @@ tty_read_avail_input (struct terminal *terminal,
       cbuf_read_into += tty->carryover_len;
     }
 
-  /* Now read; for one reason or another, this will not block.
-     NREAD is set to the number of chars read.  */
-  nread = emacs_read (fileno (tty->input), cbuf_read_into, n_to_read);
-  if (nread > 0)
-    {
-      nread += tty->carryover_len;
-      tty->carryover_len = 0;
-    }
+  /* Take what the input thread has read.  NREAD is set to the
+     number of chars taken.  */
+  nread = take_input (fileno (tty->input), tty->input_ring,
+		      cbuf_read_into, n_to_read);
 
-  /* POSIX infers that processes which are not in the session leader's
-     process group won't get SIGHUPs at logout time.  BSDI adheres to
-     this part standard and returns -1 from read (0) with errno==EIO
-     when the control tty is taken away.
-     Jeffrey Honig <jch@bsdi.com> says this is generally safe.  */
-  if (nread == -1 && errno == EIO)
+  /* The input thread could not read the terminal, for instance
+     because the controlling tty was taken away.  */
+  if (nread < 0)
     return -2;          /* Close this terminal.  */
 
-  if (nread <= 0)
-    return nread;
+  if (nread == 0)
+    return 0;
+
+  nread += tty->carryover_len;
+  tty->carryover_len = 0;
 
   /* Do we expect this terminal emulator to send us Kitty Keyboard
      Protocol escape codes?

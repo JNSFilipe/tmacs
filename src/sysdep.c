@@ -632,43 +632,74 @@ restore_signal_handlers (struct save_signal *saved_handlers)
     }
 }
 
-/* Input notification.
+/* Terminal input.
 
-   When interrupt_input is true, Emacs learns that terminal input has
-   arrived while Lisp code is running from a thread that watches the
-   terminal input descriptors.  When one of them becomes readable, the
-   thread does what a SIGIO handler would: it sets pending_signals, so
-   that the next maybe_quit reads the input, and it wakes up the main
-   loop's pselect through a pipe.
+   A thread reads terminal input as soon as it arrives, into a ring
+   buffer for each terminal, from which tty_read_avail_input takes
+   it.  The thread can also watch a descriptor without reading it,
+   such as the GPM socket, to report when input arrives there.
 
-   Like SIGIO, the thread reports the arrival of input, not its
-   presence.  After reporting a descriptor, it stops watching it until
-   the main thread has found nothing left to read there and calls
+   After reading, the thread writes to a pipe that the main loop
+   waits for as its keyboard descriptor.  For descriptors watched
+   while interrupt_input is true, it also does what a SIGIO handler
+   would: it sets pending_signals, so that the next maybe_quit reads
+   the input, and it interrupts whatever the main loop is waiting for,
+   through another pipe that is not a keyboard descriptor.  Like
+   SIGIO, it reports
+   the arrival of input, not its presence: after reporting a
+   descriptor, it reports it again only once the main thread has
+   found nothing left to read there and called
    rearm_input_notification, and it does not report input that was
    already waiting when watch_input_fd was called.
 
    The functions that the main thread calls here only use atomic
-   operations and write, because reset_sys_modes and init_sys_modes
-   can run inside the SIGINT handler.  */
+   operations, write and nanosleep, because reset_sys_modes and
+   init_sys_modes can run inside the SIGINT handler.  */
 
-/* The state of each descriptor.  */
-enum { UNWATCHED, ARMED, REPORTED };
-static char watched_fds[FD_SETSIZE];
+struct input_ring
+{
+  /* The numbers of bytes that the thread has stored and the main
+     thread has taken so far.  */
+  size_t stored, taken;
+
+  /* True if reading the descriptor failed: the terminal is gone.  */
+  bool failed;
+
+  unsigned char buf[1 << 16];
+};
+
+/* How a descriptor is watched.  */
+enum { UNWATCHED, NOTIFY, READ };
+
+/* For each descriptor: how it is watched; whether the thread has
+   stopped reading it until the main thread has looked at its ring;
+   whether its input should set pending_signals, and whether it
+   already has; and the ring that the thread reads it into.  */
+static char watch_mode[FD_SETSIZE];
+static bool watch_paused[FD_SETSIZE];
+static bool watch_notifies[FD_SETSIZE];
+static bool input_reported[FD_SETSIZE];
+static struct input_ring *watch_ring[FD_SETSIZE];
+
+/* The descriptor that the thread is reading, or -1.  */
+static int reading_fd = -1;
 
 /* Pipes through which the main thread tells the thread to look at
-   watched_fds again, and the thread wakes up the main thread.  */
-static int watcher_control[2] = { -1, -1 };
-static int watcher_wakeup[2] = { -1, -1 };
+   its descriptors again, and the thread tells the main thread that it
+   has read input or that pending_signals is set.  */
+static int input_control[2] = { -1, -1 };
+static int input_wakeup[2] = { -1, -1 };
+static int input_signal[2] = { -1, -1 };
 
 /* True if input arrived while notifications were deferred.  */
 static bool input_notification_missed;
 
-/* Tell the watcher thread to look at its descriptors again.  */
+/* Tell the input thread to look at its descriptors again.  */
 static void
-poke_input_watcher (void)
+poke_input_thread (void)
 {
-  if (0 <= watcher_control[1])
-    ignore_value (write (watcher_control[1], "", 1));
+  if (0 <= input_control[1])
+    ignore_value (write (input_control[1], "", 1));
 }
 
 /* Read and discard everything readable from descriptor FD.  */
@@ -680,25 +711,83 @@ drain_pipe (int fd)
     continue;
 }
 
-/* Tell the main thread that input has arrived.  */
-static void
-notify_input_arrival (void)
-{
-  __atomic_store_n (&pending_signals, true, __ATOMIC_RELEASE);
-  ignore_value (write (watcher_wakeup[1], "", 1));
-}
-
-/* Change the state of descriptor FD from FROM to TO, if it is FROM.
-   Return true if it was.  */
+/* Change *FLAG from FROM to TO, if it is FROM.  Return true if it
+   was.  */
 static bool
-change_watch_state (int fd, char from, char to)
+change_flag (bool *flag, bool from, bool to)
 {
-  return __atomic_compare_exchange_n (&watched_fds[fd], &from, to, false,
+  return __atomic_compare_exchange_n (flag, &from, to, false,
 				      __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 }
 
+/* Make the main thread read input as soon as it can.  */
+static void
+signal_input_arrival (void)
+{
+  __atomic_store_n (&pending_signals, true, __ATOMIC_RELEASE);
+  ignore_value (write (input_signal[1], "", 1));
+}
+
+/* Tell the main thread that input has arrived on descriptor FD, if it
+   has not done so since the main thread last found nothing there.  */
+static void
+report_input_arrival (int fd)
+{
+  if (__atomic_load_n (&watch_notifies[fd], __ATOMIC_ACQUIRE)
+      && change_flag (&input_reported[fd], false, true))
+    {
+      if (__atomic_load_n (&interrupts_deferred, __ATOMIC_ACQUIRE))
+	__atomic_store_n (&input_notification_missed, true,
+			  __ATOMIC_RELEASE);
+      else
+	signal_input_arrival ();
+    }
+}
+
+/* Read what is available on descriptor FD into its ring, unless the
+   main thread has stopped watching it.  If the ring is full or there
+   is nothing to read, stop reading FD until the main thread has
+   looked at the ring.  */
+static void
+read_input (int fd)
+{
+  /* unwatch_input_fd waits until reading_fd is no longer FD.  */
+  __atomic_store_n (&reading_fd, fd, __ATOMIC_SEQ_CST);
+  if (__atomic_load_n (&watch_mode[fd], __ATOMIC_SEQ_CST) == READ)
+    {
+      struct input_ring *ring = watch_ring[fd];
+      size_t size = sizeof ring->buf;
+      size_t stored = ring->stored;
+      size_t space
+	= size - (stored - __atomic_load_n (&ring->taken, __ATOMIC_ACQUIRE));
+      int avail;
+      ptrdiff_t nread = 0;
+      bool failed = ioctl (fd, FIONREAD, &avail) < 0;
+
+      /* As FIONREAD says there is input, reading does not block.  */
+      if (!failed && 0 < avail && 0 < space)
+	{
+	  nread = read (fd, ring->buf + stored % size,
+			min (min (avail, space), size - stored % size));
+	  failed = nread < 0 && errno == EIO;
+	}
+
+      if (0 < nread)
+	__atomic_store_n (&ring->stored, stored + nread, __ATOMIC_RELEASE);
+      if (failed)
+	__atomic_store_n (&ring->failed, true, __ATOMIC_RELEASE);
+      if (nread <= 0 || nread == space)
+	__atomic_store_n (&watch_paused[fd], true, __ATOMIC_RELEASE);
+      __atomic_store_n (&reading_fd, -1, __ATOMIC_SEQ_CST);
+      ignore_value (write (input_wakeup[1], "", 1));
+      report_input_arrival (fd);
+    }
+  else
+    __atomic_store_n (&reading_fd, -1, __ATOMIC_SEQ_CST);
+}
+
 static void *
-input_watcher (void *arg)
+input_thread (void *arg)
 {
   while (true)
     {
@@ -706,108 +795,162 @@ input_watcher (void *arg)
 	 devices on macOS.  */
       fd_set fds;
       FD_ZERO (&fds);
-      FD_SET (watcher_control[0], &fds);
-      int maxfd = watcher_control[0];
+      FD_SET (input_control[0], &fds);
+      int maxfd = input_control[0];
       for (int fd = 0; fd < FD_SETSIZE; fd++)
-	if (__atomic_load_n (&watched_fds[fd], __ATOMIC_ACQUIRE) == ARMED)
-	  {
-	    FD_SET (fd, &fds);
-	    maxfd = max (maxfd, fd);
-	  }
+	{
+	  char mode = __atomic_load_n (&watch_mode[fd], __ATOMIC_ACQUIRE);
+	  if (mode == READ
+	      ? !__atomic_load_n (&watch_paused[fd], __ATOMIC_ACQUIRE)
+	      : (mode == NOTIFY
+		 && !__atomic_load_n (&input_reported[fd], __ATOMIC_ACQUIRE)))
+	    {
+	      FD_SET (fd, &fds);
+	      maxfd = max (maxfd, fd);
+	    }
+	}
 
       if (select (maxfd + 1, &fds, NULL, NULL, NULL) < 0)
 	{
 	  /* A descriptor may have been closed after being unwatched;
-	     look at watched_fds again once the main thread has said so.  */
+	     look at the descriptors again once the main thread has
+	     said so.  */
 	  if (errno == EBADF)
 	    {
 	      FD_ZERO (&fds);
-	      FD_SET (watcher_control[0], &fds);
-	      select (watcher_control[0] + 1, &fds, NULL, NULL, NULL);
-	      drain_pipe (watcher_control[0]);
+	      FD_SET (input_control[0], &fds);
+	      select (input_control[0] + 1, &fds, NULL, NULL, NULL);
+	      drain_pipe (input_control[0]);
 	    }
 	  continue;
 	}
 
-      if (FD_ISSET (watcher_control[0], &fds))
-	drain_pipe (watcher_control[0]);
+      if (FD_ISSET (input_control[0], &fds))
+	drain_pipe (input_control[0]);
 
-      bool arrived = false;
       for (int fd = 0; fd <= maxfd; fd++)
-	if (fd != watcher_control[0] && FD_ISSET (fd, &fds)
-	    && change_watch_state (fd, ARMED, REPORTED))
-	  arrived = true;
-
-      if (arrived)
-	{
-	  if (__atomic_load_n (&interrupts_deferred, __ATOMIC_ACQUIRE))
-	    __atomic_store_n (&input_notification_missed, true,
-			      __ATOMIC_RELEASE);
-	  else
-	    notify_input_arrival ();
-	}
+	if (fd != input_control[0] && FD_ISSET (fd, &fds))
+	  switch (__atomic_load_n (&watch_mode[fd], __ATOMIC_ACQUIRE))
+	    {
+	    case READ:
+	      read_input (fd);
+	      break;
+	    case NOTIFY:
+	      report_input_arrival (fd);
+	      break;
+	    }
     }
 
   return NULL;
 }
 
-/* Called when the main loop wakes up because of the watcher thread.  */
+/* Called when the main loop wakes up because of the input thread.  */
 static void
-input_watcher_wakeup (int fd, void *data)
+input_thread_wakeup (int fd, void *data)
 {
   drain_pipe (fd);
 }
 
-/* Start the watcher thread, unless it is already running.  */
+/* Start the input thread, unless it is already running.  */
 static void
-start_input_watcher (void)
+start_input_thread (void)
 {
-  if (0 <= watcher_control[0])
+  if (0 <= input_control[0])
     return;
 
-  if (emacs_pipe (watcher_control) < 0 || emacs_pipe (watcher_wakeup) < 0)
+  if (emacs_pipe (input_control) < 0 || emacs_pipe (input_wakeup) < 0
+      || emacs_pipe (input_signal) < 0)
     emacs_abort ();
   for (int i = 0; i < 2; i++)
     {
-      fcntl (watcher_control[i], F_SETFL, O_NONBLOCK);
-      fcntl (watcher_wakeup[i], F_SETFL, O_NONBLOCK);
+      fcntl (input_control[i], F_SETFL, O_NONBLOCK);
+      fcntl (input_wakeup[i], F_SETFL, O_NONBLOCK);
+      fcntl (input_signal[i], F_SETFL, O_NONBLOCK);
     }
-  add_non_keyboard_read_fd (watcher_wakeup[0], input_watcher_wakeup, NULL);
+  add_read_fd (input_wakeup[0], input_thread_wakeup, NULL);
+  add_non_keyboard_read_fd (input_signal[0], input_thread_wakeup, NULL);
 
   /* Let the other threads handle every signal.  */
   sigset_t all, old;
   sigfillset (&all);
   pthread_sigmask (SIG_BLOCK, &all, &old);
   pthread_t thread;
-  if (pthread_create (&thread, NULL, input_watcher, NULL) != 0)
+  if (pthread_create (&thread, NULL, input_thread, NULL) != 0)
     emacs_abort ();
   pthread_detach (thread);
   pthread_sigmask (SIG_SETMASK, &old, NULL);
 }
 
-/* Report the arrival of input on descriptor FD.  */
+/* Return a new ring for the input of a terminal.  */
+struct input_ring *
+make_input_ring (void)
+{
+  return xzalloc (sizeof (struct input_ring));
+}
+
+/* Watch descriptor FD.  If RING, read its input into RING, setting
+   pending_signals when it arrives if interrupt_input is true.
+   Otherwise, only set pending_signals when its input arrives.  */
 void
-watch_input_fd (int fd)
+watch_input_fd (int fd, struct input_ring *ring)
 {
   eassert (0 <= fd && fd < FD_SETSIZE);
-  start_input_watcher ();
+  start_input_thread ();
 
   /* Input already waiting has not arrived from now on.  */
   int avail = 0;
   ioctl (fd, FIONREAD, &avail);
-  __atomic_store_n (&watched_fds[fd], 0 < avail ? REPORTED : ARMED,
+  bool notify = !ring || interrupt_input;
+  __atomic_store_n (&input_reported[fd],
+		    0 < avail || (ring && ring->stored != ring->taken),
 		    __ATOMIC_RELEASE);
-  __atomic_store_n (&interrupts_deferred, false, __ATOMIC_RELEASE);
-  poke_input_watcher ();
+  __atomic_store_n (&watch_notifies[fd], notify, __ATOMIC_RELEASE);
+  __atomic_store_n (&watch_paused[fd], false, __ATOMIC_RELEASE);
+  if (ring)
+    __atomic_store_n (&ring->failed, false, __ATOMIC_RELEASE);
+  __atomic_store_n (&watch_ring[fd], ring, __ATOMIC_RELEASE);
+  __atomic_store_n (&watch_mode[fd], ring ? READ : NOTIFY, __ATOMIC_SEQ_CST);
+  if (notify)
+    __atomic_store_n (&interrupts_deferred, false, __ATOMIC_RELEASE);
+  poke_input_thread ();
 }
 
-/* Stop reporting the arrival of input on descriptor FD.  */
+/* Stop watching descriptor FD.  After this, the input thread does not
+   read from FD, so that its input goes to whoever reads it next.  */
 void
 unwatch_input_fd (int fd)
 {
   eassert (0 <= fd && fd < FD_SETSIZE);
-  __atomic_store_n (&watched_fds[fd], UNWATCHED, __ATOMIC_RELEASE);
-  poke_input_watcher ();
+  __atomic_store_n (&watch_mode[fd], UNWATCHED, __ATOMIC_SEQ_CST);
+  poke_input_thread ();
+  while (__atomic_load_n (&reading_fd, __ATOMIC_SEQ_CST) == fd)
+    {
+      struct timespec delay = { 0, 100000 };
+      nanosleep (&delay, NULL);
+    }
+}
+
+/* Move up to SIZE bytes of the input read from descriptor FD into
+   RING to BUF.  Return the number of bytes moved, or -1 if there was
+   nothing to move and reading FD failed.  */
+int
+take_input (int fd, struct input_ring *ring, unsigned char *buf, int size)
+{
+  bool failed = __atomic_load_n (&ring->failed, __ATOMIC_ACQUIRE);
+  size_t stored = __atomic_load_n (&ring->stored, __ATOMIC_ACQUIRE);
+  size_t taken = ring->taken;
+  int n = min (size, stored - taken);
+  for (int i = 0; i < n; i++)
+    buf[i] = ring->buf[(taken + i) % sizeof ring->buf];
+  __atomic_store_n (&ring->taken, taken + n, __ATOMIC_RELEASE);
+
+  if (n == 0)
+    rearm_input_notification (fd);
+  if (__atomic_load_n (&watch_ring[fd], __ATOMIC_ACQUIRE) == ring
+      && change_flag (&watch_paused[fd], true, false))
+    poke_input_thread ();
+
+  return n == 0 && failed ? -1 : n;
 }
 
 /* Report the next arrival of input on descriptor FD, from which there
@@ -820,14 +963,14 @@ rearm_input_notification (int fd)
   bool changed = false;
   if (fd < 0)
     for (fd = 0; fd < FD_SETSIZE; fd++)
-      changed |= change_watch_state (fd, REPORTED, ARMED);
+      changed |= change_flag (&input_reported[fd], true, false);
   else
     {
       eassert (fd < FD_SETSIZE);
-      changed = change_watch_state (fd, REPORTED, ARMED);
+      changed = change_flag (&input_reported[fd], true, false);
     }
   if (changed)
-    poke_input_watcher ();
+    poke_input_thread ();
 }
 
 /* Stop deferring input notifications and window size changes, and
@@ -849,7 +992,7 @@ allow_input_notification (void)
   __atomic_store_n (&interrupts_deferred, false, __ATOMIC_RELEASE);
   if (__atomic_exchange_n (&input_notification_missed, false,
 			   __ATOMIC_ACQ_REL))
-    notify_input_arrival ();
+    signal_input_arrival ();
 }
 
 /* Defer input notifications and window size changes, for instance
@@ -1232,17 +1375,14 @@ init_sys_modes (struct tty_display_info *tty_out)
   if (!tty_out->flow_control) tcflow (fileno (tty_out->input), TCOON);
 #endif
 
-  if (interrupt_input)
-    {
-      watch_input_fd (fileno (tty_out->input));
+  watch_input_fd (fileno (tty_out->input), tty_out->input_ring);
 #ifdef HAVE_GPM
-      if (gpm_tty == tty_out)
-	{
-	  fcntl (gpm_fd, F_SETFL, fcntl (gpm_fd, F_GETFL, 0) | O_NONBLOCK);
-	  watch_input_fd (gpm_fd);
-	}
-#endif
+  if (interrupt_input && gpm_tty == tty_out)
+    {
+      fcntl (gpm_fd, F_SETFL, fcntl (gpm_fd, F_GETFL, 0) | O_NONBLOCK);
+      watch_input_fd (gpm_fd, NULL);
     }
+#endif
 
   const ptrdiff_t buffer_size = (tty_out->output_buffer_size
 				 ? tty_out->output_buffer_size

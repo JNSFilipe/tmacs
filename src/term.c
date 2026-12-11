@@ -2688,7 +2688,7 @@ A suspended tty may be resumed by calling `resume-tty' on it.  */)
       CALLN (Frun_hook_with_args, Qsuspend_tty_functions, term);
 
       reset_sys_modes (t->display_info.tty);
-      delete_keyboard_wait_descriptor (fileno (f));
+      unwatch_input_fd (fileno (f));
 
       if (f != t->display_info.tty->output)
         emacs_fclose (t->display_info.tty->output);
@@ -2757,8 +2757,6 @@ frame's terminal). */)
 
       if (!O_IGNORE_CTTY && strcmp (t->display_info.tty->name, dev_tty) != 0)
         dissociate_if_controlling_tty (fd);
-
-      add_keyboard_wait_descriptor (fd);
 
       if (FRAMEP (t->display_info.tty->top_frame))
 	{
@@ -4716,7 +4714,7 @@ init_tty (const char *name, const char *terminal_type, bool must_succeed)
 
   tty->type = xstrdup (terminal_type);
 
-  add_keyboard_wait_descriptor (fileno (tty->input));
+  tty->input_ring = make_input_ring ();
 
   Wcm_clear (tty);
 
@@ -5180,7 +5178,7 @@ delete_tty (struct terminal *terminal)
 
   if (tty->input)
     {
-      delete_keyboard_wait_descriptor (fileno (tty->input));
+      unwatch_input_fd (fileno (tty->input));
       if (tty->input != stdin)
         emacs_fclose (tty->input);
     }
@@ -5189,6 +5187,7 @@ delete_tty (struct terminal *terminal)
   if (tty->termscript)
     emacs_fclose (tty->termscript);
 
+  xfree (tty->input_ring);
   xfree (tty->old_tty);
   xfree (tty->Wcm);
   xfree (tty);

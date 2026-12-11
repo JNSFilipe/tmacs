@@ -253,6 +253,9 @@ struct tty_display_info
   /* An incomplete Kitty Keyboard Protocol sequence.  */
   unsigned char carryover[TTY_CARRYOVER_SIZE];
   int carryover_len;
+
+  /* The input read from this terminal and not yet processed.  */
+  struct input_ring *input_ring;
 };
 
 /* A chain of structures for all tty devices currently in use. */
