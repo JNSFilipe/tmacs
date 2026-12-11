@@ -6382,7 +6382,7 @@ kitty_kbd_proto_mods_to_emacs_mods (unsigned kitty_mods)
    quit_char is still detectable in the usual way.  */
 
 static void
-kitty_kbd_proto_type_and_fold (struct input_event *buf)
+kitty_kbd_proto_type_and_fold (struct tty_key *buf)
 {
   if (buf->code < 128)
     {
@@ -6402,17 +6402,31 @@ kitty_kbd_proto_type_and_fold (struct input_event *buf)
     buf->kind = MULTIBYTE_CHAR_KEYSTROKE_EVENT;
 }
 
+/* Append KEY to the NKEYS keys at KEYS.  Return whether it was a
+   C-g, after which the rest of the input is not looked at.  */
+
+static bool
+add_tty_key (const struct tty_key *key, struct tty_key *keys, int *nkeys)
+{
+  keys[(*nkeys)++] = *key;
+  /* Don't look at input that follows a C-g too closely.
+     This reduces lossage due to autorepeat on C-g.  */
+  return (key->kind == ASCII_KEYSTROKE_EVENT
+	  && key->code == __atomic_load_n (&quit_char, __ATOMIC_RELAXED));
+}
+
 /* If there is a Kitty Keyboard Protocol escape sequence at the
-   beginning of `cbuf', store it in the keyboard buffer and return the
-   number of bytes of `cbuf' consumed.  Set `saw_quit' to true if the
-   Kitty Keyboard Protocol input read contains a quit character.
-   If `cbuf' is entirely bytes that are possibly an incomplete Kitty
-   Keyboard Protocol escape sequence, return zero and set `carryover'
-   to true.  Caller must initialize `saw_quit' and `carryover'.  */
+   beginning of `cbuf', append its keys to the `nkeys' keys at `keys'
+   and return the number of bytes of `cbuf' consumed.  Set `saw_quit'
+   to true if the Kitty Keyboard Protocol input read contains a quit
+   character.  If `cbuf' is entirely bytes that are possibly an
+   incomplete Kitty Keyboard Protocol escape sequence, return zero and
+   set `carryover' to true.  Caller must initialize `saw_quit' and
+   `carryover'.  */
 
 static int
 kitty_kbd_proto_consume (const unsigned char *cbuf, int cbuf_len,
-			 struct tty_display_info *tty, bool *saw_quit,
+			 struct tty_key *keys, int *nkeys, bool *saw_quit,
 			 bool *carryover)
 {
   /* Look for: CSI <code points> [; <modifiers> [; <text>]] <final>
@@ -6512,8 +6526,7 @@ kitty_kbd_proto_consume (const unsigned char *cbuf, int cbuf_len,
     return 0;
   int consumed = i + 1;
 
-  struct input_event buf;
-  EVENT_INIT (buf);
+  struct tty_key buf = { 0 };
 
   /* If there were modifiers, convert them now so that we can refer to
      them in the branch that decodes an arbitrary Unicode code point.
@@ -6835,7 +6848,7 @@ kitty_kbd_proto_consume (const unsigned char *cbuf, int cbuf_len,
 		    else
 		      {
 			kitty_kbd_proto_type_and_fold (&buf);
-			*saw_quit |= tty_store_input_event (&buf, tty);
+			*saw_quit |= add_tty_key (&buf, keys, nkeys);
 			if (*saw_quit || cbuf_text[i] != ':')
 			  break;
 			else
@@ -6856,8 +6869,85 @@ kitty_kbd_proto_consume (const unsigned char *cbuf, int cbuf_len,
   else
     return 0;
 
-  *saw_quit |= tty_store_input_event (&buf, tty);
+  *saw_quit |= add_tty_key (&buf, keys, nkeys);
   return consumed;
+}
+
+/* Decode the NBYTES bytes of terminal input at BYTES, which follow
+   the incomplete escape sequence that D may hold, into keys stored at
+   KEYS, which must have room for TTY_CARRYOVER_SIZE + NBYTES keys.
+   Return the number of keys stored.  This runs on the input thread,
+   so it must not use Lisp.  */
+
+int
+decode_tty_input (struct tty_decoder *d, const unsigned char *bytes,
+		  int nbytes, struct tty_key *keys)
+{
+  unsigned char cbuf[TTY_CARRYOVER_SIZE + TTY_DECODE_SIZE];
+  int nread = d->carryover_len + nbytes;
+  int nkeys = 0;
+  int meta_key = __atomic_load_n (&d->meta_key, __ATOMIC_RELAXED);
+
+  /* Do we expect this terminal emulator to send us Kitty Keyboard
+     Protocol escape codes?
+     (Lisp is responsible for enabling use of the protocol.)  */
+  bool kitty_kbd_proto_p
+    = __atomic_load_n (&d->kitty_kbd_proto, __ATOMIC_RELAXED);
+
+  eassert (nbytes <= TTY_DECODE_SIZE);
+  memcpy (cbuf, d->carryover, d->carryover_len);
+  memcpy (cbuf + d->carryover_len, bytes, nbytes);
+  d->carryover_len = 0;
+
+  for (int i = 0; i < nread; i++)
+    {
+      int kitty_kbd_proto_consumed = 0;
+      bool kitty_kbd_proto_saw_quit = false;
+      bool kitty_kbd_proto_carryover = false;
+      if (kitty_kbd_proto_p && cbuf[i] == '\033')
+	 kitty_kbd_proto_consumed
+	   = kitty_kbd_proto_consume (cbuf + i, nread - i, keys, &nkeys,
+				      &kitty_kbd_proto_saw_quit,
+				      &kitty_kbd_proto_carryover);
+      if (kitty_kbd_proto_saw_quit)
+	break;
+      else if (kitty_kbd_proto_consumed)
+	i += kitty_kbd_proto_consumed - 1;
+      else if (kitty_kbd_proto_carryover
+	       && nread - i < TTY_CARRYOVER_SIZE)
+	{
+	  memcpy (d->carryover, cbuf + i, nread - i);
+	  d->carryover_len = nread - i;
+	  break;
+	}
+      else
+	{
+	  struct tty_key key = { .kind = ASCII_KEYSTROKE_EVENT };
+	  if (meta_key == 1 && (cbuf[i] & 0x80))
+	    key.modifiers = meta_modifier;
+	  if (meta_key < 2)
+	    cbuf[i] &= ~0x80;
+
+	  key.code = cbuf[i];
+
+	  if (add_tty_key (&key, keys, &nkeys))
+	    break;
+	}
+    }
+
+  return nkeys;
+}
+
+/* Tell the input thread how to decode the input of TTY, after its
+   input-meta-mode or its tty-kitty-kbd-proto parameter changed.  */
+
+void
+update_tty_decoding (struct tty_display_info *tty)
+{
+  bool kitty_kbd_proto_p
+    = !NILP (CDR_SAFE (assq_no_quit (Qtty_kitty_kbd_proto,
+				     tty->terminal->param_alist)));
+  set_input_decoding (tty->input_ring, tty->meta_key, kitty_kbd_proto_p);
 }
 
 /* This is the tty way of reading available input.
@@ -6870,22 +6960,11 @@ int
 tty_read_avail_input (struct terminal *terminal,
                       struct input_event *hold_quit)
 {
-  /* Using KBD_BUFFER_SIZE - 1 here avoids reading more than
-     the kbd_buffer can really hold.  That may prevent loss
-     of characters on some systems when input is stuffed at us.  */
-  unsigned char cbuf[KBD_BUFFER_SIZE - 1];
-  int n_to_read;
-  int i;
   struct tty_display_info *tty = terminal->display_info.tty;
   int nread = 0;
+  /* Using KBD_BUFFER_SIZE - 1 here avoids taking more than
+     the kbd_buffer can really hold.  */
   int buffer_free = KBD_BUFFER_SIZE - kbd_buffer_nr_stored () - 1;
-  /* If tty->carryover turns out not to be the start of a valid Kitty
-     Keyboard Protocol sequence, then we treat it as tty->carryover_len
-     single-byte input events.
-     Therefore tty->carryover_len is an upper bound on how many events
-     we need to store in order to handle tty->carryover, and we'd better
-     not read anything more if we don't have space for even that.  */
-  buffer_free -= tty->carryover_len;
 
   if (kbd_on_hold_p () || buffer_free <= 0)
     return 0;
@@ -6929,84 +7008,32 @@ tty_read_avail_input (struct terminal *terminal,
   }
 #endif /* HAVE_GPM */
 
-  /* Determine how many characters we should *try* to read.  */
-  n_to_read = sizeof cbuf - tty->carryover_len;
-
-  unsigned char *cbuf_read_into = cbuf;
-  /* Don't read more than we can store.  */
-  if (n_to_read > buffer_free)
-    n_to_read = buffer_free;
-
-  if (tty->carryover_len)
+  /* Store the keys that the input thread has decoded, one at a time
+     so that none is lost if storing a C-g quits.  */
+  struct tty_key key;
+  int n;
+  while (nread < buffer_free
+	 && (n = take_input (fileno (tty->input), tty->input_ring,
+			     &key, 1)) != 0)
     {
-      memcpy (cbuf, tty->carryover, tty->carryover_len);
-      cbuf_read_into += tty->carryover_len;
-    }
+      /* The input thread could not read the terminal, for instance
+	 because the controlling tty was taken away.  */
+      if (n < 0)
+	return -2;          /* Close this terminal.  */
 
-  /* Take what the input thread has read.  NREAD is set to the
-     number of chars taken.  */
-  nread = take_input (fileno (tty->input), tty->input_ring,
-		      cbuf_read_into, n_to_read);
-
-  /* The input thread could not read the terminal, for instance
-     because the controlling tty was taken away.  */
-  if (nread < 0)
-    return -2;          /* Close this terminal.  */
-
-  if (nread == 0)
-    return 0;
-
-  nread += tty->carryover_len;
-  tty->carryover_len = 0;
-
-  /* Do we expect this terminal emulator to send us Kitty Keyboard
-     Protocol escape codes?
-     (Lisp is responsible for enabling use of the protocol.)  */
-  Lisp_Object kitty_kbd_proto_p
-    = CDR_SAFE (assq_no_quit (Qtty_kitty_kbd_proto, terminal->param_alist));
-
-  for (i = 0; i < nread; i++)
-    {
-      int kitty_kbd_proto_consumed = 0;
-      bool kitty_kbd_proto_saw_quit = false;
-      bool kitty_kbd_proto_carryover = false;
-      if (!NILP (kitty_kbd_proto_p) && cbuf[i] == '\033')
-	 kitty_kbd_proto_consumed
-	   = kitty_kbd_proto_consume (cbuf + i, nread - i, tty,
-				      &kitty_kbd_proto_saw_quit,
-				      &kitty_kbd_proto_carryover);
-      if (kitty_kbd_proto_saw_quit)
+      struct input_event buf;
+      EVENT_INIT (buf);
+      buf.kind = key.kind;
+      buf.code = key.code;
+      buf.modifiers = key.modifiers;
+      nread++;
+      if (tty_store_input_event (&buf, tty))
 	break;
-      else if (kitty_kbd_proto_consumed)
-	i += kitty_kbd_proto_consumed - 1;
-      else if (kitty_kbd_proto_carryover
-	       && nread - i < TTY_CARRYOVER_SIZE)
-	{
-	  memcpy (tty->carryover, cbuf + i, nread - i);
-	  tty->carryover_len = nread - i;
-	  break;
-	}
-      else
-	{
-	  struct input_event buf;
-	  EVENT_INIT (buf);
-	  buf.kind = ASCII_KEYSTROKE_EVENT;
-	  buf.modifiers = 0;
-	  if (tty->meta_key == 1 && (cbuf[i] & 0x80))
-	    buf.modifiers = meta_modifier;
-	  if (tty->meta_key < 2)
-	    cbuf[i] &= ~0x80;
-
-	  buf.code = cbuf[i];
-
-	  if (tty_store_input_event (&buf, tty))
-	    break;
-	}
     }
 
   return nread;
 }
-
+
 static void
 handle_async_input (void)
 {
@@ -10838,6 +10865,7 @@ See also `current-input-mode'.  */)
       reset_sys_modes (tty);
 
       tty->meta_key = new_meta;
+      update_tty_decoding (tty);
 
       init_sys_modes (tty);
     }

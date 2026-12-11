@@ -4921,6 +4921,7 @@ use the Bourne shell command 'TERM=...; export TERM' (C-shell:\n\
   tty->TF_hazeltine = tgetflag ("hz");
   tty->must_write_spaces = tgetflag ("in");
   tty->meta_key = tgetflag ("km") || tgetflag ("MT");
+  update_tty_decoding (tty);
   tty->TF_insmode_motion = tgetflag ("mi");
   tty->TF_standout_motion = tgetflag ("ms");
   tty->TF_underscore = tgetflag ("ul");

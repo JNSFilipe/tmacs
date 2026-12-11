@@ -36,8 +36,6 @@ struct tty_output
 
 enum { TERMCAP_BUFFER_SIZE = 4096 };
 
-enum { TTY_CARRYOVER_SIZE = 512 };
-
 /* Parameters that are shared between frames on the same tty device. */
 
 struct tty_display_info
@@ -250,11 +248,7 @@ struct tty_display_info
   /* Cost of setting the scroll window, measured in characters.  */
   int scroll_region_cost;
 
-  /* An incomplete Kitty Keyboard Protocol sequence.  */
-  unsigned char carryover[TTY_CARRYOVER_SIZE];
-  int carryover_len;
-
-  /* The input read from this terminal and not yet processed.  */
+  /* The input read from this terminal and not yet stored as events.  */
   struct input_ring *input_ring;
 };
 

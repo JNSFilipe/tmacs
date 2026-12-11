@@ -477,6 +477,35 @@ extern bool kbd_buffer_events_waiting (void);
 extern void add_user_signal (int, const char *);
 
 extern int tty_read_avail_input (struct terminal *, struct input_event *);
+
+/* A key that the input thread has decoded from terminal input.  */
+struct tty_key
+{
+  enum event_kind kind;
+  unsigned code;
+  unsigned modifiers;
+};
+
+/* The longest incomplete escape sequence kept between reads, and the
+   most bytes decoded at a time.  */
+enum { TTY_CARRYOVER_SIZE = 512, TTY_DECODE_SIZE = 4096 };
+
+/* How the input thread decodes the input of a terminal.  */
+struct tty_decoder
+{
+  /* Copies of the terminal's meta_key and of whether its
+     tty-kitty-kbd-proto parameter is non-nil.  */
+  int meta_key;
+  bool kitty_kbd_proto;
+
+  /* An incomplete Kitty Keyboard Protocol sequence.  */
+  unsigned char carryover[TTY_CARRYOVER_SIZE];
+  int carryover_len;
+};
+
+extern int decode_tty_input (struct tty_decoder *, const unsigned char *,
+			     int, struct tty_key *);
+extern void update_tty_decoding (struct tty_display_info *);
 extern struct timespec timer_check (void);
 extern void mark_kboards (void);
 

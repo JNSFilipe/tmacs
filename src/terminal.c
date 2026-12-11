@@ -355,17 +355,20 @@ static Lisp_Object
 store_terminal_param (struct terminal *t, Lisp_Object parameter, Lisp_Object value)
 {
   Lisp_Object old_alist_elt = Fassq (parameter, t->param_alist);
+  Lisp_Object result = Qnil;
   if (NILP (old_alist_elt))
-    {
-      tset_param_alist (t, Fcons (Fcons (parameter, value), t->param_alist));
-      return Qnil;
-    }
+    tset_param_alist (t, Fcons (Fcons (parameter, value), t->param_alist));
   else
     {
-      Lisp_Object result = Fcdr (old_alist_elt);
+      result = Fcdr (old_alist_elt);
       Fsetcdr (old_alist_elt, value);
-      return result;
     }
+
+  /* The input thread decodes terminal input without looking at Lisp
+     data, so tell it about this parameter.  */
+  if (EQ (parameter, Qtty_kitty_kbd_proto) && t->type == output_termcap)
+    update_tty_decoding (t->display_info.tty);
+  return result;
 }
 
 

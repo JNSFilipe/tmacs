@@ -634,9 +634,9 @@ restore_signal_handlers (struct save_signal *saved_handlers)
 
 /* Terminal input.
 
-   A thread reads terminal input as soon as it arrives, into a ring
-   buffer for each terminal, from which tty_read_avail_input takes
-   it.  The thread can also watch a descriptor without reading it,
+   A thread reads terminal input as soon as it arrives and decodes it
+   into keys, which it puts in a ring buffer for each terminal, from
+   which tty_read_avail_input takes them.  The thread can also watch a descriptor without reading it,
    such as the GPM socket, to report when input arrives there.
 
    After reading, the thread writes to a pipe that the main loop
@@ -658,14 +658,17 @@ restore_signal_handlers (struct save_signal *saved_handlers)
 
 struct input_ring
 {
-  /* The numbers of bytes that the thread has stored and the main
+  /* The numbers of keys that the thread has stored and the main
      thread has taken so far.  */
   size_t stored, taken;
 
   /* True if reading the descriptor failed: the terminal is gone.  */
   bool failed;
 
-  unsigned char buf[1 << 16];
+  /* How the thread decodes the bytes it reads into keys.  */
+  struct tty_decoder decoder;
+
+  struct tty_key keys[1 << 14];
 };
 
 /* How a descriptor is watched.  */
@@ -755,28 +758,37 @@ read_input (int fd)
   __atomic_store_n (&reading_fd, fd, __ATOMIC_SEQ_CST);
   if (__atomic_load_n (&watch_mode[fd], __ATOMIC_SEQ_CST) == READ)
     {
+      static unsigned char bytes[TTY_DECODE_SIZE];
+      static struct tty_key keys[TTY_CARRYOVER_SIZE + TTY_DECODE_SIZE];
       struct input_ring *ring = watch_ring[fd];
-      size_t size = sizeof ring->buf;
+      size_t size = countof (ring->keys);
       size_t stored = ring->stored;
       size_t space
 	= size - (stored - __atomic_load_n (&ring->taken, __ATOMIC_ACQUIRE));
       int avail;
       ptrdiff_t nread = 0;
+      int nkeys = 0;
       bool failed = ioctl (fd, FIONREAD, &avail) < 0;
 
-      /* As FIONREAD says there is input, reading does not block.  */
-      if (!failed && 0 < avail && 0 < space)
+      /* As FIONREAD says there is input, reading does not block.
+	 Decoding NREAD bytes makes at most TTY_CARRYOVER_SIZE + NREAD
+	 keys.  */
+      if (!failed && 0 < avail && TTY_CARRYOVER_SIZE < space)
 	{
-	  nread = read (fd, ring->buf + stored % size,
-			min (min (avail, space), size - stored % size));
+	  nread = read (fd, bytes, min (min (avail, sizeof bytes),
+					space - TTY_CARRYOVER_SIZE));
 	  failed = nread < 0 && errno == EIO;
+	  if (0 < nread)
+	    nkeys = decode_tty_input (&ring->decoder, bytes, nread, keys);
+	  for (int i = 0; i < nkeys; i++)
+	    ring->keys[(stored + i) % size] = keys[i];
 	}
 
-      if (0 < nread)
-	__atomic_store_n (&ring->stored, stored + nread, __ATOMIC_RELEASE);
+      if (0 < nkeys)
+	__atomic_store_n (&ring->stored, stored + nkeys, __ATOMIC_RELEASE);
       if (failed)
 	__atomic_store_n (&ring->failed, true, __ATOMIC_RELEASE);
-      if (nread <= 0 || nread == space)
+      if (nread <= 0 || space - nkeys <= TTY_CARRYOVER_SIZE)
 	__atomic_store_n (&watch_paused[fd], true, __ATOMIC_RELEASE);
       __atomic_store_n (&reading_fd, -1, __ATOMIC_SEQ_CST);
       ignore_value (write (input_wakeup[1], "", 1));
@@ -888,6 +900,18 @@ make_input_ring (void)
   return xzalloc (sizeof (struct input_ring));
 }
 
+/* Make the input thread decode the input in RING for a terminal whose
+   meta_key is META_KEY, and which sends Kitty Keyboard Protocol
+   sequences if KITTY_KBD_PROTO.  */
+void
+set_input_decoding (struct input_ring *ring, int meta_key,
+		    bool kitty_kbd_proto)
+{
+  __atomic_store_n (&ring->decoder.meta_key, meta_key, __ATOMIC_RELAXED);
+  __atomic_store_n (&ring->decoder.kitty_kbd_proto, kitty_kbd_proto,
+		    __ATOMIC_RELAXED);
+}
+
 /* Watch descriptor FD.  If RING, read its input into RING, setting
    pending_signals when it arrives if interrupt_input is true.
    Otherwise, only set pending_signals when its input arrives.  */
@@ -930,18 +954,18 @@ unwatch_input_fd (int fd)
     }
 }
 
-/* Move up to SIZE bytes of the input read from descriptor FD into
-   RING to BUF.  Return the number of bytes moved, or -1 if there was
+/* Move up to SIZE keys decoded from the input of descriptor FD into
+   RING to KEYS.  Return the number of keys moved, or -1 if there was
    nothing to move and reading FD failed.  */
 int
-take_input (int fd, struct input_ring *ring, unsigned char *buf, int size)
+take_input (int fd, struct input_ring *ring, struct tty_key *keys, int size)
 {
   bool failed = __atomic_load_n (&ring->failed, __ATOMIC_ACQUIRE);
   size_t stored = __atomic_load_n (&ring->stored, __ATOMIC_ACQUIRE);
   size_t taken = ring->taken;
   int n = min (size, stored - taken);
   for (int i = 0; i < n; i++)
-    buf[i] = ring->buf[(taken + i) % sizeof ring->buf];
+    keys[i] = ring->keys[(taken + i) % countof (ring->keys)];
   __atomic_store_n (&ring->taken, taken + n, __ATOMIC_RELEASE);
 
   if (n == 0)
