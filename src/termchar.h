@@ -52,6 +52,9 @@ struct tty_display_info
                                    NULL if the terminal is suspended. */
   FILE *output;                 /* The stream to be used for terminal output.
                                    NULL if the terminal is suspended. */
+  FILE *output_device;          /* The stream for the terminal device, which
+                                   an output thread writes OUTPUT to.  */
+  struct output_queue *output_queue; /* The queue between them.  */
 
   /* Size of output buffer.  A value of zero means use the default of
      BUFIZE.  If non-zero, also minimize writes to the tty by avoiding

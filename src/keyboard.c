@@ -2271,6 +2271,17 @@ read_decoded_event_from_main_queue (struct timespec *end_time,
     }
 }
 
+/* Redisplay as read_char does before waiting for input.  */
+
+static void
+redisplay_for_input (void)
+{
+  if (help_echo_showing_p && !BASE_EQ (selected_window, minibuf_window))
+    redisplay_preserve_echo_area (5);
+  else
+    redisplay ();
+}
+
 /* Read a character from the keyboard; call the redisplay if needed.  */
 /* commandflag 0 means do not autosave, but do redisplay.
    -1 means do not redisplay, but do autosave.
@@ -2451,10 +2462,15 @@ read_char (int commandflag, Lisp_Object map,
       while (!(input_pending && input_was_pending))
 	{
 	  input_was_pending = input_pending;
-	  if (help_echo_showing_p && !BASE_EQ (selected_window, minibuf_window))
-	    redisplay_preserve_echo_area (5);
-	  else
-	    redisplay ();
+
+	  /* If the terminal is still writing what the last redisplay
+	     sent it, redisplay once it has caught up instead (see
+	     detect_input_pending_run_timers).  */
+	  struct frame *sf = SELECTED_FRAME ();
+	  if (FRAME_TERMCAP_P (sf) && defer_redisplay_p (FRAME_TTY (sf)))
+	    break;
+
+	  redisplay_for_input ();
 
 	  if (!input_pending)
 	    /* Normal case: no input arrived during redisplay.  */
@@ -10085,6 +10101,8 @@ detect_input_pending_run_timers (bool do_display)
 
   if (old_timers_run != timers_run && do_display)
     redisplay_preserve_echo_area (8);
+  else if (do_display && redisplay_due_p ())
+    redisplay_for_input ();
 
   return input_pending;
 }

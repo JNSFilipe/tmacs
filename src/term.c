@@ -2690,12 +2690,15 @@ A suspended tty may be resumed by calling `resume-tty' on it.  */)
       reset_sys_modes (t->display_info.tty);
       unwatch_input_fd (fileno (f));
 
-      if (f != t->display_info.tty->output)
-        emacs_fclose (t->display_info.tty->output);
+      emacs_fclose (t->display_info.tty->output);
+      if (f != t->display_info.tty->output_device)
+        emacs_fclose (t->display_info.tty->output_device);
       emacs_fclose (f);
 
       t->display_info.tty->input = 0;
       t->display_info.tty->output = 0;
+      t->display_info.tty->output_device = 0;
+      t->display_info.tty->output_queue = 0;
 
       if (FRAMEP (t->display_info.tty->top_frame))
 	{
@@ -2754,6 +2757,7 @@ frame's terminal). */)
 			     build_string (t->display_info.tty->name),
 			     open_errno);
 	}
+      queue_tty_output (t->display_info.tty);
 
       if (!O_IGNORE_CTTY && strcmp (t->display_info.tty->name, dev_tty) != 0)
         dissociate_if_controlling_tty (fd);
@@ -3161,7 +3165,7 @@ handle_one_term_event (struct tty_display_info *tty, const Gpm_Event *event_in)
       /* The pointer must be drawn using screen coordinates (x,y), not
 	 frame coordinates.  Use event_in which has an unmodified event
 	 directly from GPM.  */
-      Gpm_DrawPointer (event_in->x, event_in->y, fileno (tty->output));
+      Gpm_DrawPointer (event_in->x, event_in->y, fileno (tty->output_device));
 
       /* Has the mouse moved off the glyph it was on at the last
          sighting?  */
@@ -4705,6 +4709,7 @@ init_tty (const char *name, const char *terminal_type, bool must_succeed)
 	maybe_fatal (must_succeed, terminal, diagnostic, diagnostic, name);
       }
 
+    queue_tty_output (tty);
     tty->name = xstrdup (name);
     terminal->name = xstrdup (name);
 
@@ -5177,14 +5182,18 @@ delete_tty (struct terminal *terminal)
   xfree (tty->name);
   xfree (tty->type);
 
+  /* Write the queued output before closing the device.  */
+  if (tty->output)
+    emacs_fclose (tty->output);
   if (tty->input)
     {
       unwatch_input_fd (fileno (tty->input));
       if (tty->input != stdin)
         emacs_fclose (tty->input);
     }
-  if (tty->output && tty->output != stdout && tty->output != tty->input)
-    emacs_fclose (tty->output);
+  if (tty->output_device && tty->output_device != stdout
+      && tty->output_device != tty->input)
+    emacs_fclose (tty->output_device);
   if (tty->termscript)
     emacs_fclose (tty->termscript);
 

@@ -422,7 +422,7 @@ calculate_glyph_code_table (struct terminal *t)
 
   while (true)
     {
-      int fd = fileno (t->display_info.tty->output);
+      int fd = fileno (t->display_info.tty->output_device);
       struct unimapdesc unimapdesc = { entry_ct, entries };
       if (ioctl (fd, GIO_UNIMAP, &unimapdesc) == 0)
 	{

@@ -997,6 +997,262 @@ rearm_input_notification (int fd)
     poke_input_thread ();
 }
 
+/* Terminal output.
+
+   Writing to a slow terminal can take long, for instance when it
+   shows a large image over a remote connection.  So that Emacs does
+   not stop meanwhile, the stream that Emacs writes a terminal's output
+   to only puts the output in a queue, and a thread for each terminal
+   writes the queue to the terminal device.  Emacs waits only when the
+   queue is full, and when the terminal must have received everything,
+   as before changing the terminal's modes.
+
+   While a terminal has output left to write, read_char does not
+   redisplay, so that Emacs does not queue frames that would be stale
+   by the time the terminal shows them; before there was a queue,
+   writing would have blocked instead.  Once the thread has written
+   everything, it wakes up the main loop, which then redisplays.
+
+   Like the input functions, these only use atomic operations, write
+   and nanosleep while Emacs may be inside a signal handler.  */
+
+enum { OUTPUT_QUEUE_SIZE = 1 << 22 };
+
+struct output_queue
+{
+  /* The descriptor of the terminal device.  */
+  int fd;
+
+  /* The numbers of bytes that the main thread has queued and the
+     output thread has written so far.  */
+  size_t stored, written;
+
+  /* True when the thread should exit once it has written everything.  */
+  bool closing;
+
+  /* True when redisplay waits for the thread to catch up.  */
+  bool redisplay_deferred;
+
+  /* A pipe through which the main thread wakes up the thread.  */
+  int wakeup[2];
+
+  pthread_t thread;
+  unsigned char buf[OUTPUT_QUEUE_SIZE];
+};
+
+/* A pipe through which output threads wake up the main thread when
+   it should redisplay, and whether it should.  */
+static int output_wakeup[2] = { -1, -1 };
+static bool redisplay_due;
+
+/* Return how many bytes queued in Q are still to be written.  */
+static size_t
+output_backlog (struct output_queue *q)
+{
+  return (__atomic_load_n (&q->stored, __ATOMIC_SEQ_CST)
+	  - __atomic_load_n (&q->written, __ATOMIC_SEQ_CST));
+}
+
+/* Wait until the output thread of Q has written TARGET bytes.  */
+static void
+wait_for_output (struct output_queue *q, size_t target)
+{
+  while (__atomic_load_n (&q->written, __ATOMIC_ACQUIRE) < target)
+    {
+      struct timespec delay = { 0, 500000 };
+      nanosleep (&delay, NULL);
+    }
+}
+
+static void *
+output_thread (void *arg)
+{
+  struct output_queue *q = arg;
+  while (true)
+    {
+      size_t written = q->written;
+      size_t stored = __atomic_load_n (&q->stored, __ATOMIC_ACQUIRE);
+      if (written == stored)
+	{
+	  if (__atomic_load_n (&q->closing, __ATOMIC_ACQUIRE))
+	    return NULL;
+	  char buf[64];
+	  ignore_value (read (q->wakeup[0], buf, sizeof buf));
+	  continue;
+	}
+
+      size_t start = written % OUTPUT_QUEUE_SIZE;
+      ptrdiff_t n = write (q->fd, q->buf + start,
+			   min (stored - written, OUTPUT_QUEUE_SIZE - start));
+      if (n < 0)
+	{
+	  if (errno == EINTR)
+	    continue;
+	  if (errno == EAGAIN)
+	    {
+	      fd_set fds;
+	      FD_ZERO (&fds);
+	      FD_SET (q->fd, &fds);
+	      select (q->fd + 1, NULL, &fds, NULL, NULL);
+	      continue;
+	    }
+	  /* The terminal is gone; drop what is left.  */
+	  n = stored - written;
+	}
+      __atomic_store_n (&q->written, written + n, __ATOMIC_SEQ_CST);
+
+      /* defer_redisplay_p sets redisplay_deferred before looking at
+	 the backlog again.  */
+      if (__atomic_load_n (&q->redisplay_deferred, __ATOMIC_SEQ_CST)
+	  && output_backlog (q) == 0
+	  && __atomic_exchange_n (&q->redisplay_deferred, false,
+				  __ATOMIC_SEQ_CST))
+	{
+	  __atomic_store_n (&redisplay_due, true, __ATOMIC_RELEASE);
+	  ignore_value (write (output_wakeup[1], "", 1));
+	}
+    }
+}
+
+/* Queue the SIZE bytes at BUF for writing by the output thread of the
+   queue COOKIE, waiting while the queue is full.  */
+static ptrdiff_t
+queue_output (void *cookie, const char *buf, ptrdiff_t size)
+{
+  struct output_queue *q = cookie;
+  for (ptrdiff_t done = 0; done < size; )
+    {
+      size_t stored = q->stored;
+      size_t space = (OUTPUT_QUEUE_SIZE
+		      - (stored - __atomic_load_n (&q->written,
+						   __ATOMIC_ACQUIRE)));
+      if (space == 0)
+	{
+	  wait_for_output (q, stored - OUTPUT_QUEUE_SIZE + 1);
+	  continue;
+	}
+      size_t start = stored % OUTPUT_QUEUE_SIZE;
+      size_t n = min (min (size - done, space), OUTPUT_QUEUE_SIZE - start);
+      memcpy (q->buf + start, buf + done, n);
+      __atomic_store_n (&q->stored, stored + n, __ATOMIC_RELEASE);
+      ignore_value (write (q->wakeup[1], "", 1));
+      done += n;
+    }
+  return size;
+}
+
+/* Write everything queued in COOKIE, then stop its output thread.  */
+static int
+close_output_queue (void *cookie)
+{
+  struct output_queue *q = cookie;
+  wait_for_output (q, q->stored);
+  __atomic_store_n (&q->closing, true, __ATOMIC_RELEASE);
+  ignore_value (write (q->wakeup[1], "", 1));
+  pthread_join (q->thread, NULL);
+  emacs_close (q->wakeup[0]);
+  emacs_close (q->wakeup[1]);
+  xfree (q);
+  return 0;
+}
+
+#ifdef HAVE_FOPENCOOKIE
+static ssize_t
+cookie_write (void *cookie, const char *buf, size_t size)
+{
+  return queue_output (cookie, buf, size);
+}
+#else
+static int
+cookie_write (void *cookie, const char *buf, int size)
+{
+  return queue_output (cookie, buf, size);
+}
+#endif
+
+/* Make TTY write its output through a queue and an output thread to
+   the stream that is now its output, which becomes its
+   output_device.  */
+void
+queue_tty_output (struct tty_display_info *tty)
+{
+  if (output_wakeup[0] < 0)
+    {
+      if (emacs_pipe (output_wakeup) < 0)
+	emacs_abort ();
+      fcntl (output_wakeup[0], F_SETFL, O_NONBLOCK);
+      fcntl (output_wakeup[1], F_SETFL, O_NONBLOCK);
+      add_non_keyboard_read_fd (output_wakeup[0], input_thread_wakeup, NULL);
+    }
+
+  struct output_queue *q = xzalloc (sizeof *q);
+  q->fd = fileno (tty->output);
+  if (emacs_pipe (q->wakeup) < 0)
+    emacs_abort ();
+  fcntl (q->wakeup[1], F_SETFL, O_NONBLOCK);
+
+  /* Let the other threads handle every signal.  */
+  sigset_t all, old;
+  sigfillset (&all);
+  pthread_sigmask (SIG_BLOCK, &all, &old);
+  if (pthread_create (&q->thread, NULL, output_thread, q) != 0)
+    emacs_abort ();
+  pthread_sigmask (SIG_SETMASK, &old, NULL);
+
+#ifdef HAVE_FOPENCOOKIE
+  FILE *stream = fopencookie (q, "w", ((cookie_io_functions_t)
+				       { .write = cookie_write,
+					 .close = close_output_queue }));
+#else
+  FILE *stream = funopen (q, NULL, cookie_write, NULL, close_output_queue);
+#endif
+  if (!stream)
+    emacs_abort ();
+
+  tty->output_device = tty->output;
+  tty->output_queue = q;
+  tty->output = stream;
+}
+
+/* Return true if redisplay should wait until the output thread of TTY
+   has caught up, and arrange for redisplay_due_p to become true when
+   it has.  */
+bool
+defer_redisplay_p (struct tty_display_info *tty)
+{
+  struct output_queue *q = tty->output_queue;
+  if (!q || output_backlog (q) == 0)
+    return false;
+
+  /* The output thread looks at redisplay_deferred after writing.  */
+  __atomic_store_n (&q->redisplay_deferred, true, __ATOMIC_SEQ_CST);
+  if (output_backlog (q) == 0
+      && __atomic_exchange_n (&q->redisplay_deferred, false,
+			      __ATOMIC_SEQ_CST))
+    return false;
+  return true;
+}
+
+/* Return true, once, after an output thread has caught up with the
+   output that made defer_redisplay_p return true.  */
+bool
+redisplay_due_p (void)
+{
+  return __atomic_exchange_n (&redisplay_due, false, __ATOMIC_ACQ_REL);
+}
+
+/* Flush TTY's output and wait until its output thread has written it
+   to the terminal device.  */
+void
+drain_tty_output (struct tty_display_info *tty)
+{
+  fflush (tty->output);
+  if (tty->output_queue)
+    wait_for_output (tty->output_queue,
+		     __atomic_load_n (&tty->output_queue->stored,
+				      __ATOMIC_ACQUIRE));
+}
+
 /* Stop deferring input notifications and window size changes, and
    report any input that arrived in the meantime.  */
 void
@@ -1625,7 +1881,8 @@ reset_sys_modes (struct tty_display_info *tty_out)
   tty_reset_terminal_modes (tty_out->terminal);
 
   /* Avoid possible loss of output when changing terminal modes.  */
-  while (tcdrain (fileno (tty_out->output)) != 0 && errno == EINTR)
+  drain_tty_output (tty_out);
+  while (tcdrain (fileno (tty_out->output_device)) != 0 && errno == EINTR)
     continue;
 
   unwatch_input_fd (fileno (tty_out->input));
