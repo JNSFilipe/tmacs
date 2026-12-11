@@ -5219,10 +5219,352 @@ wait_reading_process_output_unwind (int data)
   waiting_for_user_input_p = data;
 }
 
-/* This is here so breakpoints can be put on it.  */
-static void
-wait_reading_process_output_1 (void)
+#if defined HAVE_GETADDRINFO_A || defined HAVE_GNUTLS
+
+/* Advance the asynchronous DNS lookups and TLS handshakes of the
+   processes that wait_reading_process_output is serving: all of them,
+   unless JUST_WAIT_PROC says to serve only WAIT_PROC.  Return true if
+   some of them are still in progress, so they should be looked at
+   again soon.  */
+
+static bool
+advance_async_connections (struct Lisp_Process *wait_proc,
+			   int just_wait_proc)
 {
+  bool retry = false;
+  Lisp_Object tail, aproc;
+
+  FOR_EACH_PROCESS (tail, aproc)
+    {
+      struct Lisp_Process *p = XPROCESS (aproc);
+
+      /* Let DNS lookups and TLS handshakes of other processes proceed
+	 unless waiting on only a single process (Bug#82133).  */
+      if (wait_proc && p != wait_proc && just_wait_proc)
+	continue;
+
+#ifdef HAVE_GETADDRINFO_A
+      /* Check for pending DNS requests. */
+      if (p->dns_request)
+	{
+	  Lisp_Object addrinfos = check_for_dns (aproc);
+	  if (!NILP (addrinfos) && !EQ (addrinfos, Qt))
+	    connect_network_socket (aproc, addrinfos, Qnil);
+	  else
+	    retry = true;
+	}
+#endif
+#ifdef HAVE_GNUTLS
+      /* Continue TLS negotiation. */
+      if (p->gnutls_initstage == GNUTLS_STAGE_HANDSHAKE_TRIED
+	  && p->is_non_blocking_client
+	  /* Don't proceed until we have established a connection. */
+	  && !(fd_callback_info[p->outfd].flags & NON_BLOCKING_CONNECT_FD))
+	{
+	  gnutls_try_handshake (p);
+	  p->gnutls_handshakes_tried++;
+
+	  if (p->gnutls_initstage == GNUTLS_STAGE_READY)
+	    {
+	      gnutls_verify_boot (aproc, Qnil);
+	      finish_after_tls_connection (aproc);
+	    }
+	  else
+	    {
+	      retry = true;
+	      if (p->gnutls_handshakes_tried > GNUTLS_EMACS_HANDSHAKES_LIMIT)
+		{
+		  deactivate_process (aproc);
+		  pset_status (p, list2 (Qfailed,
+					 build_string ("TLS negotiation failed")));
+		}
+	    }
+	}
+#endif
+    }
+
+  return retry;
+}
+
+#endif /* HAVE_GETADDRINFO_A || HAVE_GNUTLS */
+
+/* Run the timers that are due, redisplaying after them if DO_DISPLAY.
+   Return how long until the next timer is due, or an invalid timespec
+   if no timer is pending.  */
+
+static struct timespec
+run_due_timers (bool do_display)
+{
+  struct timespec timer_delay;
+
+  do
+    {
+      unsigned old_timers_run = timers_run;
+
+      timer_delay = timer_check ();
+
+      if (timers_run != old_timers_run && do_display)
+	/* We must retry, since a timer may have requeued itself
+	   and that could alter the time_delay.  */
+	redisplay_preserve_echo_area (9);
+      else
+	break;
+    }
+  while (!detect_input_pending ());
+
+  return timer_delay;
+}
+
+/* Return true if keyboard input (unless the keyboard is on hold),
+   process output or a pending connection is ready right now.  */
+
+static bool
+input_ready_now_p (void)
+{
+  fd_set Atemp;
+  fd_set Ctemp;
+
+  if (kbd_on_hold_p ())
+    FD_ZERO (&Atemp);
+  else
+    compute_input_wait_mask (&Atemp);
+  compute_write_mask (&Ctemp);
+
+  /* If a process status has changed, the child signal pipe will likely
+     be readable.  Ignore it, since the caller is about to deal with
+     that change.  */
+  int fd = child_signal_read_fd;
+  eassert (fd < FD_SETSIZE);
+  if (0 <= fd)
+    FD_CLR (fd, &Atemp);
+
+  struct timespec timeout = make_timespec (0, 0);
+  return 0 < thread_select (pselect, max_desc + 1, &Atemp,
+			    (num_pending_connects > 0 ? &Ctemp : NULL),
+			    NULL, &timeout, NULL);
+}
+
+/* Read all the output that WAIT_PROC, which is no longer running, has
+   left behind, and redisplay afterwards if DO_DISPLAY.  Raise
+   *GOT_SOME_OUTPUT to the largest number of bytes read at once.  */
+
+static void
+read_remaining_output (struct Lisp_Process *wait_proc, bool do_display,
+		       int *got_some_output)
+{
+  bool read_some_bytes = false;
+
+  if (wait_proc->infd >= 0)
+    {
+      unsigned int count = 0;
+      Lisp_Object proc;
+      XSETPROCESS (proc, wait_proc);
+
+      while (true)
+	{
+	  int nread = read_process_output (proc, wait_proc->infd);
+	  rarely_quit (++count);
+	  if (nread < 0)
+	    {
+	      if (errno != EINTR
+		  /* In case a process filter deletes the process.  */
+		  || wait_proc->infd < 0)
+		break;
+	    }
+	  else
+	    {
+	      if (*got_some_output < nread)
+		*got_some_output = nread;
+	      if (nread == 0)
+		break;
+	      read_some_bytes = true;
+	      /* In case a process filter deletes the process.  */
+	      if (wait_proc->infd < 0)
+		break;
+	    }
+	}
+    }
+
+  if (read_some_bytes && do_display)
+    redisplay_preserve_echo_area (10);
+}
+
+/* Implement adaptive read buffering (see
+   `process-adaptive-read-buffering'): leave the processes whose output
+   is being delayed out of AVAILABLE, looking at no more than
+   CHECK_DELAY processes, and return how long to wait for them, given
+   the current TIMEOUT.  Set *PROCESS_SKIPPED if some process was left
+   out.  */
+
+static struct timespec
+delay_buffered_processes (fd_set *available, int check_delay,
+			  struct timespec timeout, bool *process_skipped)
+{
+  int adaptive_nsecs = timeout.tv_nsec;
+  if (timeout.tv_sec > 0 || adaptive_nsecs > READ_OUTPUT_DELAY_MAX)
+    adaptive_nsecs = READ_OUTPUT_DELAY_MAX;
+  for (int channel = 0; check_delay > 0 && channel <= max_desc; channel++)
+    {
+      Lisp_Object proc = chan_process[channel];
+      if (NILP (proc))
+	continue;
+      /* Find minimum non-zero read_output_delay among the
+	 processes with non-zero read_output_skip.  */
+      if (XPROCESS (proc)->read_output_delay > 0)
+	{
+	  check_delay--;
+	  if (!XPROCESS (proc)->read_output_skip)
+	    continue;
+	  FD_CLR (channel, available);
+	  *process_skipped = true;
+	  XPROCESS (proc)->read_output_skip = 0;
+	  if (XPROCESS (proc)->read_output_delay < adaptive_nsecs)
+	    adaptive_nsecs = XPROCESS (proc)->read_output_delay;
+	}
+    }
+  process_output_skip = 0;
+  return make_timespec (0, adaptive_nsecs);
+}
+
+#ifdef HAVE_GNUTLS
+
+/* GnuTLS buffers data internally, so a TLS connection can have data to
+   read although its descriptor is not readable.  Put in TLS_AVAILABLE
+   the channels in AVAILABLE that have such data, and return how many
+   there are.  */
+
+static int
+pending_tls_channels (fd_set *available, fd_set *tls_available)
+{
+  int tls_nfds = 0;
+
+  FD_ZERO (tls_available);
+  for (int channel = 0; channel < FD_SETSIZE; ++channel)
+    if (! NILP (chan_process[channel])
+	&& FD_ISSET (channel, available))
+      {
+	struct Lisp_Process *p = XPROCESS (chan_process[channel]);
+	if (p
+	    && p->gnutls_p && p->gnutls_state
+	    && emacs_gnutls_record_check_pending (p->gnutls_state) > 0)
+	  {
+	    tls_nfds++;
+	    eassert (p->infd == channel);
+	    FD_SET (p->infd, tls_available);
+	  }
+      }
+
+  return tls_nfds;
+}
+
+#endif /* HAVE_GNUTLS */
+
+/* Deal with a read from process PROC on CHANNEL that returned NREAD,
+   which is zero for end of file or -1 for an error, with errno set.  */
+
+static void
+handle_read_failure (Lisp_Object proc, int channel, int nread)
+{
+  struct Lisp_Process *p = XPROCESS (proc);
+
+  if (nread == -1 && would_block (errno))
+    ;
+  /* On some OSs with ptys, when the process on one end of a pty
+     exits, the other end gets an error reading with errno = EIO
+     instead of getting an EOF (0 bytes read).  Therefore, if we get
+     an error reading and errno = EIO, just continue, because the
+     child process has exited and should clean itself up soon
+     (e.g. when we get a SIGCHLD).  */
+  else if (nread == -1 && errno == EIO)
+    {
+      /* Clear the descriptor now, so we only raise the signal once.  */
+      delete_read_fd (channel);
+
+      if (p->pid == -2)
+	{
+	  /* If the EIO occurs on a pty, the SIGCHLD handler's waitpid
+	     call will not find the process object to delete.  Do it
+	     here.  */
+	  p->tick = ++process_tick;
+	  pset_status (p, Qfailed);
+	}
+    }
+  /* If we can detect process termination, don't consider the
+     process gone just because its pipe is closed.  */
+  else if (nread == 0 && !NETCONN_P (proc) && !SERIALCONN_P (proc)
+	   && !PIPECONN_P (proc))
+    delete_read_fd (channel);
+  else if (nread == 0 && PIPECONN_P (proc))
+    {
+      /* Preserve status of processes already terminated.  */
+      p->tick = ++process_tick;
+      deactivate_process (proc);
+      if (EQ (p->status, Qrun))
+	pset_status (p, list2 (Qexit, make_fixnum (0)));
+    }
+  else
+    {
+      /* Preserve status of processes already terminated.  */
+      p->tick = ++process_tick;
+      deactivate_process (proc);
+      if (p->raw_status_new)
+	update_status (p);
+      if (EQ (p->status, Qrun))
+	pset_status (p, list2 (Qexit, make_fixnum (256)));
+    }
+}
+
+/* Finish the non-blocking connect whose socket is CHANNEL, now that
+   the socket has become writable.  */
+
+static void
+finish_nonblocking_connect (int channel)
+{
+  delete_write_fd (channel);
+
+  Lisp_Object proc = chan_process[channel];
+  if (NILP (proc))
+    return;
+
+  struct Lisp_Process *p = XPROCESS (proc);
+  int xerrno;
+  socklen_t xlen = sizeof xerrno;
+  if (getsockopt (channel, SOL_SOCKET, SO_ERROR, &xerrno, &xlen))
+    xerrno = errno;
+
+  if (xerrno)
+    {
+      Lisp_Object addrinfos
+	= connecting_status (p->status) ? XCDR (p->status) : Qnil;
+      if (!NILP (addrinfos))
+	XSETCDR (p->status, XCDR (addrinfos));
+      else
+	{
+	  p->tick = ++process_tick;
+	  pset_status (p, list2 (Qfailed, make_fixnum (xerrno)));
+	}
+      deactivate_process (proc);
+      if (!NILP (addrinfos))
+	connect_network_socket (proc, addrinfos, Qnil);
+    }
+  else
+    {
+#ifdef HAVE_GNUTLS
+      /* If we have an incompletely set up TLS connection,
+	 then defer the sentinel signaling until later. */
+      if (NILP (p->gnutls_boot_parameters) && !p->gnutls_p)
+#endif
+	{
+	  pset_status (p, Qrun);
+	  /* Execute the sentinel here.  If we had relied on
+	     status_notify to do it later, it will read input
+	     from the process before calling the sentinel.  */
+	  exec_sentinel (proc, build_string ("open\n"));
+	}
+
+      if (0 <= p->infd && !EQ (p->filter, Qt) && !EQ (p->command, Qt))
+	add_process_read_fd (p->infd);
+    }
 }
 
 /* Read and dispose of subprocess output while waiting for timeout to
@@ -5276,15 +5618,11 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
   int check_delay;
   bool no_avail;
   int xerrno;
-  Lisp_Object proc;
   struct timespec timeout, end_time, timer_delay;
   struct timespec got_output_end_time = invalid_timespec ();
   enum { MINIMUM = -1, TIMEOUT, FOREVER } wait;
   int got_some_output = -1;
   uintmax_t prev_wait_proc_nbytes_read = wait_proc ? wait_proc->nbytes_read : 0;
-#if defined HAVE_GETADDRINFO_A || defined HAVE_GNUTLS
-  bool retry_for_async;
-#endif
   specpdl_ref count = SPECPDL_INDEX ();
 
   eassert (wait_proc == NULL
@@ -5338,64 +5676,9 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
       eassert (max_desc < FD_SETSIZE);
 
 #if defined HAVE_GETADDRINFO_A || defined HAVE_GNUTLS
-      {
-	Lisp_Object process_list_head, aproc;
-	struct Lisp_Process *p;
-
-	retry_for_async = false;
-	FOR_EACH_PROCESS (process_list_head, aproc)
-	  {
-	    p = XPROCESS (aproc);
-
-	    if (! wait_proc || p == wait_proc
-		|| ! just_wait_proc ) /* Allow async DNS and TLS
-	       handshakes to proceed when not waiting on only a single
-	       process (Bug#82133).  */
-	      {
-#ifdef HAVE_GETADDRINFO_A
-		/* Check for pending DNS requests. */
-		if (p->dns_request)
-		  {
-		    Lisp_Object addrinfos = check_for_dns (aproc);
-		    if (!NILP (addrinfos) && !EQ (addrinfos, Qt))
-		      connect_network_socket (aproc, addrinfos, Qnil);
-		    else
-		      retry_for_async = true;
-		  }
+      bool retry_for_async
+	= advance_async_connections (wait_proc, just_wait_proc);
 #endif
-#ifdef HAVE_GNUTLS
-		/* Continue TLS negotiation. */
-		if (p->gnutls_initstage == GNUTLS_STAGE_HANDSHAKE_TRIED
-		    && p->is_non_blocking_client
-		    /* Don't proceed until we have established a connection. */
-		    && !(fd_callback_info[p->outfd].flags
-			 & NON_BLOCKING_CONNECT_FD))
-		  {
-		    gnutls_try_handshake (p);
-		    p->gnutls_handshakes_tried++;
-
-		    if (p->gnutls_initstage == GNUTLS_STAGE_READY)
-		      {
-			gnutls_verify_boot (aproc, Qnil);
-			finish_after_tls_connection (aproc);
-		      }
-		    else
-		      {
-			retry_for_async = true;
-			if (p->gnutls_handshakes_tried
-			    > GNUTLS_EMACS_HANDSHAKES_LIMIT)
-			  {
-			    deactivate_process (aproc);
-			    pset_status (p, list2 (Qfailed,
-						   build_string ("TLS negotiation failed")));
-			  }
-		      }
-		  }
-#endif
-	      }
-	  }
-      }
-#endif /* GETADDRINFO_A or GNUTLS */
 
       /* Compute time from now till when time limit is up.  */
       /* Exit if already run out.  */
@@ -5416,30 +5699,13 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
       if (NILP (wait_for_cell)
 	  && just_wait_proc >= 0)
 	{
-	  do
-	    {
-	      unsigned old_timers_run = timers_run;
-
-	      timer_delay = timer_check ();
-
-	      if (timers_run != old_timers_run && do_display)
-		/* We must retry, since a timer may have requeued itself
-		   and that could alter the time_delay.  */
-		redisplay_preserve_echo_area (9);
-	      else
-		break;
-	    }
-	  while (!detect_input_pending ());
+	  timer_delay = run_due_timers (do_display);
 
 	  /* If there is unread keyboard input, also return.  */
 	  if (read_kbd != 0
 	      && requeued_command_events_pending_p ())
 	    break;
-
-          /* This is so a breakpoint can be put here.  */
-          if (!timespec_valid_p (timer_delay))
-              wait_reading_process_output_1 ();
-        }
+	}
 
       /* Cause C-g signals to take immediate action,
 	 and cause input available signals to zero out timeout.
@@ -5456,30 +5722,8 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	 timeout to get our attention.  */
       if (update_tick != process_tick)
 	{
-	  fd_set Atemp;
-	  fd_set Ctemp;
-
-          if (kbd_on_hold_p ())
-            FD_ZERO (&Atemp);
-          else
-            compute_input_wait_mask (&Atemp);
-	  compute_write_mask (&Ctemp);
-
-	  /* If a process status has changed, the child signal pipe
-	     will likely be readable.  We want to ignore it for now,
-	     because otherwise we wouldn't run into a timeout
-	     below.  */
-	  int fd = child_signal_read_fd;
-	  eassert (fd < FD_SETSIZE);
-	  if (0 <= fd)
-	    FD_CLR (fd, &Atemp);
-
 	  timeout = make_timespec (0, 0);
-	  if ((thread_select (pselect, max_desc + 1,
-			      &Atemp,
-			      (num_pending_connects > 0 ? &Ctemp : NULL),
-			      NULL, &timeout, NULL)
-	       <= 0))
+	  if (!input_ready_now_p ())
 	    {
 	      /* It's okay for us to do this and then continue with
 		 the loop, since timeout has already been zeroed out.  */
@@ -5497,44 +5741,8 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	  && ! EQ (wait_proc->status, Qrun)
 	  && ! connecting_status (wait_proc->status))
 	{
-	  bool read_some_bytes = false;
-
 	  clear_waiting_for_input ();
-
-	  /* If data can be read from the process, do so until exhausted.  */
-	  if (wait_proc->infd >= 0)
-	    {
-	      unsigned int count = 0;
-	      XSETPROCESS (proc, wait_proc);
-
-	      while (true)
-		{
-		  int nread = read_process_output (proc, wait_proc->infd);
-		  rarely_quit (++count);
-		  if (nread < 0)
-		    {
-		      if (errno != EINTR
-			  /* In case a process filter deletes the process.  */
-			  || wait_proc->infd < 0)
-			break;
-		    }
-		  else
-		    {
-		      if (got_some_output < nread)
-			got_some_output = nread;
-		      if (nread == 0)
-			break;
-		      read_some_bytes = true;
-		      /* In case a process filter deletes the process.  */
-		      if (wait_proc->infd < 0)
-			break;
-		    }
-		}
-	    }
-
-	  if (read_some_bytes && do_display)
-	    redisplay_preserve_echo_area (10);
-
+	  read_remaining_output (wait_proc, do_display, &got_some_output);
 	  break;
 	}
 
@@ -5546,7 +5754,7 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	    break;
 	  FD_SET (wait_proc->infd, &Available);
 	  check_delay = 0;
-          check_write = 0;
+	  check_write = 0;
 	}
       else if (!NILP (wait_for_cell))
 	{
@@ -5561,7 +5769,7 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	  else
 	    compute_input_wait_mask (&Available);
 	  compute_write_mask (&Writeok);
- 	  check_delay = wait_proc ? 0 : process_output_delay_count;
+	  check_delay = wait_proc ? 0 : process_output_delay_count;
 	  check_write = true;
 	}
 
@@ -5571,7 +5779,7 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
       int child_fd = child_signal_read_fd;
       eassert (child_fd < FD_SETSIZE);
       if (0 <= child_fd)
-        FD_SET (child_fd, &Available);
+	FD_SET (child_fd, &Available);
 
       /* If frame size has changed or the window is newly mapped,
 	 redisplay now, before we start to wait.  There is a race
@@ -5587,24 +5795,13 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	}
 
       /* Skip the `select' call if input is available and we're
-	 waiting for keyboard input or a cell change (which can be
-	 triggered by processing X events).  In the latter case, set
-	 nfds to 1 to avoid breaking the loop.  */
+	 waiting for keyboard input.  Don't do this when just waiting
+	 for a cell change, as any keyboard input would then skip the
+	 select and its timeout (bug#46935).  */
       no_avail = 0;
-      if ((read_kbd
-	   /* The following code doesn't make any sense for just the
-	      wait_for_cell case, because detect_input_pending returns
-	      whether or not the keyboard buffer isn't empty or there
-	      is mouse movement.  Any keyboard input that arrives
-	      while waiting for a cell will cause the select call to
-	      be skipped, and gobble_input to be called even when
-	      there is no input available from the terminal itself.
-	      Skipping the call to select also causes the timeout to
-	      be ignored.  (bug#46935) */
-	   /* || !NILP (wait_for_cell) */)
-	  && detect_input_pending ())
+      if (read_kbd && detect_input_pending ())
 	{
-	  nfds = read_kbd ? 0 : 1;
+	  nfds = 0;
 	  no_avail = 1;
 	  FD_ZERO (&Available);
 	}
@@ -5620,32 +5817,8 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	     specific process.  It is not executed if
 	     Vprocess_adaptive_read_buffering is nil.  */
 	  if (process_output_skip && check_delay > 0)
-	    {
-	      int adaptive_nsecs = timeout.tv_nsec;
-	      if (timeout.tv_sec > 0 || adaptive_nsecs > READ_OUTPUT_DELAY_MAX)
-		adaptive_nsecs = READ_OUTPUT_DELAY_MAX;
-	      for (channel = 0; check_delay > 0 && channel <= max_desc; channel++)
-		{
-		  proc = chan_process[channel];
-		  if (NILP (proc))
-		    continue;
-		  /* Find minimum non-zero read_output_delay among the
-		     processes with non-zero read_output_skip.  */
-		  if (XPROCESS (proc)->read_output_delay > 0)
-		    {
-		      check_delay--;
-		      if (!XPROCESS (proc)->read_output_skip)
-			continue;
-		      FD_CLR (channel, &Available);
-		      process_skipped = true;
-		      XPROCESS (proc)->read_output_skip = 0;
-		      if (XPROCESS (proc)->read_output_delay < adaptive_nsecs)
-			adaptive_nsecs = XPROCESS (proc)->read_output_delay;
-		    }
-		}
-	      timeout = make_timespec (0, adaptive_nsecs);
-	      process_output_skip = 0;
-	    }
+	    timeout = delay_buffered_processes (&Available, check_delay,
+						timeout, &process_skipped);
 
 	  /* If we've got some output and haven't limited our timeout
 	     with adaptive read buffering, limit it. */
@@ -5653,7 +5826,6 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	      && (timeout.tv_sec
 		  || timeout.tv_nsec > READ_OUTPUT_DELAY_INCREMENT))
 	    timeout = make_timespec (0, READ_OUTPUT_DELAY_INCREMENT);
-
 
 	  if (NILP (wait_for_cell) && just_wait_proc >= 0
 	      && timespec_valid_p (timer_delay)
@@ -5679,27 +5851,9 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 #endif
 
 #ifdef HAVE_GNUTLS
-          /* GnuTLS buffers data internally. We need to check if some
-	     data is available in the buffers manually before the select.
-	     And if so, we need to skip the select which could block. */
-	  FD_ZERO (&tls_available);
-	  tls_nfds = 0;
-	  for (channel = 0; channel < FD_SETSIZE; ++channel)
-	    if (! NILP (chan_process[channel])
-		&& FD_ISSET (channel, &Available))
-	      {
-		struct Lisp_Process *p = XPROCESS (chan_process[channel]);
-		if (p
-		    && p->gnutls_p && p->gnutls_state
-		    && emacs_gnutls_record_check_pending (p->gnutls_state) > 0)
-		  {
-		    tls_nfds++;
-		    eassert (p->infd == channel);
-		    FD_SET (p->infd, &tls_available);
-		  }
-	      }
-	  /* If wait_proc is somebody else, we have to wait in select
-	     as usual.  Otherwise, clobber the timeout. */
+	  /* If some TLS data is already buffered, don't let the select
+	     block, unless wait_proc is somebody else.  */
+	  tls_nfds = pending_tls_channels (&Available, &tls_available);
 	  if (tls_nfds > 0
 	      && (!wait_proc
 		  || (wait_proc->infd >= 0
@@ -5807,18 +5961,11 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
       /* If there is any, return immediately
 	 to give it higher priority than subprocesses.  */
 
-      if (read_kbd != 0)
+      if (read_kbd != 0
+	  && detect_input_pending_run_timers (do_display))
 	{
-	  bool leave = false;
-
+	  swallow_events (do_display);
 	  if (detect_input_pending_run_timers (do_display))
-	    {
-	      swallow_events (do_display);
-	      if (detect_input_pending_run_timers (do_display))
-		leave = true;
-	    }
-
-	  if (leave)
 	    break;
 	}
 
@@ -5829,34 +5976,21 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 
       /* If we are not checking for keyboard input now,
 	 do process events (but don't run any timers).
-	 This is so that X events will be processed.
-	 Otherwise they may have to wait until polling takes place.
-	 That would causes delays in pasting selections, for example.
-
 	 (We used to do this only if wait_for_cell.)  */
       if (read_kbd == 0 && detect_input_pending ())
-	{
-	  swallow_events (do_display);
-#if 0  /* Exiting when read_kbd doesn't request that seems wrong, though.  */
-	  if (detect_input_pending ())
-	    break;
-#endif
-	}
+	swallow_events (do_display);
 
       /* Exit now if the cell we're waiting for became non-nil.  */
       if (! NILP (wait_for_cell) && ! NILP (XCAR (wait_for_cell)))
 	break;
 
       /* If we think we have keyboard input waiting, but didn't get SIGIO,
-	 go read it.  This can happen with X on BSD after logging out.
-	 In that case, there really is no input and no SIGIO,
-	 but select says there is input.  */
-
+	 go read it.  */
       if (read_kbd && interrupt_input
 	  && keyboard_bit_set (&Available) && ! noninteractive)
 	handle_input_available_signal (SIGIO);
 
-      /* If checking input just got us a size-change event from X,
+      /* If checking input just got us a size-change event,
 	 obey it now if we should.  */
       if (read_kbd || ! NILP (wait_for_cell))
 	do_pending_window_change (0);
@@ -5866,14 +6000,14 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	continue;
 
       for (channel = 0; channel <= max_desc; ++channel)
-        {
-          struct fd_callback_data *d = &fd_callback_info[channel];
-          if (d->func
+	{
+	  struct fd_callback_data *d = &fd_callback_info[channel];
+	  if (d->func
 	      && ((d->flags & FOR_READ
 		   && FD_ISSET (channel, &Available))
 		  || ((d->flags & FOR_WRITE)
 		      && FD_ISSET (channel, &Writeok))))
-            d->func (channel, d->data);
+	    d->func (channel, d->data);
 	}
 
       /* Do round robin if `process-pritoritize-lower-fds' is nil. */
@@ -5895,12 +6029,7 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	      && ((fd_callback_info[channel].flags & (KEYBOARD_FD | PROCESS_FD))
 		  == PROCESS_FD))
 	    {
-	      int nread;
-
-	      /* If waiting for this channel, arrange to return as
-		 soon as no more input to be processed.  No more
-		 waiting.  */
-	      proc = chan_process[channel];
+	      Lisp_Object proc = chan_process[channel];
 	      if (NILP (proc))
 		continue;
 
@@ -5911,10 +6040,8 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 		  continue;
 		}
 
-	      /* Read data from the process, starting with our
-		 buffered-ahead character if we have one.  */
-
-	      nread = read_process_output (proc, channel);
+	      /* Read data from the process.  */
+	      int nread = read_process_output (proc, channel);
 	      if ((!wait_proc || wait_proc == XPROCESS (proc))
 		  && got_some_output < nread)
 		got_some_output = nread;
@@ -5933,114 +6060,13 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 		  if (do_display)
 		    redisplay_preserve_echo_area (12);
 		}
-	      else if (nread == -1 && would_block (errno))
-		;
-	      /* On some OSs with ptys, when the process on one end of
-		 a pty exits, the other end gets an error reading with
-		 errno = EIO instead of getting an EOF (0 bytes read).
-		 Therefore, if we get an error reading and errno =
-		 EIO, just continue, because the child process has
-		 exited and should clean itself up soon (e.g. when we
-		 get a SIGCHLD).  */
-	      else if (nread == -1 && errno == EIO)
-		{
-		  struct Lisp_Process *p = XPROCESS (proc);
-
-		  /* Clear the descriptor now, so we only raise the
-		     signal once.  */
-		  delete_read_fd (channel);
-
-		  if (p->pid == -2)
-		    {
-		      /* If the EIO occurs on a pty, the SIGCHLD handler's
-			 waitpid call will not find the process object to
-			 delete.  Do it here.  */
-		      p->tick = ++process_tick;
-		      pset_status (p, Qfailed);
-		    }
-		}
-	      /* If we can detect process termination, don't consider the
-		 process gone just because its pipe is closed.  */
-	      else if (nread == 0 && !NETCONN_P (proc) && !SERIALCONN_P (proc)
-		       && !PIPECONN_P (proc))
-		delete_read_fd (channel);
-	      else if (nread == 0 && PIPECONN_P (proc))
-		{
-		  /* Preserve status of processes already terminated.  */
-		  XPROCESS (proc)->tick = ++process_tick;
-		  deactivate_process (proc);
-		  if (EQ (XPROCESS (proc)->status, Qrun))
-		    pset_status (XPROCESS (proc),
-				 list2 (Qexit, make_fixnum (0)));
-		}
 	      else
-		{
-		  /* Preserve status of processes already terminated.  */
-		  XPROCESS (proc)->tick = ++process_tick;
-		  deactivate_process (proc);
-		  if (XPROCESS (proc)->raw_status_new)
-		    update_status (XPROCESS (proc));
-		  if (EQ (XPROCESS (proc)->status, Qrun))
-		    pset_status (XPROCESS (proc),
-				 list2 (Qexit, make_fixnum (256)));
-		}
+		handle_read_failure (proc, channel, nread);
 	    }
 	  if (FD_ISSET (channel, &Writeok)
 	      && (fd_callback_info[channel].flags
 		  & NON_BLOCKING_CONNECT_FD) != 0)
-	    {
-	      struct Lisp_Process *p;
-
-	      delete_write_fd (channel);
-
-	      proc = chan_process[channel];
-	      if (NILP (proc))
-		continue;
-
-	      p = XPROCESS (proc);
-
-	      {
-		socklen_t xlen = sizeof (xerrno);
-		if (getsockopt (channel, SOL_SOCKET, SO_ERROR, &xerrno, &xlen))
-		  xerrno = errno;
-	      }
-	      if (xerrno)
-		{
-		  Lisp_Object addrinfos
-		    = connecting_status (p->status) ? XCDR (p->status) : Qnil;
-		  if (!NILP (addrinfos))
-		    XSETCDR (p->status, XCDR (addrinfos));
-		  else
-		    {
-		      p->tick = ++process_tick;
-		      pset_status (p, list2 (Qfailed, make_fixnum (xerrno)));
-		    }
-		  deactivate_process (proc);
-		  if (!NILP (addrinfos))
-		    connect_network_socket (proc, addrinfos, Qnil);
-		}
-	      else
-		{
-#ifdef HAVE_GNUTLS
-		  /* If we have an incompletely set up TLS connection,
-		     then defer the sentinel signaling until
-		     later. */
-		  if (NILP (p->gnutls_boot_parameters)
-		      && !p->gnutls_p)
-#endif
-		    {
-		      pset_status (p, Qrun);
-		      /* Execute the sentinel here.  If we had relied on
-			 status_notify to do it later, it will read input
-			 from the process before calling the sentinel.  */
-		      exec_sentinel (proc, build_string ("open\n"));
-		    }
-
-		  if (0 <= p->infd && !EQ (p->filter, Qt)
-		      && !EQ (p->command, Qt))
-		    add_process_read_fd (p->infd);
-		}
-	    }
+	    finish_nonblocking_connect (channel);
 	}			/* End for each file descriptor.  */
     }				/* End while exit conditions not met.  */
 
