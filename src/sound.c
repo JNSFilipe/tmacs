@@ -270,18 +270,12 @@ sound_perror (const char *msg)
   int saved_errno = errno;
 
   turn_on_atimers (1);
-#ifdef USABLE_SIGIO
   {
     sigset_t unblocked;
     sigemptyset (&unblocked);
-#ifdef USABLE_SIGIO
     sigaddset (&unblocked, SIGIO);
-#else
-    sigaddset (&unblocked, SIGPOLL);
-#endif
     pthread_sigmask (SIG_UNBLOCK, &unblocked, 0);
   }
-#endif
   if (saved_errno != 0)
     error ("%s: %s", msg, emacs_strerror (saved_errno));
   else
@@ -659,9 +653,7 @@ static void
 vox_configure (struct sound_device *sd)
 {
   int val;
-#ifdef USABLE_SIGIO
   sigset_t oldset, blocked;
-#endif
 
   eassert (sd->fd >= 0);
 
@@ -669,15 +661,9 @@ vox_configure (struct sound_device *sd)
      interrupted by a signal.  Block the ones we know to cause
      troubles.  */
   turn_on_atimers (0);
-#ifdef USABLE_SIGIO
   sigemptyset (&blocked);
-#ifdef USABLE_SIGIO
   sigaddset (&blocked, SIGIO);
-#else
-  sigaddset (&blocked, SIGPOLL);
-#endif
   pthread_sigmask (SIG_BLOCK, &blocked, &oldset);
-#endif
 
   val = sd->format;
   if (ioctl (sd->fd, SNDCTL_DSP_SETFMT, &sd->format) < 0
@@ -709,9 +695,7 @@ vox_configure (struct sound_device *sd)
     }
 
   turn_on_atimers (1);
-#ifdef USABLE_SIGIO
   pthread_sigmask (SIG_SETMASK, &oldset, 0);
-#endif
 }
 
 
@@ -725,25 +709,17 @@ vox_close (struct sound_device *sd)
       /* On GNU/Linux, it seems that the device driver doesn't like to
 	 be interrupted by a signal.  Block the ones we know to cause
 	 troubles.  */
-#ifdef USABLE_SIGIO
       sigset_t blocked, oldset;
       sigemptyset (&blocked);
-#ifdef USABLE_SIGIO
       sigaddset (&blocked, SIGIO);
-#else
-      sigaddset (&blocked, SIGPOLL);
-#endif
       pthread_sigmask (SIG_BLOCK, &blocked, &oldset);
-#endif
       turn_on_atimers (0);
 
       /* Flush sound data, and reset the device.  */
       ioctl (sd->fd, SNDCTL_DSP_SYNC, NULL);
 
       turn_on_atimers (1);
-#ifdef USABLE_SIGIO
       pthread_sigmask (SIG_SETMASK, &oldset, 0);
-#endif
 
       /* Close the device.  */
       emacs_close (sd->fd);

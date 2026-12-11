@@ -5025,9 +5025,7 @@ sit_for (Lisp_Object timeout, bool reading, int display_option)
     wrong_type_argument (Qnumberp, timeout);
 
 
-#ifdef USABLE_SIGIO
   gobble_input ();
-#endif
 
   int nbytes
     = wait_reading_process_output (sec, nsec, reading ? -1 : 1, do_display,

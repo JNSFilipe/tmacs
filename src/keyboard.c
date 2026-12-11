@@ -3759,9 +3759,7 @@ kbd_buffer_get_event (KBOARD **kbp,
       /* One way or another, wait until input is available; then, if
 	 interrupt handlers have not read it, read it now.  */
 
-#ifdef USABLE_SIGIO
       gobble_input ();
-#endif
 
       if (kbd_fetch_ptr != kbd_store_ptr)
 	break;
@@ -6926,7 +6924,6 @@ tty_read_avail_input (struct terminal *terminal,
 #endif /* HAVE_GPM */
 
 /* Determine how many characters we should *try* to read.  */
-#ifdef USABLE_FIONREAD
   /* Find out how much input is available.  */
   if (ioctl (fileno (tty->input), FIONREAD, &n_to_read) < 0)
     {
@@ -6939,13 +6936,6 @@ tty_read_avail_input (struct terminal *terminal,
     return 0;
   if (n_to_read > sizeof cbuf - tty->carryover_len)
     n_to_read = sizeof cbuf - tty->carryover_len;
-#elif defined USG
-  /* Read some input if available, but don't wait.  */
-  n_to_read = sizeof cbuf - tty->carryover_len;
-  fcntl (fileno (tty->input), F_SETFL, O_NONBLOCK);
-#else
-# error "Cannot read without possibly delaying"
-#endif
 
   unsigned char *cbuf_read_into = cbuf;
   /* Don't read more than we can store.  */
@@ -6974,12 +6964,6 @@ tty_read_avail_input (struct terminal *terminal,
      Jeffrey Honig <jch@bsdi.com> says this is generally safe.  */
   if (nread == -1 && errno == EIO)
     return -2;          /* Close this terminal.  */
-
-#ifndef USABLE_FIONREAD
-#ifdef USG
-  fcntl (fileno (tty->input), F_SETFL, 0);
-#endif /* USG */
-#endif /* no FIONREAD */
 
   if (nread <= 0)
     return nread;
@@ -7097,8 +7081,6 @@ totally_unblock_input (void)
   unblock_input_to (0);
 }
 
-#ifdef USABLE_SIGIO
-
 void
 handle_input_available_signal (int sig)
 {
@@ -7113,7 +7095,6 @@ deliver_input_available_signal (int sig)
 {
   deliver_process_signal (sig, handle_input_available_signal);
 }
-#endif /* defined USABLE_SIGIO  */
 
 
 /* User signal events.  */
@@ -7183,11 +7164,9 @@ handle_user_signal (int sig)
           }
 
 	p->npending++;
-#ifdef USABLE_SIGIO
 	if (interrupt_input)
 	  handle_input_available_signal (sig);
 	else
-#endif
 	  {
 	    /* Tell wait_reading_process_output that it needs to wake
 	       up and look around.  */
@@ -10779,11 +10758,7 @@ See also `current-input-mode'.  */)
   (Lisp_Object interrupt)
 {
   bool new_interrupt_input;
-#ifdef USABLE_SIGIO
     new_interrupt_input = !NILP (interrupt);
-#else /* not USABLE_SIGIO || USABLE_SIGPOLL */
-  new_interrupt_input = false;
-#endif /* not USABLE_SIGIO || USABLE_SIGPOLL */
 
   if (new_interrupt_input != interrupt_input)
     {
@@ -11237,18 +11212,12 @@ init_keyboard (void)
 	 SIGQUIT and we can't tell which one it will give us.  */
       sigaction (SIGQUIT, &action, 0);
     }
-#ifdef USABLE_SIGIO
   if (!noninteractive)
     {
       struct sigaction action;
       emacs_sigaction_init (&action, deliver_input_available_signal);
-#ifdef USABLE_SIGIO
       sigaction (SIGIO, &action, 0);
-#else
-      sigaction (SIGPOLL, &action, 0);
-#endif
     }
-#endif
 
 /* Use interrupt input by default, if it works and noninterrupt input
    has deficiencies.  */

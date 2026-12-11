@@ -208,11 +208,9 @@ static EMACS_INT update_tick;
    or emulation of select using FIONREAD.  */
 
 #ifndef BROKEN_DATAGRAM_SOCKETS
-# if defined HAVE_SELECT || defined USABLE_FIONREAD
 #  if defined HAVE_SENDTO && defined HAVE_RECVFROM && defined EMSGSIZE
 #   define DATAGRAM_SOCKETS
 #  endif
-# endif
 #endif
 
 #if defined HAVE_LOCAL_SOCKETS && defined DATAGRAM_SOCKETS
@@ -234,9 +232,7 @@ static bool process_output_skip;
 
 static void start_process_unwind (Lisp_Object);
 static void create_process (Lisp_Object, char **, Lisp_Object);
-#ifdef USABLE_SIGIO
 static bool keyboard_bit_set (fd_set *);
-#endif
 static void deactivate_process (Lisp_Object);
 static int status_notify (struct Lisp_Process *, struct Lisp_Process *);
 static int read_process_output (Lisp_Object, int);
@@ -844,7 +840,6 @@ enum { PTY_NAME_SIZE = 24 };
 static int
 allocate_pty (char pty_name[PTY_NAME_SIZE])
 {
-#ifdef HAVE_PTYS
   int fd;
 
 #ifdef PTY_ITERATION
@@ -901,7 +896,6 @@ allocate_pty (char pty_name[PTY_NAME_SIZE])
 	else if (errno == EMFILE)
 	  return fd;
       }
-#endif /* HAVE_PTYS */
   return -1;
 }
 
@@ -5713,15 +5707,6 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 	    timeout = make_timespec (0, 0);
 #endif
 
-#ifndef USABLE_SIGIO
-	  /* If we're polling for input, don't get stuck in select for
-	     more than 25 msec. */
-	  struct timespec short_timeout = make_timespec (0, 25000000);
-	  if ((read_kbd || !NILP (wait_for_cell))
-	      && timespec_cmp (short_timeout, timeout) < 0)
-	    timeout = short_timeout;
-#endif
-
 	  /* HAVE_GLIB builds call thread_select in xgselect.c.  */
 #ifdef HAVE_GLIB
 	  nfds = xg_select (max_desc + 1,
@@ -5862,7 +5847,6 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
       if (! NILP (wait_for_cell) && ! NILP (XCAR (wait_for_cell)))
 	break;
 
-#ifdef USABLE_SIGIO
       /* If we think we have keyboard input waiting, but didn't get SIGIO,
 	 go read it.  This can happen with X on BSD after logging out.
 	 In that case, there really is no input and no SIGIO,
@@ -5870,12 +5854,7 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 
       if (read_kbd && interrupt_input
 	  && keyboard_bit_set (&Available) && ! noninteractive)
-#ifdef USABLE_SIGIO
 	handle_input_available_signal (SIGIO);
-#else
-	handle_input_available_signal (SIGPOLL);
-#endif
-#endif
 
       /* If checking input just got us a size-change event from X,
 	 obey it now if we should.  */
@@ -5956,7 +5935,6 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 		}
 	      else if (nread == -1 && would_block (errno))
 		;
-#ifdef HAVE_PTYS
 	      /* On some OSs with ptys, when the process on one end of
 		 a pty exits, the other end gets an error reading with
 		 errno = EIO instead of getting an EOF (0 bytes read).
@@ -5981,7 +5959,6 @@ wait_reading_process_output (intmax_t time_limit, int nsecs, int read_kbd,
 		      pset_status (p, Qfailed);
 		    }
 		}
-#endif /* HAVE_PTYS */
 	      /* If we can detect process termination, don't consider the
 		 process gone just because its pipe is closed.  */
 	      else if (nread == 0 && !NETCONN_P (proc) && !SERIALCONN_P (proc)
@@ -7914,8 +7891,6 @@ delete_gpm_wait_descriptor (int desc)
 
 # endif
 
-#ifdef USABLE_SIGIO
-
 /* Return true if *MASK has a bit set
    that corresponds to one of the keyboard input descriptors.  */
 
@@ -7933,7 +7908,6 @@ keyboard_bit_set (fd_set *mask)
 
   return 0;
 }
-# endif
 
 /* The following functions are needed even if async subprocesses are
    not supported.  Some of them are no-op stubs in that case.  */

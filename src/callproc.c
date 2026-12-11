@@ -1313,7 +1313,6 @@ emacs_spawn (pid_t *newpid, int std_in, int std_out, int std_err,
   if (pid == 0)
     {
       /* Make the pty be the controlling terminal of the process.  */
-#ifdef HAVE_PTYS
       dissociate_controlling_tty ();
 
       /* Make the pty's terminal the controlling terminal.  */
@@ -1373,8 +1372,6 @@ emacs_spawn (pid_t *newpid, int std_in, int std_out, int std_err,
 
 	}
 #endif /* not DONT_REOPEN_PTY */
-
-#endif /* HAVE_PTYS */
 
 #ifdef DARWIN_OS
       /* Work around a macOS bug, where SIGCHLD is apparently

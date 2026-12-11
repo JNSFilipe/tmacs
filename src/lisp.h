@@ -5009,9 +5009,7 @@ extern sigjmp_buf return_to_command_loop;
 extern Lisp_Object menu_bar_items (Lisp_Object);
 extern Lisp_Object tab_bar_items (Lisp_Object, int *);
 extern void discard_mouse_events (void);
-#ifdef USABLE_SIGIO
 void handle_input_available_signal (int);
-#endif
 extern Lisp_Object pending_funcalls;
 extern bool detect_input_pending (void);
 extern bool detect_input_pending_run_timers (bool);

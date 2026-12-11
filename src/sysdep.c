@@ -66,10 +66,8 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 # include <math.h>
 #endif
 
-#ifdef HAVE_SOCKETS
 #include <sys/socket.h>
 #include <netdb.h>
-#endif /* HAVE_SOCKETS */
 
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -582,19 +580,12 @@ sys_subshell (void)
   saved_handlers[0].code = SIGINT;
   saved_handlers[1].code = SIGQUIT;
   saved_handlers[2].code = SIGTERM;
-#ifdef USABLE_SIGIO
   saved_handlers[3].code = SIGIO;
   saved_handlers[4].code = 0;
-#else
-  saved_handlers[3].code = 0;
-#endif
 
   if (pid == 0)
     {
-      const char *sh = 0;
-
-      if (sh == 0)
-	sh = egetenv ("SHELL");
+      const char *sh = egetenv ("SHELL");
       if (sh == 0)
 	sh = "sh";
 
@@ -639,34 +630,27 @@ restore_signal_handlers (struct save_signal *saved_handlers)
     }
 }
 
-#ifdef USABLE_SIGIO
 static int old_fcntl_flags[FD_SETSIZE];
-#endif
 
 void
 init_sigio (int fd)
 {
-#ifdef USABLE_SIGIO
   old_fcntl_flags[fd] = fcntl (fd, F_GETFL, 0) & ~FASYNC;
   fcntl (fd, F_SETFL, old_fcntl_flags[fd] | FASYNC);
   interrupts_deferred = 0;
-#endif
 }
 
 #ifdef F_SETOWN
 static void
 reset_sigio (int fd)
 {
-#ifdef USABLE_SIGIO
   fcntl (fd, F_SETFL, old_fcntl_flags[fd]);
-#endif
 }
 #endif /* F_SETOWN */
 
 void
 request_sigio (void)
 {
-#ifdef USABLE_SIGIO
   sigset_t unblocked;
 
   if (noninteractive)
@@ -676,21 +660,15 @@ request_sigio (void)
 # ifdef SIGWINCH
   sigaddset (&unblocked, SIGWINCH);
 # endif
-# ifdef USABLE_SIGIO
   sigaddset (&unblocked, SIGIO);
-# else
-  sigaddset (&unblocked, SIGPOLL);
-# endif
   pthread_sigmask (SIG_UNBLOCK, &unblocked, 0);
 
   interrupts_deferred = 0;
-#endif
 }
 
 void
 unrequest_sigio (void)
 {
-#ifdef USABLE_SIGIO
   sigset_t blocked;
 
   if (noninteractive)
@@ -700,14 +678,9 @@ unrequest_sigio (void)
 # ifdef SIGWINCH
   sigaddset (&blocked, SIGWINCH);
 # endif
-# ifdef USABLE_SIGIO
   sigaddset (&blocked, SIGIO);
-# else
-  sigaddset (&blocked, SIGPOLL);
-# endif
   pthread_sigmask (SIG_BLOCK, &blocked, 0);
   interrupts_deferred = 1;
-#endif
 }
 
 /* Block SIGCHLD.  */
@@ -1333,8 +1306,6 @@ reset_sys_modes (struct tty_display_info *tty_out)
   widen_foreground_group (fileno (tty_out->input));
 }
 
-#ifdef HAVE_PTYS
-
 /* Set up the proper status flags for use of a pty.  */
 
 void
@@ -1372,7 +1343,6 @@ setup_pty (int fd)
 #endif
 #endif
 }
-#endif /* HAVE_PTYS */
 
 void
 init_system_name (void)
@@ -1467,9 +1437,7 @@ emacs_sigaction_init (struct sigaction *action, signal_handler_t handler)
     {
       sigaddset (&action->sa_mask, SIGINT);
       sigaddset (&action->sa_mask, SIGQUIT);
-#ifdef USABLE_SIGIO
       sigaddset (&action->sa_mask, SIGIO);
-#endif
     }
 
   action->sa_handler = handler;

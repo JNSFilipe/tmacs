@@ -2934,12 +2934,6 @@ dnl Turned on June 1996 supposing nobody will mind it.
 AC_DEFINE([AMPERSAND_FULL_NAME], [1], [Define to use the convention that &
   in the full name stands for the login id.])
 
-## Note: PTYs are broken on darwin <6.  Use at your own risk.
-AC_DEFINE([HAVE_PTYS], [1], [Define if the system supports pty devices.])
-
-AC_DEFINE([HAVE_SOCKETS], [1], [Define if the system supports
-  4.2-compatible sockets.])
-
 AC_DEFINE([NULL_DEVICE], ["/dev/null"], [Name of the file to open to get
   a null file, or a data sink.])
 
@@ -3010,13 +3004,8 @@ dnl Emacs can read input using SIGIO and buffering characters itself,
 dnl or using CBREAK mode and making C-g cause SIGINT.
 dnl The choice is controlled by the variable interrupt_input.
 dnl
-dnl Define INTERRUPT_INPUT to make interrupt_input = 1 the default (use SIGIO)
+dnl Define INTERRUPT_INPUT to make interrupt_input = 1 the default (use SIGIO).
 dnl
-dnl Emacs uses the presence of the USABLE_SIGIO macro
-dnl to indicate whether or not signal-driven I/O is possible.  It uses
-dnl INTERRUPT_INPUT to decide whether to use it by default.
-dnl
-dnl SIGIO can be used only on systems that implement it (4.2 and 4.3).
 dnl CBREAK mode has two disadvantages
 dnl 1) At least in 4.2, it is impossible to handle the Meta key properly.
 dnl I hear that in system V this problem does not exist.
@@ -3231,35 +3220,6 @@ if test $ac_cv_sys_posix_termios = yes; then
   if test ${ac_cv_sizeof_speed_t} -lt 2; then
     AC_DEFINE([HAVE_TINY_SPEED_T], [1],
         [Define to 1 if speed_t has some sort of nonsensically tiny size.])
-  fi
-fi
-
-AC_CACHE_CHECK([for usable FIONREAD], [emacs_cv_usable_FIONREAD],
-  [AC_COMPILE_IFELSE(
-     [AC_LANG_PROGRAM([[#include <sys/types.h>
-			#include <sys/ioctl.h>
-			#ifdef HAVE_UNISTD_H
-			# include <unistd.h>
-			#endif
-		      ]],
-		      [[int foo = ioctl (0, FIONREAD, &foo);]])],
-     [emacs_cv_usable_FIONREAD=yes],
-     [emacs_cv_usable_FIONREAD=no])])
-if test $emacs_cv_usable_FIONREAD = yes; then
-  AC_DEFINE([USABLE_FIONREAD], [1], [Define to 1 if FIONREAD is usable.])
-
-  AC_CACHE_CHECK([for usable SIGIO], [emacs_cv_usable_SIGIO],
-    [AC_COMPILE_IFELSE(
-       [AC_LANG_PROGRAM([[#include <fcntl.h>
-			  #include <signal.h>
-			]],
-			[[int foo = SIGIO | F_SETFL | FASYNC;]])],
-       [emacs_cv_usable_SIGIO=yes],
-       [emacs_cv_usable_SIGIO=no])],
-    [emacs_cv_usable_SIGIO=yes],
-    [emacs_cv_usable_SIGIO=no])
-  if test $emacs_cv_usable_SIGIO = yes; then
-    AC_DEFINE([USABLE_SIGIO], [1], [Define to 1 if SIGIO is usable.])
   fi
 fi
 
