@@ -49,6 +49,10 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #include "cm.h"
 #include "menu.h"
 
+#ifdef HAVE_ZLIB
+#include <zlib.h>
+#endif
+
 /* The name of the default console device.  */
 
 static void tty_set_scroll_region (struct frame *f, int start, int stop);
@@ -4550,9 +4554,25 @@ tty_send_image (struct frame *f, struct image *img)
       img->tty_graphics_id = tty->graphics_next_id;
     }
 
+  ptrdiff_t size = 4 * (ptrdiff_t) width * height;
+  unsigned char *pixels = data;
+  bool compressed = false;
+#ifdef HAVE_ZLIB
+  /* Compress the pixels, which usually makes photos less than half as
+     big and drawings much smaller still.  The fastest level gets most
+     of that.  */
+  uLongf zsize = compressBound (size);
+  unsigned char *zdata = xmalloc (zsize);
+  if (compress2 (zdata, &zsize, data, size, 1) == Z_OK && zsize < size)
+    {
+      pixels = zdata;
+      size = zsize;
+      compressed = true;
+    }
+#endif
+
   /* Send the pixels as base64 in chunks of at most 4096 bytes, each
      encoding 3072 bytes of pixels.  */
-  ptrdiff_t size = 4 * (ptrdiff_t) width * height;
   enum { CHUNK = 3072 };
   char chunk[sizeof buf + 4 * CHUNK / 3 + 2];
   for (ptrdiff_t start = 0; start < size; start += CHUNK)
@@ -4560,14 +4580,18 @@ tty_send_image (struct frame *f, struct image *img)
       ptrdiff_t len = min (CHUNK, size - start);
       bool more = start + len < size;
       int n = (start == 0
-	       ? sprintf (chunk, "\033_Ga=t,f=32,s=%d,v=%d,i=%u,q=2,m=%d;",
-			  width, height, img->tty_graphics_id, more)
+	       ? sprintf (chunk, "\033_Ga=t,f=32,%ss=%d,v=%d,i=%u,q=2,m=%d;",
+			  compressed ? "o=z," : "", width, height,
+			  img->tty_graphics_id, more)
 	       : sprintf (chunk, "\033_Gm=%d;", more));
-      n += base64_encode_1 ((char *) data + start, chunk + n, len,
+      n += base64_encode_1 ((char *) pixels + start, chunk + n, len,
 			    false, true, false, false);
       memcpy (chunk + n, "\033\\", 2);
       tty_write_graphics (tty, chunk, n + 2);
     }
+#ifdef HAVE_ZLIB
+  xfree (zdata);
+#endif
 
   /* Place the image only once the terminal has all of it.  The
      placeholders, which may have reached the terminal first, show the
