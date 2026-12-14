@@ -1007,25 +1007,58 @@ rearm_input_notification (int fd)
    queue is full, and when the terminal must have received everything,
    as before changing the terminal's modes.
 
-   While a terminal has output left to write, read_char does not
-   redisplay, so that Emacs does not queue frames that would be stale
-   by the time the terminal shows them; before there was a queue,
-   writing would have blocked instead.  Once the thread has written
-   everything, it wakes up the main loop, which then redisplays.
+   Commands of the kitty graphics protocol go to a queue of their own,
+   which the thread writes one command at a time, and only while there
+   is no text to write.  So text, such as what the user types, does
+   not wait behind the pixels of an image; placeholders that the
+   terminal receives before the pixels show the image once they
+   arrive.
+
+   While a terminal has text left to write, or much graphics, read_char
+   does not redisplay, so that Emacs does not queue frames that would
+   be stale by the time the terminal shows them; before there was a
+   queue, writing would have blocked instead.  Once the thread has
+   caught up, it wakes up the main loop, which then redisplays.
 
    Like the input functions, these only use atomic operations, write
    and nanosleep while Emacs may be inside a signal handler.  */
 
-enum { OUTPUT_QUEUE_SIZE = 1 << 22 };
+enum
+  {
+    TEXT_QUEUE_SIZE = 1 << 20,
+    GRAPHICS_QUEUE_SIZE = 1 << 23,
+
+    /* Redisplay waits while more graphics than this are queued.  */
+    GRAPHICS_BACKLOG_MAX = GRAPHICS_QUEUE_SIZE / 2
+  };
+
+struct output_ring
+{
+  /* The numbers of bytes that the main thread has queued and the
+     output thread has written so far.  */
+  size_t stored, written;
+
+  size_t size;
+  unsigned char *buf;
+};
 
 struct output_queue
 {
   /* The descriptor of the terminal device.  */
   int fd;
 
-  /* The numbers of bytes that the main thread has queued and the
-     output thread has written so far.  */
-  size_t stored, written;
+  struct output_ring text, graphics;
+
+  /* Where the graphics command that the thread is writing ends.  */
+  size_t command_end;
+
+  /* True if the last graphics command that the thread wrote is a
+     chunk of an image with more chunks to follow.  */
+  bool transfer_open;
+
+  /* True when the thread should drop the graphics commands that it
+     has not started writing.  */
+  bool discarding;
 
   /* True when the thread should exit once it has written everything.  */
   bool closing;
@@ -1037,7 +1070,6 @@ struct output_queue
   int wakeup[2];
 
   pthread_t thread;
-  unsigned char buf[OUTPUT_QUEUE_SIZE];
 };
 
 /* A pipe through which output threads wake up the main thread when
@@ -1045,23 +1077,141 @@ struct output_queue
 static int output_wakeup[2] = { -1, -1 };
 static bool redisplay_due;
 
-/* Return how many bytes queued in Q are still to be written.  */
+/* Return how many bytes queued in R are still to be written.  */
 static size_t
-output_backlog (struct output_queue *q)
+output_backlog (struct output_ring *r)
 {
-  return (__atomic_load_n (&q->stored, __ATOMIC_SEQ_CST)
-	  - __atomic_load_n (&q->written, __ATOMIC_SEQ_CST));
+  return (__atomic_load_n (&r->stored, __ATOMIC_SEQ_CST)
+	  - __atomic_load_n (&r->written, __ATOMIC_SEQ_CST));
 }
 
-/* Wait until the output thread of Q has written TARGET bytes.  */
-static void
-wait_for_output (struct output_queue *q, size_t target)
+/* Return true if redisplay should wait for the output thread of Q.  */
+static bool
+output_congested_p (struct output_queue *q)
 {
-  while (__atomic_load_n (&q->written, __ATOMIC_ACQUIRE) < target)
+  return (output_backlog (&q->text) != 0
+	  || output_backlog (&q->graphics) > GRAPHICS_BACKLOG_MAX);
+}
+
+/* Wait until the output thread has written TARGET bytes of R.  */
+static void
+wait_for_output (struct output_ring *r, size_t target)
+{
+  while (__atomic_load_n (&r->written, __ATOMIC_ACQUIRE) < target)
     {
       struct timespec delay = { 0, 500000 };
       nanosleep (&delay, NULL);
     }
+}
+
+/* Wait until the output thread of Q has written everything queued.  */
+static void
+drain_output_queue (struct output_queue *q)
+{
+  wait_for_output (&q->text, q->text.stored);
+  wait_for_output (&q->graphics, q->graphics.stored);
+}
+
+/* Return the byte at position POS of R.  */
+static unsigned char
+ring_byte (struct output_ring *r, size_t pos)
+{
+  return r->buf[pos % r->size];
+}
+
+/* Return where the first graphics command queued in Q ends, or 0 if
+   the queue does not hold a whole command.  A command ends with the
+   string terminator "\033\\", and has no other backslash.  */
+static size_t
+next_command_end (struct output_queue *q)
+{
+  struct output_ring *r = &q->graphics;
+  size_t stored = __atomic_load_n (&r->stored, __ATOMIC_ACQUIRE);
+  for (size_t pos = r->written; pos < stored; pos++)
+    if (ring_byte (r, pos) == '\\')
+      return pos + 1;
+  return 0;
+}
+
+/* Return true if the graphics command of R from START to END is a
+   chunk of an image with more chunks to follow, which tty_send_image
+   marks with "m=1" just before the pixels.  */
+static bool
+command_continues_p (struct output_ring *r, size_t start, size_t end)
+{
+  for (size_t pos = start + 3; pos < end; pos++)
+    if (ring_byte (r, pos) == ';')
+      return (ring_byte (r, pos - 3) == 'm'
+	      && ring_byte (r, pos - 2) == '='
+	      && ring_byte (r, pos - 1) == '1');
+  return false;
+}
+
+/* Write up to N bytes at BUF to the terminal device of Q.  Return how
+   many bytes are done with, which is all of them if the terminal is
+   gone.  */
+static size_t
+write_output (struct output_queue *q, const unsigned char *buf, size_t n)
+{
+  ptrdiff_t written = write (q->fd, buf, n);
+  if (written >= 0)
+    return written;
+  if (errno == EINTR)
+    return 0;
+  if (errno == EAGAIN)
+    {
+      fd_set fds;
+      FD_ZERO (&fds);
+      FD_SET (q->fd, &fds);
+      select (q->fd + 1, NULL, &fds, NULL, NULL);
+      return 0;
+    }
+  return n;
+}
+
+static void
+write_all_output (struct output_queue *q, const unsigned char *buf,
+		  size_t n)
+{
+  for (size_t done = 0; done < n; )
+    done += write_output (q, buf + done, n - done);
+}
+
+/* Drop the graphics commands queued in Q, ending the image that the
+   thread was sending, if any.  Keep the commands without pixels, such
+   as those that delete images, so that the terminal does not hold on
+   to images Emacs no longer has.  */
+static void
+discard_graphics (struct output_queue *q)
+{
+  struct output_ring *r = &q->graphics;
+  if (q->transfer_open)
+    {
+      static unsigned char const last_chunk[] = "\033_Gm=0;\033\\";
+      write_all_output (q, last_chunk, sizeof last_chunk - 1);
+      q->transfer_open = false;
+    }
+
+  for (size_t end; (end = next_command_end (q)); )
+    {
+      unsigned char command[128];
+      size_t len = end - r->written;
+      bool keep = len <= sizeof command;
+      for (size_t i = 0; keep && i < len; i++)
+	{
+	  command[i] = ring_byte (r, r->written + i);
+	  keep = command[i] != ';';
+	}
+      if (keep)
+	write_all_output (q, command, len);
+      __atomic_store_n (&r->written, end, __ATOMIC_SEQ_CST);
+    }
+
+  /* A signal handler may have interrupted the main thread while it
+     was queuing a command.  */
+  __atomic_store_n (&r->written, __atomic_load_n (&r->stored,
+						  __ATOMIC_ACQUIRE),
+		    __ATOMIC_SEQ_CST);
 }
 
 static void *
@@ -1070,9 +1220,31 @@ output_thread (void *arg)
   struct output_queue *q = arg;
   while (true)
     {
-      size_t written = q->written;
-      size_t stored = __atomic_load_n (&q->stored, __ATOMIC_ACQUIRE);
-      if (written == stored)
+      struct output_ring *r;
+      size_t end;
+      if (q->graphics.written < q->command_end)
+	{
+	  r = &q->graphics;
+	  end = q->command_end;
+	}
+      else if (__atomic_load_n (&q->discarding, __ATOMIC_ACQUIRE))
+	{
+	  discard_graphics (q);
+	  __atomic_store_n (&q->discarding, false, __ATOMIC_RELEASE);
+	  continue;
+	}
+      else if (output_backlog (&q->text))
+	{
+	  r = &q->text;
+	  end = __atomic_load_n (&r->stored, __ATOMIC_ACQUIRE);
+	}
+      else if ((end = next_command_end (q)))
+	{
+	  r = &q->graphics;
+	  q->command_end = end;
+	  q->transfer_open = command_continues_p (r, r->written, end);
+	}
+      else
 	{
 	  if (__atomic_load_n (&q->closing, __ATOMIC_ACQUIRE))
 	    return NULL;
@@ -1081,30 +1253,15 @@ output_thread (void *arg)
 	  continue;
 	}
 
-      size_t start = written % OUTPUT_QUEUE_SIZE;
-      ptrdiff_t n = write (q->fd, q->buf + start,
-			   min (stored - written, OUTPUT_QUEUE_SIZE - start));
-      if (n < 0)
-	{
-	  if (errno == EINTR)
-	    continue;
-	  if (errno == EAGAIN)
-	    {
-	      fd_set fds;
-	      FD_ZERO (&fds);
-	      FD_SET (q->fd, &fds);
-	      select (q->fd + 1, NULL, &fds, NULL, NULL);
-	      continue;
-	    }
-	  /* The terminal is gone; drop what is left.  */
-	  n = stored - written;
-	}
-      __atomic_store_n (&q->written, written + n, __ATOMIC_SEQ_CST);
+      size_t written = r->written, start = written % r->size;
+      written += write_output (q, r->buf + start,
+			       min (end - written, r->size - start));
+      __atomic_store_n (&r->written, written, __ATOMIC_SEQ_CST);
 
       /* defer_redisplay_p sets redisplay_deferred before looking at
 	 the backlog again.  */
       if (__atomic_load_n (&q->redisplay_deferred, __ATOMIC_SEQ_CST)
-	  && output_backlog (q) == 0
+	  && !output_congested_p (q)
 	  && __atomic_exchange_n (&q->redisplay_deferred, false,
 				  __ATOMIC_SEQ_CST))
 	{
@@ -1114,31 +1271,30 @@ output_thread (void *arg)
     }
 }
 
-/* Queue the SIZE bytes at BUF for writing by the output thread of the
-   queue COOKIE, waiting while the queue is full.  */
-static ptrdiff_t
-queue_output (void *cookie, const char *buf, ptrdiff_t size)
+/* Queue the SIZE bytes at BUF in R for writing by the output thread of
+   Q, waiting while R is full.  */
+static void
+queue_output (struct output_queue *q, struct output_ring *r,
+	      const char *buf, ptrdiff_t size)
 {
-  struct output_queue *q = cookie;
   for (ptrdiff_t done = 0; done < size; )
     {
-      size_t stored = q->stored;
-      size_t space = (OUTPUT_QUEUE_SIZE
-		      - (stored - __atomic_load_n (&q->written,
+      size_t stored = r->stored;
+      size_t space = (r->size
+		      - (stored - __atomic_load_n (&r->written,
 						   __ATOMIC_ACQUIRE)));
       if (space == 0)
 	{
-	  wait_for_output (q, stored - OUTPUT_QUEUE_SIZE + 1);
+	  wait_for_output (r, stored - r->size + 1);
 	  continue;
 	}
-      size_t start = stored % OUTPUT_QUEUE_SIZE;
-      size_t n = min (min (size - done, space), OUTPUT_QUEUE_SIZE - start);
-      memcpy (q->buf + start, buf + done, n);
-      __atomic_store_n (&q->stored, stored + n, __ATOMIC_RELEASE);
+      size_t start = stored % r->size;
+      size_t n = min (min (size - done, space), r->size - start);
+      memcpy (r->buf + start, buf + done, n);
+      __atomic_store_n (&r->stored, stored + n, __ATOMIC_RELEASE);
       ignore_value (write (q->wakeup[1], "", 1));
       done += n;
     }
-  return size;
 }
 
 /* Write everything queued in COOKIE, then stop its output thread.  */
@@ -1146,12 +1302,14 @@ static int
 close_output_queue (void *cookie)
 {
   struct output_queue *q = cookie;
-  wait_for_output (q, q->stored);
+  drain_output_queue (q);
   __atomic_store_n (&q->closing, true, __ATOMIC_RELEASE);
   ignore_value (write (q->wakeup[1], "", 1));
   pthread_join (q->thread, NULL);
   emacs_close (q->wakeup[0]);
   emacs_close (q->wakeup[1]);
+  xfree (q->text.buf);
+  xfree (q->graphics.buf);
   xfree (q);
   return 0;
 }
@@ -1160,13 +1318,17 @@ close_output_queue (void *cookie)
 static ssize_t
 cookie_write (void *cookie, const char *buf, size_t size)
 {
-  return queue_output (cookie, buf, size);
+  struct output_queue *q = cookie;
+  queue_output (q, &q->text, buf, size);
+  return size;
 }
 #else
 static int
 cookie_write (void *cookie, const char *buf, int size)
 {
-  return queue_output (cookie, buf, size);
+  struct output_queue *q = cookie;
+  queue_output (q, &q->text, buf, size);
+  return size;
 }
 #endif
 
@@ -1187,6 +1349,10 @@ queue_tty_output (struct tty_display_info *tty)
 
   struct output_queue *q = xzalloc (sizeof *q);
   q->fd = fileno (tty->output);
+  q->text.size = TEXT_QUEUE_SIZE;
+  q->text.buf = xmalloc (TEXT_QUEUE_SIZE);
+  q->graphics.size = GRAPHICS_QUEUE_SIZE;
+  q->graphics.buf = xmalloc (GRAPHICS_QUEUE_SIZE);
   if (emacs_pipe (q->wakeup) < 0)
     emacs_abort ();
   fcntl (q->wakeup[1], F_SETFL, O_NONBLOCK);
@@ -1214,6 +1380,40 @@ queue_tty_output (struct tty_display_info *tty)
   tty->output = stream;
 }
 
+/* Queue the N bytes at BUF, which are whole commands of the kitty
+   graphics protocol, for writing to TTY.  */
+void
+queue_tty_graphics (struct tty_display_info *tty, const char *buf,
+		    ptrdiff_t n)
+{
+  struct output_queue *q = tty->output_queue;
+  if (q)
+    queue_output (q, &q->graphics, buf, n);
+  else
+    {
+      fwrite (buf, 1, n, tty->output);
+      clearerr (tty->output);
+    }
+}
+
+/* Drop the graphics commands queued for TTY that its output thread
+   has not started writing, as the terminal is about to be reset.
+   Setting its modes again makes redisplay send the images again.  */
+void
+discard_tty_graphics (struct tty_display_info *tty)
+{
+  struct output_queue *q = tty->output_queue;
+  if (!q)
+    return;
+  __atomic_store_n (&q->discarding, true, __ATOMIC_RELEASE);
+  ignore_value (write (q->wakeup[1], "", 1));
+  while (__atomic_load_n (&q->discarding, __ATOMIC_ACQUIRE))
+    {
+      struct timespec delay = { 0, 500000 };
+      nanosleep (&delay, NULL);
+    }
+}
+
 /* Return true if redisplay should wait until the output thread of TTY
    has caught up, and arrange for redisplay_due_p to become true when
    it has.  */
@@ -1221,12 +1421,12 @@ bool
 defer_redisplay_p (struct tty_display_info *tty)
 {
   struct output_queue *q = tty->output_queue;
-  if (!q || output_backlog (q) == 0)
+  if (!q || !output_congested_p (q))
     return false;
 
   /* The output thread looks at redisplay_deferred after writing.  */
   __atomic_store_n (&q->redisplay_deferred, true, __ATOMIC_SEQ_CST);
-  if (output_backlog (q) == 0
+  if (!output_congested_p (q)
       && __atomic_exchange_n (&q->redisplay_deferred, false,
 			      __ATOMIC_SEQ_CST))
     return false;
@@ -1248,9 +1448,7 @@ drain_tty_output (struct tty_display_info *tty)
 {
   fflush (tty->output);
   if (tty->output_queue)
-    wait_for_output (tty->output_queue,
-		     __atomic_load_n (&tty->output_queue->stored,
-				      __ATOMIC_ACQUIRE));
+    drain_output_queue (tty->output_queue);
 }
 
 /* Stop deferring input notifications and window size changes, and
@@ -1857,6 +2055,8 @@ reset_sys_modes (struct tty_display_info *tty_out)
 
   if (!tty_out->output)
     return;                     /* The tty is suspended. */
+
+  discard_tty_graphics (tty_out);
 
   /* Go to and clear the last line of the terminal. */
 

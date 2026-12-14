@@ -2643,6 +2643,8 @@ struct tty_key;
 struct input_ring *make_input_ring (void);
 void set_input_decoding (struct input_ring *, int, bool);
 void queue_tty_output (struct tty_display_info *);
+void queue_tty_graphics (struct tty_display_info *, const char *, ptrdiff_t);
+void discard_tty_graphics (struct tty_display_info *);
 void drain_tty_output (struct tty_display_info *);
 bool defer_redisplay_p (struct tty_display_info *);
 bool redisplay_due_p (void);

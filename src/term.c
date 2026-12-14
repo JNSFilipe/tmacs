@@ -4485,13 +4485,15 @@ tty_graphics_p (struct frame *f)
 		 Qkitty));
 }
 
-/* Write the N bytes at BUF to the terminal TTY.  */
+/* Write the N bytes at BUF, which are whole graphics commands, to the
+   terminal TTY.  The terminal may receive them after text that Emacs
+   writes later.  */
 static void
-tty_write_bytes (struct tty_display_info *tty, const char *buf, ptrdiff_t n)
+tty_write_graphics (struct tty_display_info *tty, const char *buf,
+		    ptrdiff_t n)
 {
   block_input ();
-  fwrite (buf, 1, n, tty->output);
-  clearerr (tty->output);
+  queue_tty_graphics (tty, buf, n);
   if (tty->termscript)
     fwrite (buf, 1, n, tty->termscript);
   unblock_input ();
@@ -4518,7 +4520,7 @@ tty_send_image (struct frame *f, struct image *img)
 	{
 	  int n = sprintf (buf, "\033_Ga=p,U=1,i=%u,c=%d,r=%d,C=1,q=2\033\\",
 			   img->tty_graphics_id, cols, rows);
-	  tty_write_bytes (tty, buf, n);
+	  tty_write_graphics (tty, buf, n);
 	  img->tty_graphics_cols = cols;
 	  img->tty_graphics_rows = rows;
 	}
@@ -4536,7 +4538,7 @@ tty_send_image (struct frame *f, struct image *img)
 	 id.  */
       int n = sprintf (buf, "\033_Ga=d,d=I,i=%u,q=2\033\\",
 		       img->tty_graphics_id);
-      tty_write_bytes (tty, buf, n);
+      tty_write_graphics (tty, buf, n);
     }
   else
     {
@@ -4552,22 +4554,28 @@ tty_send_image (struct frame *f, struct image *img)
      encoding 3072 bytes of pixels.  */
   ptrdiff_t size = 4 * (ptrdiff_t) width * height;
   enum { CHUNK = 3072 };
-  char encoded[4 * CHUNK / 3];
+  char chunk[sizeof buf + 4 * CHUNK / 3 + 2];
   for (ptrdiff_t start = 0; start < size; start += CHUNK)
     {
       ptrdiff_t len = min (CHUNK, size - start);
       bool more = start + len < size;
       int n = (start == 0
-	       ? sprintf (buf, "\033_Ga=T,U=1,f=32,s=%d,v=%d,i=%u,c=%d,r=%d,"
-			  "C=1,q=2,m=%d;",
-			  width, height, img->tty_graphics_id, cols, rows, more)
-	       : sprintf (buf, "\033_Gm=%d;", more));
-      tty_write_bytes (tty, buf, n);
-      tty_write_bytes (tty, encoded,
-		       base64_encode_1 ((char *) data + start, encoded, len,
-					false, true, false, false));
-      tty_write_bytes (tty, "\033\\", 2);
+	       ? sprintf (chunk, "\033_Ga=t,f=32,s=%d,v=%d,i=%u,q=2,m=%d;",
+			  width, height, img->tty_graphics_id, more)
+	       : sprintf (chunk, "\033_Gm=%d;", more));
+      n += base64_encode_1 ((char *) data + start, chunk + n, len,
+			    false, true, false, false);
+      memcpy (chunk + n, "\033\\", 2);
+      tty_write_graphics (tty, chunk, n + 2);
     }
+
+  /* Place the image only once the terminal has all of it.  The
+     placeholders, which may have reached the terminal first, show the
+     image when a placement for it is made; kitty does not redraw them
+     when the last chunk of an image arrives.  */
+  int n = sprintf (buf, "\033_Ga=p,U=1,i=%u,c=%d,r=%d,C=1,q=2\033\\",
+		   img->tty_graphics_id, cols, rows);
+  tty_write_graphics (tty, buf, n);
 
   img->tty_graphics_generation = tty->graphics_generation;
   img->tty_graphics_cols = cols;
@@ -4603,7 +4611,7 @@ tty_free_image_graphics (struct frame *f, struct image *img)
       char buf[64];
       int n = sprintf (buf, "\033_Ga=d,d=I,i=%u,q=2\033\\",
 		       img->tty_graphics_id);
-      tty_write_bytes (FRAME_TTY (f), buf, n);
+      tty_write_graphics (FRAME_TTY (f), buf, n);
     }
 }
 
