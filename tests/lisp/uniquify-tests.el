@@ -134,16 +134,16 @@
         (project-vc-name "foo1/bar")
         bufs)
     (save-excursion
-      (let ((default-directory (expand-file-name "test/" source-directory)))
-        (should (file-exists-p "../README"))
-        (push (find-file-noselect "../README") bufs)
-        (push (find-file-noselect "other/README") bufs)
+      (let ((default-directory (expand-file-name "tests/" source-directory)))
+        (should (file-exists-p "../README.md"))
+        (push (find-file-noselect "../README.md") bufs)
+        (push (find-file-noselect "other/README.md") bufs)
         (should (equal (mapcar #'buffer-name bufs)
-                       '("README<other>" "README<bar>")))
-        (push (find-file-noselect "foo2/bar/README") bufs)
+                       '("README.md<other>" "README.md<bar>")))
+        (push (find-file-noselect "foo2/bar/README.md") bufs)
         (should (equal (mapcar #'buffer-name bufs)
-                       '("README<foo2/bar>" "README<other>"
-                         "README<foo1/bar>")))
+                       '("README.md<foo2/bar>" "README.md<other>"
+                         "README.md<foo1/bar>")))
         (while bufs
           (kill-buffer (pop bufs)))))))
 
