@@ -581,9 +581,6 @@ background color of the underlying text.  On text terminals, the
 appearance of the text cursor is determined by the terminal, not by
 the @code{cursor} face.
 
-  You can also use X resources to specify attributes of any particular
-face.  @xref{Resources}.
-
   Emacs can display variable-width fonts, but some Emacs commands,
 particularly indentation commands, do not account for variable
 character display widths.  Therefore, we recommend not using

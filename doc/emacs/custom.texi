@@ -9,11 +9,10 @@
   This chapter describes some simple methods to customize the behavior
 of Emacs.
 
-  Apart from the methods described here, see @ref{X Resources} for
-information about using X resources to customize Emacs, and see
-@ref{Keyboard Macros} for information about recording and replaying
-keyboard macros.  Making more far-reaching and open-ended changes
-involves writing Emacs Lisp code; see
+  Apart from the methods described here, see @ref{Keyboard Macros}
+for information about recording and replaying keyboard macros.  Making
+more far-reaching and open-ended changes involves writing Emacs Lisp
+code; see
 @iftex
 @cite{The Emacs Lisp Reference Manual}.
 @end iftex
@@ -3056,12 +3055,7 @@ variable @code{xterm-extra-capabilities} to include the symbol
 @subsection How Emacs Finds Your Init File
 
   Emacs normally finds your init file in a location under your home
-directory@footnote{
-On MS-Windows, there's no single directory considered by all programs
-as ``the home directory'' of the user.  Emacs uses one of the
-pertinent directories as the equivalent of your home directory; see
-@ref{Windows HOME}, for the details.
-}.  @xref{Init File}.
+directory.  @xref{Init File}.
 
   Emacs looks for your init file using the filenames @file{~/.emacs.el},
 @file{~/.emacs}, or @file{~/.emacs.d/init.el} in that order; you can

@@ -68,13 +68,7 @@ arguments.)
 * Initial Options::     Arguments that take effect while starting Emacs.
 * Command Example::     Examples of using command line arguments.
 * Environment::         Environment variables that Emacs uses.
-* Display X::           Changing the default display and using remote login.
-* Font X::              Choosing a font for text, under X.
 * Colors X::            Choosing display colors.
-* Window Size X::       Start-up window size, under X.
-* Borders X::           Internal and outer borders, under X.
-* Title X::             Specifying the initial frame's title.
-* Icons X::             Choosing what sort of icon to use, under X.
 * Misc X::              Other display options.
 @end menu
 
@@ -238,7 +232,7 @@ option implies @samp{--no-window-system}.
 @opindex --display
 @cindex display for Emacs frame
 Use the X Window System and use the display named @var{display} to open
-the initial Emacs frame.  @xref{Display X}, for more details.
+the initial Emacs frame.
 
 @item -nw
 @opindex -nw
@@ -387,7 +381,7 @@ in your initialization file (@pxref{Entering Emacs}).
 @cindex X resources, not loading
 Do not load X resources.  You can also achieve this effect by setting
 the variable @code{inhibit-x-resources} to @code{t} in your
-initialization file (@pxref{Resources}).
+initialization file.
 
 @item -Q
 @opindex -Q
@@ -545,8 +539,6 @@ documentation for more information.
 
 @menu
 * General Variables::   Environment variables that all versions of Emacs use.
-* Misc Variables::      Certain system-specific variables.
-* MS-Windows Registry:: An alternative to the environment on MS-Windows.
 @end menu
 
 @node General Variables
@@ -677,11 +669,6 @@ set this in the ``Regional Settings'' Control Panel on some versions
 of MS-Windows, and in the ``Language and Region'' System Preference on
 macOS.
 
-When running a GUI session on Android, @env{LANG} is set to a fixed
-value, but the language and locale environment is derived from the
-system's ``Languages & Input'' preferences.  @xref{Android
-Environment}.
-
 The value of the @env{LC_CTYPE} category is
 matched against entries in @code{locale-language-names},
 @code{locale-charset-language-names}, and
@@ -777,198 +764,6 @@ defaults to @samp{root}.
 Used to initialize the @code{version-control} variable (@pxref{Backup
 Names}).
 @end table
-
-@node Misc Variables
-@appendixsubsec Miscellaneous Variables
-
-These variables are used only on particular configurations:
-
-@vtable @env
-@item COMSPEC
-On MS-DOS and MS-Windows, the name of the command interpreter to use
-when invoking batch files and commands internal to the shell.  On MS-DOS
-this is also used to make a default value for the @env{SHELL} environment
-variable.
-
-@item NAME
-On MS-DOS, this variable defaults to the value of the @env{USER}
-variable.
-
-@item EMACSTEST
-On MS-DOS, this specifies a file to use to log the operation of the
-internal terminal emulator.  This feature is useful for submitting bug
-reports.
-
-@item EMACSCOLORS
-On MS-DOS, this specifies the screen colors.  It is useful to set them
-this way, since otherwise Emacs would display the default colors
-momentarily when it starts up.
-
-The value of this variable should be the two-character encoding of the
-foreground (the first character) and the background (the second
-character) colors of the default face.  Each character should be the
-hexadecimal code for the desired color on a standard PC text-mode
-display.  For example, to get blue text on a light gray background,
-specify @samp{EMACSCOLORS=17}, since 1 is the code of the blue color and
-7 is the code of the light gray color.
-
-The PC display usually supports only eight background colors.  However,
-Emacs switches the DOS display to a mode where all 16 colors can be used
-for the background, so all four bits of the background color are
-actually used.
-
-@item PRELOAD_WINSOCK
-On MS-Windows, if you set this variable, Emacs will load and initialize
-the network library at startup, instead of waiting until the first
-time it is required.
-
-@item WAYLAND_DISPLAY
-Pgtk Emacs (built with @option{--with-pgtk}) can run on Wayland natively.
-@env{WAYLAND_DISPLAY} specifies the connection to the compositor.
-
-@item emacs_dir
-On MS-Windows, @env{emacs_dir} is a special environment variable, which
-indicates the full path of the directory in which Emacs is installed.
-If Emacs is installed in the standard directory structure, it
-calculates this value automatically.  It is not much use setting this
-variable yourself unless your installation is non-standard, since
-unlike other environment variables, it will be overridden by Emacs at
-startup.  When setting other environment variables, such as
-@env{EMACSLOADPATH}, you may find it useful to use @env{emacs_dir}
-rather than hard-coding an absolute path.  This allows multiple
-versions of Emacs to share the same environment variable settings, and
-it allows you to move the Emacs installation directory, without
-changing any environment or registry settings.
-@end vtable
-
-@node MS-Windows Registry
-@appendixsubsec The MS-Windows System Registry
-@pindex addpm, MS-Windows installation program
-@cindex registry, setting environment variables (MS-Windows)
-
-On MS-Windows, the environment variables @env{emacs_dir},
-@env{EMACSLOADPATH}, @env{EMACSDATA}, @env{EMACSPATH}, @env{EMACSDOC},
-@env{SHELL}, @env{TERM}, @env{HOME}, @env{LANG}, and
-@env{PRELOAD_WINSOCK} can also be set in the @file{HKEY_CURRENT_USER}
-or the @file{HKEY_LOCAL_MACHINE} section of the system registry, under
-the @file{/Software/GNU/Emacs} key.  When Emacs starts, as well as
-checking the environment, it also checks the system registry for those
-variables.
-
-To determine the value of those variables, Emacs goes through the
-following procedure.  First, it checks the environment.  If the
-variable is not found there, Emacs looks for a registry key by the
-name of the variable under @file{/Software/GNU/Emacs}; first in the
-@file{HKEY_CURRENT_USER} section of the registry, and if not found
-there, in the @file{HKEY_LOCAL_MACHINE} section.  Finally, if Emacs
-still cannot determine the values, it uses the compiled-in defaults.
-
-Note that the registry settings have global system-wide effect: they
-will affect all Emacs sessions run on the system.  Thus, if you run
-different Emacs versions, or use both installed and un-installed Emacs
-executables, or build newer versions of Emacs, the settings in the
-registry will cause all of them to use the same directories, which is
-probably not what you want.  For this reason, @emph{we recommend
-against setting these variables in the registry}.  If you have such
-settings in the registry, we recommend that you remove them.
-
-If you run the Emacs MS-Windows installation program
-@command{addpm.exe}, it will update any existing registry settings of
-the @env{emacs_dir}, @env{EMACSLOADPATH}, @env{EMACSDATA},
-@env{EMACSPATH}, @env{EMACSDOC}, @env{SHELL}, and @env{TERM} variables
-to have the values suitable for the installed Emacs version with which
-@command{addpm.exe} came.  Note that @command{addpm.exe} will
-@emph{not} create any registry setting that didn't exist, it will only
-update existing settings, which are most probably inherited from an
-old Emacs installation, so that they are compatible with the newly
-installed Emacs version.  Running @command{addpm.exe} is no longer
-necessary when installing recent versions of Emacs, so we only
-recommend doing that if you are upgrading from an older version, and
-cannot remove these settings from the registry for some reason.
-
-In addition to the environment variables above, you can also add
-settings to the @file{/Software/GNU/Emacs} registry key to specify X
-resources (@pxref{X Resources}).  Most of the settings you can specify
-in your @file{.Xdefaults} file can be set from that registry key.
-
-@node Display X
-@appendixsec Specifying the Display Name
-@cindex display name (X Window System)
-@cindex @env{DISPLAY} environment variable
-
-  The environment variable @env{DISPLAY} tells all X clients,
-including Emacs, where to display their windows.  Its value is set by
-default in ordinary circumstances, when you start an X server and run
-jobs locally.  You can specify the display yourself; one reason to do
-this is if you want to log into another system and run Emacs there,
-and have the window displayed at your local terminal.
-
-  @env{DISPLAY} has the syntax
-@samp{@var{host}:@var{display}.@var{screen}}, where @var{host} is the
-host name of the X Window System server machine, @var{display} is an
-arbitrarily-assigned number that distinguishes your server (X
-terminal) from other servers on the same machine, and @var{screen} is
-a field that allows an X server to control multiple terminal screens.
-The period and the @var{screen} field are optional.  If included,
-@var{screen} is usually zero.
-
-  For example, if your host is named @samp{glasperle} and your server is
-the first (or perhaps the only) server listed in the configuration, your
-@env{DISPLAY} is @samp{glasperle:0.0}.
-
-  You can specify the display name explicitly when you run Emacs, either
-by changing the @env{DISPLAY} variable, or with the option @samp{-d
-@var{display}} or @samp{--display=@var{display}}.  Here is an example:
-
-@smallexample
-emacs --display=glasperle:0 &
-@end smallexample
-
-  You can inhibit the use of the X window system with the @samp{-nw}
-option.  Then Emacs uses its controlling text terminal for display.
-@xref{Initial Options}.
-
-  Sometimes, security arrangements prevent a program on a remote system
-from displaying on your local system.  In this case, trying to run Emacs
-produces messages like this:
-
-@smallexample
-Xlib:  connection to "glasperle:0.0" refused by server
-@end smallexample
-
-@noindent
-You might be able to overcome this problem by using the @command{xhost}
-command on the local system to give permission for access from your
-remote machine.
-
-@node Font X
-@appendixsec Font Specification Options
-@cindex font name (X Window System)
-
-You can use the command line option @samp{-fn @var{font}} (or
-@samp{--font}, which is an alias for @samp{-fn}) to specify a default
-font:
-
-@table @samp
-@item -fn @var{font}
-@opindex -fn
-@itemx --font=@var{font}
-@opindex --font
-@cindex specify default font from the command line
-Use @var{font} as the default font.
-@end table
-
-When passing a font name to Emacs on the command line, you may need to
-quote it, by enclosing it in quotation marks, if it contains
-characters that the shell treats specially (e.g., spaces).  For
-example:
-
-@smallexample
-emacs -fn "DejaVu Sans Mono-12"
-@end smallexample
-
-@xref{Fonts}, for details about font names and other ways to specify
-the default font.
 
 @node Colors X
 @appendixsec Window Color Options
@@ -1092,228 +887,6 @@ emacs -ms coral -cr 'slate blue' &
   The @samp{-fg}, @samp{-bg}, and @samp{-rv} options function on text
 terminals as well as on graphical displays.
 
-@node Window Size X
-@appendixsec Options for Window Size and Position
-@cindex geometry of Emacs window
-@cindex position and size of Emacs frame
-@cindex width and height of Emacs frame
-@cindex specifying fullscreen for Emacs frame
-
-  Here is a list of the command-line options for specifying size and
-position of the initial Emacs frame:
-
-@table @samp
-@item -g @var{width}x@var{height}@r{[@{}+-@r{@}}@var{xoffset}@r{@{}+-@r{@}}@var{yoffset}@r{]]}
-@opindex -g
-@itemx --geometry=@var{width}x@var{height}@r{[@{}+-@r{@}}@var{xoffset}@r{@{}+-@r{@}}@var{yoffset}@r{]]}
-@opindex --geometry
-@cindex geometry, command-line argument
-Specify the size @var{width} and @var{height} (measured in character
-columns and lines), and positions @var{xoffset} and @var{yoffset}
-(measured in pixels).  The @var{width} and @var{height} parameters
-apply to all frames, whereas @var{xoffset} and @var{yoffset} only to
-the initial frame.
-
-@item -fs
-@opindex -fs
-@itemx --fullscreen
-@opindex --fullscreen
-@cindex fullscreen, command-line argument
-Specify that width and height should be that of the screen.  Normally
-no window manager decorations are shown.  (After starting Emacs,
-you can toggle this state using @key{F11}, @code{toggle-frame-fullscreen}.)
-
-@item -mm
-@opindex -mm
-@itemx --maximized
-@opindex --maximized
-@cindex maximized, command-line argument
-Specify that the Emacs frame should be maximized.  This normally
-means that the frame has window manager decorations.
-(After starting Emacs, you can toggle this state using @kbd{M-F10},
-@code{toggle-frame-maximized}.)
-
-@item -fh
-@opindex -fh
-@itemx --fullheight
-@opindex --fullheight
-@cindex fullheight, command-line argument
-Specify that the height should be the height of the screen.
-
-@item -fw
-@opindex -fw
-@itemx --fullwidth
-@opindex --fullwidth
-@cindex fullwidth, command-line argument
-Specify that the width should be the width of the screen.
-@end table
-
-@noindent
-In the @samp{--geometry} option, @code{@r{@{}+-@r{@}}} means either a plus
- sign or a minus sign.  A plus
-sign before @var{xoffset} means it is the distance from the left side of
-the screen; a minus sign means it counts from the right side.  A plus
-sign before @var{yoffset} means it is the distance from the top of the
-screen, and a minus sign there indicates the distance from the bottom.
-The values @var{xoffset} and @var{yoffset} may themselves be positive or
-negative, but that doesn't change their meaning, only their direction.
-
-  Emacs uses the same units as @command{xterm} does to interpret the geometry.
-The @var{width} and @var{height} are measured in characters, so a large font
-creates a larger frame than a small font.  (If you specify a proportional
-font, Emacs uses its maximum bounds width as the width unit.)  The
-@var{xoffset} and @var{yoffset} are measured in pixels.
-
-  You do not have to specify all of the fields in the geometry
-specification.  If you omit both @var{xoffset} and @var{yoffset}, the
-window manager decides where to put the Emacs frame, possibly by
-letting you place it with the mouse.  For example, @samp{164x55}
-specifies a window 164 columns wide, enough for two ordinary width
-windows side by side, and 55 lines tall.
-
-  The default frame width is 80 characters and the default height is
-between 35 and 40 lines, depending on the OS and the window manager.
-You can omit either the width or the height or both.  If you start the
-geometry with an integer, Emacs interprets it as the width.  If you
-start with an @samp{x} followed by an integer, Emacs interprets it as
-the height.  Thus, @samp{81} specifies just the width; @samp{x45}
-specifies just the height.
-
-  If you start the geometry with @samp{+} or @samp{-}, that introduces
-an offset, which means both sizes are omitted.  Thus, @samp{-3}
-specifies the @var{xoffset} only.  (If you give just one offset, it is
-always @var{xoffset}.)  @samp{+3-3} specifies both the @var{xoffset}
-and the @var{yoffset}, placing the frame near the bottom left of the
-screen.
-
-  You can specify a default for any or all of the fields in your X
-resource file (@pxref{Resources}), and then override selected fields
-with a @samp{--geometry} option.
-
-  Since the mode line and the echo area occupy the last 2 lines of the
-frame, the height of the initial text window is 2 less than the height
-specified in your geometry.  In non-X-toolkit versions of Emacs, the
-menu bar also takes one line of the specified number.  But in the X
-toolkit version, the menu bar is additional and does not count against
-the specified height.  The tool bar, if present, is also additional.
-
-  Enabling or disabling the menu bar or tool bar alters the amount of
-space available for ordinary text.  Therefore, if Emacs starts up with
-a tool bar (which is the default), and handles the geometry
-specification assuming there is a tool bar, and then your
-initialization file disables the tool bar, you will end up with a
-frame geometry different from what you asked for.  To get the intended
-size with no tool bar, use an X resource to specify ``no tool bar''
-(@pxref{Table of Resources}); then Emacs will already know there's no
-tool bar when it processes the specified geometry.
-
-  When using one of @samp{--fullscreen}, @samp{--maximized},
-@samp{--fullwidth} or @samp{--fullheight}, some window managers require
-you to set the variable @code{frame-resize-pixelwise} to a non-@code{nil}
-value to make a frame appear truly maximized or full-screen.
-
- Some window managers have options that can make them ignore both
-program-specified and user-specified positions.  If these are set,
-Emacs fails to position the window correctly.
-
-@node Borders X
-@appendixsec Internal and Outer Borders
-@cindex borders (X Window System)
-
-  An Emacs frame has an internal border and an outer border.  The
-internal border is an extra strip of the background color around the
-text portion of the frame.  Emacs itself draws the internal border.  The
-outer border is drawn by X outside the tool and menu bars of the frame.
-There is also an external border which is drawn by the window manager.
-The size of the external border cannot be set from within Emacs.
-
-@table @samp
-@item -ib @var{width}
-@opindex -ib
-@itemx --internal-border=@var{width}
-@opindex --internal-border
-@cindex internal border width, command-line argument
-Specify @var{width} as the width of the internal border (around the
-frame's text area), in pixels.
-
-@item -bw @var{width}
-@opindex -bw
-@itemx --border-width=@var{width}
-@opindex --border-width
-@cindex main border width, command-line argument
-@cindex outer border width, command-line argument
-Specify @var{width} as the width of the outer border, in pixels.
-@end table
-
-  When you specify the size of the frame, that does not count the
-borders.  The frame's position is measured from the outside edge of the
-external border.
-
-  Use the @samp{-ib @var{n}} option to specify an internal border
-@var{n} pixels wide.  The default is 1.  Use @samp{-bw @var{n}} to
-specify the width of the outer border (though the window manager may not
-pay attention to what you specify).  The default width of the outer
-border is 2.
-
-@node Title X
-@appendixsec Frame Titles
-
-  Each Emacs frame always has a title, which appears in window
-decorations and icons as the name of the frame.  The default title is
-of the form @samp{@var{invocation-name}@@@var{machine}} (if there is
-only one frame) or shows the selected window's buffer name (if there
-is more than one frame).
-
-  You can specify a non-default title for the initial Emacs frame with
-a command line option:
-
-@table @samp
-@item -T @var{title}
-@opindex -T
-@itemx --title=@var{title}
-@opindex --title
-@cindex frame title, command-line argument
-Specify @var{title} as the title for the initial Emacs frame.
-@end table
-
-  The @samp{--name} option (@pxref{Resources}) also specifies the title
-for the initial Emacs frame.
-
-@node Icons X
-@appendixsec Icons
-@cindex icons (X Window System)
-@cindex minimizing a frame at startup
-
-@table @samp
-@item -iconic
-@opindex --iconic
-@itemx --iconic
-@cindex start iconified, command-line argument
-Start Emacs in an iconified state.
-
-@item -nbi
-@opindex -nbi
-@itemx --no-bitmap-icon
-@opindex --no-bitmap-icon
-@cindex Emacs icon, a gnu
-Disable the use of the Emacs icon.
-@end table
-
-  Most window managers allow you to iconify (or ``minimize'') an
-Emacs frame, hiding it from sight.  Some window managers replace
-iconified windows with tiny icons, while others remove them
-entirely from sight.  The @samp{-iconic} option tells Emacs to begin
-running in an iconified state, rather than showing a frame right away.
-The text frame doesn't appear until you deiconify (or ``un-minimize'')
-it.
-
-  By default, Emacs uses an icon containing the Emacs logo.  On
-desktop environments such as Gnome, this icon is also displayed in
-other contexts, e.g., when switching into an Emacs frame.  The
-@samp{-nbi} or @samp{--no-bitmap-icon} option tells Emacs to let the
-window manager choose what sort of icon to use---usually just a small
-rectangle containing the frame's title.
-
 @node Misc X
 @appendixsec Other Display Options
 
@@ -1360,6 +933,3 @@ Disable the menu-bar, the tool-bar, the scroll-bars, tool tips, and
 turn off font-lock-mode and the blinking cursor.  This can be useful
 for making a test case that simplifies debugging of display problems.
 @end table
-
-  The @samp{--xrm} option (@pxref{Resources}) specifies additional
-X resource values.

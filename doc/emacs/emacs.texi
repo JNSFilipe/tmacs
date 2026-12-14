@@ -220,12 +220,7 @@ Appendices
                           it also explains that there is no warranty.
 * GNU Free Documentation License:: The license for this documentation.
 * Emacs Invocation::    Hairy startup options.
-* X Resources::         X resources for customizing Emacs.
 * Antinews::            Information about Emacs version 30.
-* Mac OS / GNUstep::     Using Emacs under macOS and GNUstep.
-* Haiku::               Using Emacs on Haiku.
-* Android::             Using Emacs on Android.
-* Microsoft Windows::   Using Emacs on Microsoft Windows and MS-DOS.
 * Manifesto::           What's GNU?  Gnu's Not Unix!
 
 * Glossary::            Terms used in this manual.
@@ -1251,87 +1246,12 @@ Command Line Arguments for Emacs Invocation
 * Initial Options::     Arguments that take effect while starting Emacs.
 * Command Example::     Examples of using command line arguments.
 * Environment::         Environment variables that Emacs uses.
-* Display X::           Changing the default display and using remote login.
-* Font X::              Choosing a font for text, under X.
 * Colors X::            Choosing display colors.
-* Window Size X::       Start-up window size, under X.
-* Borders X::           Internal and outer borders, under X.
-* Title X::             Specifying the initial frame's title.
-* Icons X::             Choosing what sort of icon to use, under X.
 * Misc X::              Other display options.
 
 Environment Variables
 
 * General Variables::   Environment variables that all versions of Emacs use.
-* Misc Variables::      Certain system-specific variables.
-* MS-Windows Registry:: An alternative to the environment on MS-Windows.
-
-X Options and Resources
-
-* Resources::           Using X resources with Emacs (in general).
-* Table of Resources::  Table of specific X resources that affect Emacs.
-* Lucid Resources::     X resources for Lucid menus.
-* Motif Resources::     X resources for Motif and LessTif menus.
-* GTK resources::       Resources for GTK widgets.
-
-GTK resources
-
-* GTK Resource Basics::   Basic usage of GTK+ resources.
-* GTK Widget Names::      How GTK+ widgets are named.
-* GTK Names in Emacs::    GTK+ widgets used by Emacs.
-* GTK styles::            What can be customized in a GTK+ widget.
-
-Emacs and macOS / GNUstep
-
-* Mac / GNUstep Basics::        Basic Emacs usage under GNUstep or macOS.
-* Mac / GNUstep Customization:: Customizations under GNUstep or macOS.
-* Mac / GNUstep Events::        How window system events are handled.
-* GNUstep Support::             Details on status of GNUstep support.
-
-Emacs and Haiku
-
-* Haiku Basics::        Basic Emacs usage and installation under Haiku.
-* Haiku Fonts::         The various options for displaying fonts on Haiku.
-
-Emacs and Android
-
-* What is Android?::            Preamble.
-* Android Startup::             Starting up Emacs on Android.
-* Android File System::         The Android file system.
-* Android Document Providers::  Accessing files from other programs.
-* Android Environment::         Running Emacs under Android.
-* Android Windowing::           The Android window system.
-* Android Fonts::               Font selection under Android.
-* Android Troubleshooting::     Dealing with problems.
-* Android Software::            Getting extra software.
-
-Emacs and Microsoft Windows/MS-DOS
-
-* Windows Startup::     How to start Emacs on Windows.
-* Text and Binary::     Text files use CRLF to terminate lines.
-* Windows Files::       File-name conventions on Windows.
-* ls in Lisp::          Emulation of @code{ls} for Dired.
-* Windows HOME::        Where Emacs looks for your @file{.emacs} and
-                          where it starts up.
-* Windows Keyboard::    Windows-specific keyboard features.
-* Windows Mouse::       Windows-specific mouse features.
-* Windows Processes::   Running subprocesses on Windows.
-* Windows Printing::    How to specify the printer on MS-Windows.
-* Windows Fonts::       Specifying fonts on MS-Windows.
-* Windows Misc::        Miscellaneous Windows features.
-@ifnottex
-* MS-DOS::              Using Emacs on MS-DOS.
-
-Emacs and MS-DOS
-
-* MS-DOS Keyboard::     Keyboard conventions on MS-DOS.
-* MS-DOS Mouse::        Mouse conventions on MS-DOS.
-* MS-DOS Display::      Fonts, frames and display size on MS-DOS.
-* MS-DOS File Names::   File name conventions on MS-DOS.
-* MS-DOS Printing::     Printing specifics on MS-DOS.
-* MS-DOS and MULE::     Support for internationalization on MS-DOS.
-* MS-DOS Processes::    Running subprocesses on MS-DOS.
-@end ifnottex
 
 @end detailmenu
 @end menu
@@ -1390,14 +1310,7 @@ Customizable Self-Documenting Display Editor}, available from
 @url{https://dspace.mit.edu/handle/1721.1/5736}.
 
 This version of the manual is mainly intended for use with GNU Emacs
-installed on GNU and Unix systems.  GNU Emacs can also be used on
-MS-DOS, Microsoft Windows, and Macintosh systems.  The Info file
-version of this manual contains some more information about using
-Emacs on those systems.  Those systems use different file name syntax;
-in addition MS-DOS does not support all GNU Emacs features.
-@xref{Microsoft Windows}, for information about using Emacs on
-Windows.  @xref{Mac OS / GNUstep}, for information about using Emacs
-on Macintosh (and GNUstep).
+installed on GNU and Unix systems.
 @end iftex
 
 @node Distrib
@@ -1684,14 +1597,8 @@ Lisp programming.
 @include doclicense.texi
 
 @include cmdargs.texi
-@include xresources.texi
 
 @include anti.texi
-@include macos.texi
-@include haiku.texi
-@include android.texi
-@c Includes msdos-xtra.
-@include msdos.texi
 @include gnu.texi
 @include glossary.texi
 @ifnottex

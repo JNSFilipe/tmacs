@@ -95,8 +95,7 @@ EMACS_XTRA= \
 	$(srcdir)/emerge-xtra.texi \
 	$(srcdir)/vc-xtra.texi \
 	$(srcdir)/vc1-xtra.texi \
-	$(srcdir)/fortran-xtra.texi \
-	$(srcdir)/msdos-xtra.texi
+	$(srcdir)/fortran-xtra.texi
 
 EMACSSOURCES= \
 	${srcdir}/emacs.texi \
@@ -137,16 +136,11 @@ EMACSSOURCES= \
 	${srcdir}/custom.texi \
 	${srcdir}/trouble.texi \
 	${srcdir}/cmdargs.texi \
-	${srcdir}/xresources.texi \
 	${srcdir}/anti.texi \
-	${srcdir}/macos.texi \
-	$(srcdir)/haiku.texi \
-	${srcdir}/msdos.texi \
 	${srcdir}/gnu.texi \
 	${srcdir}/glossary.texi \
 	${srcdir}/ack.texi \
 	${srcdir}/kmacro.texi \
-	${srcdir}/android.texi \
 	${srcdir}/input.texi \
 	$(EMACS_XTRA)
 

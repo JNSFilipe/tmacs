@@ -30,15 +30,8 @@ frames.  On text terminals, many of these features are unavailable.
 However, it is still possible to create multiple frames on text
 terminals; such frames are displayed one at a time, filling the entire
 terminal screen (@pxref{Text Terminals}).  It is also possible to use
-the mouse on some text terminals (@pxref{Text-Only Mouse}, for doing
-so on GNU and Unix systems; and
-@iftex
-@pxref{MS-DOS Mouse,,,emacs-xtra,Specialized Emacs Features},
-@end iftex
-@ifnottex
-@pxref{MS-DOS Mouse},
-@end ifnottex
-for doing so on MS-DOS).  Menus are supported on all text terminals.
+the mouse on some text terminals (@pxref{Text-Only Mouse}).  Menus
+are supported on all text terminals.
 
 @menu
 * Mouse Commands::      Moving, cutting, and pasting, with the mouse.
@@ -669,8 +662,8 @@ emacs.font: DejaVu Sans Mono-12
 
 @noindent
 You must restart X, or use the @command{xrdb} command, for the X
-resources file to take effect.  @xref{Resources}.  Do not quote
-font names in X resource files.
+resources file to take effect.  Do not quote font names in X
+resource files.
 
 @item
 If you are running Emacs on the GNOME desktop or Haiku, you can tell
@@ -684,8 +677,7 @@ monospace-font-name} and @samp{org.gnome.desktop.interface
 font-name}.)
 
 @item
-Use the command line option @samp{-fn} (or @samp{--font}).  @xref{Font
-X}.
+Use the command line option @samp{-fn} (or @samp{--font}).
 @end itemize
 
   To check what font you're currently using, the @kbd{C-u C-x =}
@@ -1094,10 +1086,6 @@ the initial frame, by customizing the variable
 specify colors and fonts don't affect menus and the menu bar, since
 those are drawn by the toolkit and not directly by Emacs.
 
-  Frame appearance and behavior can also be customized through X
-resources (@pxref{X Resources}); these override the parameters of the
-initial frame specified in your init file.
-
   Note that if you are using the desktop library to save and restore
 your sessions, the frames to be restored are recorded in the desktop
 file, together with their parameters.  When these frames are restored,
@@ -1148,10 +1136,9 @@ convention for X applications).
 
 @vindex scroll-bar-width
 @cindex width of the vertical scroll bar
-  You can also use the X resource @samp{verticalScrollBars} to enable
-or disable the scroll bars (@pxref{Resources}).  To control the scroll
-bar width, change the @code{scroll-bar-width} frame parameter
-(@pxref{Frame Parameters,,, elisp, The Emacs Lisp Reference Manual}).
+  To control the scroll bar width, change the @code{scroll-bar-width}
+frame parameter (@pxref{Frame Parameters,,, elisp, The Emacs Lisp
+Reference Manual}).
 
 @vindex scroll-bar-adjust-thumb-portion
 @cindex overscrolling
@@ -1168,7 +1155,7 @@ when the entire buffer is visible.
   The visual appearance of the scroll bars is controlled by the
 @code{scroll-bar} face.  (Some toolkits, such as GTK+ and MS-Windows,
 ignore this face; the scroll-bar appearance there can only be
-customized system-wide, for GTK+ @pxref{GTK resources}).
+customized system-wide).
 
 @cindex vertical border
   On graphical frames, vertical scroll bars implicitly serve to separate
@@ -1213,10 +1200,9 @@ variable @code{horizontal-scroll-bar-mode}.
 
 @vindex scroll-bar-height
 @cindex height of the horizontal scroll bar
-  You can also use the X resource @samp{horizontalScrollBars} to enable
-or disable horizontal scroll bars (@pxref{Resources}).  To control the
-scroll bar height, change the @code{scroll-bar-height} frame parameter
-(@pxref{Frame Parameters,,, elisp, The Emacs Lisp Reference Manual}).
+  To control the scroll bar height, change the @code{scroll-bar-height}
+frame parameter (@pxref{Frame Parameters,,, elisp, The Emacs Lisp
+Reference Manual}).
 
 @node Window Dividers
 @section Window Dividers
@@ -1344,8 +1330,7 @@ Or you can enable @code{context-menu-mode} and customize the variable
 @kbd{mouse-3}.  @xref{Menu Mouse Clicks}.
 
   @xref{Menu Bar}, for information on how to invoke commands with the
-menu bar.  @xref{X Resources}, for how to customize the menu bar
-menus' visual appearance.
+menu bar.
 
 @node Tool Bars
 @section Tool Bars
@@ -1845,8 +1830,7 @@ Nextstep can also be customized by setting the @code{foreground} and
 @code{tooltip-frame-parameters}.} To disable this, change the variable
 @code{use-system-tooltips} to @code{nil}.  If you do this, or if Emacs
 is built without the appropriate windowing support, most attributes of
-the tooltip text are specified by the @code{tooltip} face, and by X
-resources (@pxref{X Resources}).
+the tooltip text are specified by the @code{tooltip} face.
 
   @dfn{GUD tooltips} are special tooltips that show the values of
 variables when debugging a program with GUD@.  @xref{Debugger
@@ -1951,11 +1935,3 @@ running on your system in order for this to work.  Note that when
 this mode is enabled, you cannot use the mouse to transfer text
 between Emacs and other programs which use GPM@.  This is due to
 limitations in GPM and the Linux kernel.
-
-@iftex
-@xref{MS-DOS Mouse,,,emacs-xtra,Specialized Emacs Features},
-@end iftex
-@ifnottex
-@xref{MS-DOS Mouse},
-@end ifnottex
-for information about mouse support on MS-DOS.
