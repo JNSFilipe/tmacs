@@ -138,7 +138,7 @@ own emulation of \"ls\", by using:
   (require \\='ls-lisp)
 This is used by default on MS Windows, which does not have an \"ls\" program.
 Note that `ls-lisp' does not support as many options as GNU ls, though.
-For more details, see Info node `(emacs)ls in Lisp'."
+For more details, see the `ls-lisp' customization group."
   :group 'dired
   :type '(choice (const :tag
                         "Use --dired only if `ls' supports it" unspecified)

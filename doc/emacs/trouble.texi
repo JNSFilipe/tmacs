@@ -547,9 +547,9 @@ provide more information, test possible fixes, etc.
 @cindex security, reporting issues
 @item
 If you think you may have found a security issue that needs to be
-communicated privately, please contact the GNU Emacs maintainers
-directly.  See the file @file{admin/MAINTAINERS} in the Emacs
-distribution for their contact details.
+communicated privately, please contact the maintainers directly.  For
+tmacs, contact them through
+@url{https://github.com/JNSFilipe/tmacs, its GitHub repository}.
 
 @item
 Finally, if you want to propose specific changes to Emacs, whether to
@@ -1304,7 +1304,7 @@ is trying to fix, and also show people where to find what was changed.
 So you need to be specific about what functions you changed and why.
 For the details about our style and requirements for good commit log
 messages, please see the ``Commit messages'' section of the file
-@file{CONTRIBUTE} in the Emacs source tree.
+@file{CONTRIBUTING.md} in the source tree.
 
 Please also look at the commit log entries of recent commits to see
 what sorts of information to put in, and to learn the style that we
@@ -1428,17 +1428,11 @@ version.  If you start from an older version, your patch may be
 outdated (so that maintainers will have a hard time applying it), or
 changes in Emacs may have made your patch unnecessary.  After you have
 downloaded the repository source, you should read the file
-@file{INSTALL.REPO} for build instructions (they differ to some extent
-from a normal build).
+@file{INSTALL.md} for build instructions.
 
 If you would like to make more extensive contributions, see the
-@file{CONTRIBUTE} file in the Emacs source tree for information on how
-to be an Emacs developer.  That file is distributed as part of the source
-tarball of every released Emacs version, and can also be found on-line
-in the @url{https://git.savannah.gnu.org/cgit/emacs.git/tree/CONTRIBUTE,
-Emacs on-line source repository}.  If you cloned the Emacs repository,
-per the instructions in @url{https://savannah.gnu.org/projects/emacs/},
-you will find this file in the top directory of the source Emacs tree.
+@file{CONTRIBUTING.md} file in the top directory of the source tree for
+information on how to be a developer.
 
 For documentation on Emacs (to understand how to implement your
 desired change), refer to:
