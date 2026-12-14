@@ -39,8 +39,8 @@
 ifeq (help,$(filter help,$(MAKECMDGOALS)))
 help:
 	$(info $.NOTE:  This is a brief summary of some common make targets.)
-	$(info $.For more detailed information, please read the files INSTALL,)
-	$(info $.INSTALL.REPO, Makefile or visit this URL:)
+	$(info $.For more detailed information, please read INSTALL.md,)
+	$(info $.Makefile or visit this URL:)
 	$(info $.https://www.gnu.org/prep/standards/html_node/Standard-Targets.html)
 	$(info $.)
 	$(info $.make all              -- compile and build Emacs)

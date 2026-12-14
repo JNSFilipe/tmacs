@@ -25,7 +25,6 @@
 !.dir-locals.el
 !.gitattributes
 !.gitignore
-!.gitlab-ci.yml
 !.mailmap
 
 # Built by 'autogen.sh'.
@@ -174,7 +173,6 @@ test/**/*.xml
 
 # etags.
 TAGS
-!admin/notes/tags
 
 # GNU global.
 GPATH
@@ -298,9 +296,6 @@ ChangeLog
 
 # Built by 'make install'.
 etc/emacs.tmpdesktop
-
-# Built by 'make-dist'.
-/MANIFEST
 
 # Distribution directories.
 /emacs-[1-9]*/

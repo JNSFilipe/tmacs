@@ -26,7 +26,7 @@
 ## The Emacs repository does not include the configure script (and
 ## associated helpers).  The first time you fetch Emacs from the repo,
 ## run this script to generate the necessary files.
-## For more details, see the file INSTALL.REPO.
+## For more details, see the file INSTALL.md.
 
 ### Code:
 
@@ -147,7 +147,7 @@ if $do_autoconf; then
   if $do_check; then
 
     echo 'Checking whether you have the necessary tools...
-(Read INSTALL.REPO for more details on building Emacs)'
+(Read INSTALL.md for more details on building tmacs)'
 
     missing=
 

@@ -22,7 +22,7 @@ dnl  You should have received a copy of the GNU General Public License
 dnl  along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.
 
 AC_PREREQ([2.65])
-dnl Note this is parsed by (at least) make-dist and lisp/cedet/ede/emacs.el.
+dnl Note this is parsed by (at least) lisp/cedet/ede/emacs.el.
 AC_INIT([GNU Emacs], [32.0.50], [bug-gnu-emacs@gnu.org], [],
   [https://www.gnu.org/software/emacs/])
 
@@ -3541,7 +3541,6 @@ AC_CONFIG_FILES([doc/emacs/Makefile doc/misc/Makefile
 
 SUBDIR_MAKEFILES="lib/Makefile lib-src/Makefile src/Makefile doc/emacs/Makefile doc/misc/Makefile doc/lispintro/Makefile doc/lispref/Makefile lisp/Makefile leim/Makefile"
 
-dnl The test/ directory is missing if './make-dist --no-tests' was used.
 opt_makefile=test/Makefile
 if test -f "$srcdir/$opt_makefile.in"; then
   SUBDIR_MAKEFILES="$SUBDIR_MAKEFILES $opt_makefile"
@@ -3549,13 +3548,6 @@ if test -f "$srcdir/$opt_makefile.in"; then
   dnl ", [], [opt_makefile='$opt_makefile']" and it should work.
   AC_CONFIG_FILES([test/Makefile])
   AC_CONFIG_FILES([test/manual/noverlay/Makefile])
-fi
-opt_makefile=test/infra/Makefile
-if test -f "$srcdir/$opt_makefile.in"; then
-  SUBDIR_MAKEFILES="$SUBDIR_MAKEFILES $opt_makefile"
-  dnl Again, it's best not to use a variable.  Though you can add
-  dnl ", [], [opt_makefile='$opt_makefile']" and it should work.
-  AC_CONFIG_FILES([test/infra/Makefile])
 fi
 
 dnl The admin/ directory used to be excluded from tarfiles.

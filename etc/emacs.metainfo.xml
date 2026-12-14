@@ -70,7 +70,7 @@
    <content_attribute id="sex-themes">moderate</content_attribute>
    <content_attribute id="language-profanity">intense</content_attribute>
 
-   <!-- etc/JOKES -->
+   <!-- etc/spook.lines, M-x doctor -->
    <content_attribute id="language-humor">mild</content_attribute>
    <content_attribute id="sex-nudity">mild</content_attribute>
 
