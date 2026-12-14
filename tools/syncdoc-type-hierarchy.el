@@ -43,7 +43,7 @@
   (expand-file-name "../" (file-name-directory syncdoc-file)))
 
 (defconst syncdoc-lispref-dir
-  (expand-file-name "doc/lispref/" syncdoc-emacs-repo-dir))
+  (expand-file-name "docs/lispref/" syncdoc-emacs-repo-dir))
 
 (defconst syncdoc-all-types
   (let (res)

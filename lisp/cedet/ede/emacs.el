@@ -237,7 +237,7 @@ Knows about how the Emacs source tree is organized."
 		((string-match "elc?" ext)
 		 '("lisp"))
 		((string-match "texi" ext)
-		 '("doc"))
+		 '("docs" "doc"))
 		(t nil)))
 	 )
     (if (not dirs) (cl-call-next-method)

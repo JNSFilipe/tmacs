@@ -38,6 +38,9 @@ tools/charsets/** -whitespace
 tools/unidata/*.txt -whitespace
 tools/coccinelle/*.cocci -whitespace
 
+# This manual shows examples of conflict markers.
+docs/misc/ediff.texi conflict-marker-size=32
+
 # The following text files use encodings incompatible with UTF-8.
 # They should not be treated as text when diffing, as that could
 # cause the output to mix encodings.

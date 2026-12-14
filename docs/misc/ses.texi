@@ -10,11 +10,11 @@
 @syncodeindex ky cp
 @c %**end of header
 @c compile info with
-@c    make -C doc/misc ../../info/ses.info
+@c    make -C docs/misc ../../info/ses.info
 @c or just
-@c    make -C doc/misc ses
+@c    make -C docs/misc ses
 @c compile pdf with
-@c    make -C doc/misc ses.pdf
+@c    make -C docs/misc ses.pdf
 
 
 @copying

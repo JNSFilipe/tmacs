@@ -170,7 +170,7 @@ generate-ja-dic: main-first
 	$(AM_V_at)$(MAKE) compile-targets TARGETS="./leim/ja-dic/ja-dic.elc"
 
 org-manuals: main-first
-	$(AM_V_at)$(MAKE) -C ../doc/misc org.texi modus-themes.texi
+	$(AM_V_at)$(MAKE) -C ../docs/misc org.texi modus-themes.texi
 
 ## Comments on loaddefs generation:
 

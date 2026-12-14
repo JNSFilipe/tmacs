@@ -3532,14 +3532,14 @@ esac
 AC_CONFIG_FILES([Makefile lib/gnulib.mk])
 
 dnl config.status treats $srcdir specially, so I think this is ok...
-AC_CONFIG_FILES([$srcdir/doc/man/emacs.1])
+AC_CONFIG_FILES([$srcdir/docs/man/emacs.1])
 
 AC_CONFIG_FILES([lib/Makefile lib-src/Makefile src/Makefile])
-AC_CONFIG_FILES([doc/emacs/Makefile doc/misc/Makefile
-                               doc/lispintro/Makefile doc/lispref/Makefile
+AC_CONFIG_FILES([docs/emacs/Makefile docs/misc/Makefile
+                               docs/lispintro/Makefile docs/lispref/Makefile
 			       lisp/Makefile leim/Makefile])
 
-SUBDIR_MAKEFILES="lib/Makefile lib-src/Makefile src/Makefile doc/emacs/Makefile doc/misc/Makefile doc/lispintro/Makefile doc/lispref/Makefile lisp/Makefile leim/Makefile"
+SUBDIR_MAKEFILES="lib/Makefile lib-src/Makefile src/Makefile docs/emacs/Makefile docs/misc/Makefile docs/lispintro/Makefile docs/lispref/Makefile lisp/Makefile leim/Makefile"
 
 opt_makefile=tests/Makefile
 if test -f "$srcdir/$opt_makefile.in"; then
@@ -3593,11 +3593,11 @@ fi
 
 dnl Perhaps this would be better named doc-emacs-emacsver.texi?
 dnl See comments for etc-refcards-emacsver.tex.
-dnl Since we get a doc/emacs directory generated anyway, for the Makefile,
+dnl Since we get a docs/emacs directory generated anyway, for the Makefile,
 dnl it is not quite the same.  But we are generating in $srcdir.
-AC_CONFIG_COMMANDS([doc/emacs/emacsver.texi], [
-${MAKE-make} -s --no-print-directory -C doc/emacs doc-emacsver || \
-AC_MSG_ERROR(['doc/emacs/emacsver.texi' could not be made.])
+AC_CONFIG_COMMANDS([docs/emacs/emacsver.texi], [
+${MAKE-make} -s --no-print-directory -C docs/emacs doc-emacsver || \
+AC_MSG_ERROR(['docs/emacs/emacsver.texi' could not be made.])
 ])
 
 dnl If we give this the more natural name, etc/refcards/emacsver.texi,

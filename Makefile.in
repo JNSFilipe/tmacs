@@ -155,7 +155,7 @@ man1dir=$(mandir)/man1
 
 # Where to install and expect the info files describing Emacs.
 infodir=@infodir@
-# Info files not in the doc/misc directory (we get those via make echo-info).
+# Info files not in the docs/misc directory (we get those via make echo-info).
 # These are not gated by DOCLANGS: see MANDATORY_DOC_DIRS below.
 INFO_NONMISC=emacs.info eintr.info elisp.info
 
@@ -172,7 +172,7 @@ srcdir=@srcdir@
 abs_srcdir=@abs_srcdir@
 
 # Where the manpage source files are kept.
-mansrcdir=$(srcdir)/doc/man
+mansrcdir=$(srcdir)/docs/man
 
 # Tell make where to find source files; this is needed for the makefiles.
 VPATH=@srcdir@
@@ -305,7 +305,7 @@ SUBDIR_MAKEFILES = $(patsubst ${srcdir}/%,%,${SUBDIR_MAKEFILES_IN:.in=})
 
 # Non-makefile files created by config.status.
 CONFIG_STATUS_FILES_IN = \
- ${srcdir}/doc/man/emacs.1.in ${srcdir}/src/emacs-module.in.h \
+ ${srcdir}/docs/man/emacs.1.in ${srcdir}/src/emacs-module.in.h \
  ${srcdir}/src/module-env-*.h
 
 # Subdirectories to install, and where they'll go.  lib-src's
@@ -680,7 +680,7 @@ install-info: info
 	   [ -f "$(DESTDIR)${infodir}/dir" ] || \
 	      [ ! -f ${srcdir}/info/dir ] || \
 	      ${INSTALL_DATA} ${srcdir}/info/dir "$(DESTDIR)${infodir}/dir"; \
-	   info_misc="$(foreach lang,$(DOCLANGS),`MAKEFLAGS= $(MAKE) --no-print-directory -s -C doc/misc DOCLANG=$(lang) echo-info`)"; \
+	   info_misc="$(foreach lang,$(DOCLANGS),`MAKEFLAGS= $(MAKE) --no-print-directory -s -C docs/misc DOCLANG=$(lang) echo-info`)"; \
 	   cd ${srcdir}/info ; \
 	   for elt in ${INFO_NONMISC} $${info_misc}; do \
 	      for f in `ls $$elt $$elt-[1-9] $$elt-[1-9][0-9] 2>/dev/null`; do \
@@ -822,7 +822,7 @@ uninstall: uninstall-doc
 	done
 	-rm -rf "$(DESTDIR)${libexecdir}/emacs/${version}"
 	thisdir=`pwd -P`; \
-	(info_misc="$(foreach lang,$(DOCLANGS),`MAKEFLAGS= $(MAKE) --no-print-directory -s -C doc/misc DOCLANG=$(lang) echo-info`)"; \
+	(info_misc="$(foreach lang,$(DOCLANGS),`MAKEFLAGS= $(MAKE) --no-print-directory -s -C docs/misc DOCLANG=$(lang) echo-info`)"; \
 	 if cd "$(DESTDIR)${infodir}"; then \
 	   for elt in ${INFO_NONMISC} $${info_misc}; do \
 	     (cd "$${thisdir}"; \
@@ -877,8 +877,8 @@ endef
 ###      normally don't want to recompile.  For example, the 'mostlyclean'
 ###      target for GCC does not delete 'libgcc.a', because recompiling it
 ###      is rarely necessary and takes a lot of time.
-mostlyclean_dirs = src lib lib-src doc/emacs doc/misc \
-  doc/lispref doc/lispintro tests
+mostlyclean_dirs = src lib lib-src docs/emacs docs/misc \
+  docs/lispref docs/lispintro tests
 
 $(foreach dir,$(mostlyclean_dirs),$(eval $(call submake_template,$(dir),mostlyclean)))
 
@@ -905,7 +905,7 @@ clean: $(clean_dirs:=_clean)
 ### 'bootclean'
 ###      Delete all files that need to be remade for a clean bootstrap.
 top_bootclean=\
-	rm -f config.log ${srcdir}/doc/man/emacs.1
+	rm -f config.log ${srcdir}/docs/man/emacs.1
 
 ### 'distclean'
 ###      Delete all files from the current directory that are created by
@@ -983,10 +983,10 @@ extraclean: maintainer-clean
 # I removed it because it causes `make tags` to build Emacs.
 TAGS tags: lib lib-src # src
 	$(MAKE) -C src tags
-	$(MAKE) -C doc/emacs tags
-	$(MAKE) -C doc/lispintro tags
-	$(MAKE) -C doc/lispref tags
-	$(foreach DOCLANG,$(DOCLANGS),$(MAKE) -C doc/misc DOCLANG=$(DOCLANG) tags;)
+	$(MAKE) -C docs/emacs tags
+	$(MAKE) -C docs/lispintro tags
+	$(MAKE) -C docs/lispref tags
+	$(foreach DOCLANG,$(DOCLANGS),$(MAKE) -C docs/misc DOCLANG=$(DOCLANG) tags;)
 
 CHECK_TARGETS = check check-maybe check-expensive check-all check-byte-compile
 .PHONY: $(CHECK_TARGETS)
@@ -1008,7 +1008,7 @@ DOCS = $(DVIS) $(HTMLS) $(INFOS) $(PDFS) $(PSS)
 
 define MAKE_DOC_FOR_DOCLANG
 $(1)-DOCLANG-$(2): $(1)-common
-	$$(MAKE) -C doc/$$(subst -, DOCLANG=$(2) ,$(1))
+	$$(MAKE) -C docs/$$(subst -, DOCLANG=$(2) ,$(1))
 
 endef
 ## Directories whose manuals are always built in the default language,
@@ -1017,16 +1017,16 @@ endef
 ## important enough part of Emacs to be available regardless of the
 ## language preferences of the user who builds the manuals.
 MANDATORY_DOC_DIRS = emacs lispintro lispref
-## Languages from DOCLANGS to build the manuals in doc/$(1) for: the
+## Languages from DOCLANGS to build the manuals in docs/$(1) for: the
 ## default language (when in DOCLANGS, or always for the directories
 ## above), plus every other language in DOCLANGS that has translations
-## for this directory (doc/translations/<lang>/$(1)).  Directories
+## for this directory (docs/translations/<lang>/$(1)).  Directories
 ## without translations for a language must not run a sub-make for it:
 ## the doc Makefiles of untranslated directories ignore DOCLANG, so
 ## such a sub-make would just repeat the default-language build, and
 ## two sub-makes producing the same outputs race under "make -j" (e.g.
 ## "cp: cannot create regular file ...: File exists").
-FILTER_DOCLANGS = $(if $(filter $(1),$(MANDATORY_DOC_DIRS)),default,$(filter $(DOCLANGS),default)) $(foreach lang,$(filter-out default,$(DOCLANGS)),$(if $(wildcard ${srcdir}/doc/translations/$(lang)/$(1)),$(lang)))
+FILTER_DOCLANGS = $(if $(filter $(1),$(MANDATORY_DOC_DIRS)),default,$(filter $(DOCLANGS),default)) $(foreach lang,$(filter-out default,$(DOCLANGS)),$(if $(wildcard ${srcdir}/docs/translations/$(lang)/$(1)),$(lang)))
 # $(1) = doc target (e.g. lispintro-info), $(2) = languages to build
 define MAKE_DOC
 # Define a target to which dependencies common to all of the doc files
@@ -1049,7 +1049,7 @@ info: $(INFOS) info-dir
 pdf: $(PDFS)
 ps: $(PSS)
 
-# This dependency is due to those doc/misc/ manuals that use .org sources.
+# This dependency is due to those docs/misc/ manuals that use .org sources.
 # Depending on src is sufficient, but ends up being slow, since the
 # uncompiled lisp/org/*.el files are used to build the .texi files
 # (which can be slow even with the elc files).
@@ -1061,14 +1061,14 @@ misc-dvi-common misc-html-common misc-pdf-common misc-ps-common: src
 info-dir: ${srcdir}/info/dir
 
 define set_texi_misc
-texi_misc_$(1) = $$(shell MAKEFLAGS= $${MAKE} --no-print-directory -s -C doc/misc DOCLANG=$(1) echo-sources)
+texi_misc_$(1) = $$(shell MAKEFLAGS= $${MAKE} --no-print-directory -s -C docs/misc DOCLANG=$(1) echo-sources)
 
 endef
 
 $(foreach lang,$(DOCLANGS),$(eval $(call set_texi_misc,$(lang))))
 
 ## For the default language, depend on the actual sources reported by
-## doc/misc (echo-sources): .org files for the org-based manuals and
+## docs/misc (echo-sources): .org files for the org-based manuals and
 ## .texi files for the rest.  Deriving foo.texi names from INFO_COMMON
 ## would break in a fresh checkout, because the .texi files of the
 ## org-based manuals (e.g. modus-themes.texi) are generated and there
@@ -1076,23 +1076,23 @@ $(foreach lang,$(DOCLANGS),$(eval $(call set_texi_misc,$(lang))))
 ## entries from both formats.  The first three are not gated by
 ## DOCLANGS, because MANDATORY_DOC_DIRS always builds them.
 srcdir_doc_info_dir_inputs := \
-  ${srcdir}/doc/emacs/emacs.texi \
-  ${srcdir}/doc/lispintro/emacs-lisp-intro.texi \
-  ${srcdir}/doc/lispref/elisp.texi \
-  $(addprefix ${srcdir}/doc/misc/,${texi_misc_default})
+  ${srcdir}/docs/emacs/emacs.texi \
+  ${srcdir}/docs/lispintro/emacs-lisp-intro.texi \
+  ${srcdir}/docs/lispref/elisp.texi \
+  $(addprefix ${srcdir}/docs/misc/,${texi_misc_default})
 TRANSLATED_DIRS:=misc
 # $(1) = dir
 # $(2) = lang
 define GET_DOC_SRC
--include ${srcdir}/doc/translations/$(2)/$(1)/info_common.mk
+-include ${srcdir}/docs/translations/$(2)/$(1)/info_common.mk
 INFO_COMMON:=$$(subst ccmode,cc-mode,$$(INFO_COMMON))
-srcdir_doc_info_dir_inputs:=$$(srcdir_doc_info_dir_inputs) $$(patsubst %,${srcdir}/doc/translations/$(2)/$(1)/%-$(2).texi,$$(INFO_COMMON))
+srcdir_doc_info_dir_inputs:=$$(srcdir_doc_info_dir_inputs) $$(patsubst %,${srcdir}/docs/translations/$(2)/$(1)/%-$(2).texi,$$(INFO_COMMON))
 endef
 $(foreach dir,$(TRANSLATED_DIRS),$(foreach lang,$(filter-out default,$(DOCLANGS)),$(eval $(call GET_DOC_SRC,$(dir),$(lang)))))
 
 info_dir_inputs = \
   ../build-aux/dir_top \
-  $(subst ${srcdir}/doc/,,${srcdir_doc_info_dir_inputs})
+  $(subst ${srcdir}/docs/,,${srcdir_doc_info_dir_inputs})
 info_dir_deps = \
   ${srcdir}/build-aux/make-info-dir \
   ${srcdir}/build-aux/dir_top \
@@ -1106,7 +1106,7 @@ info_dir_deps = \
 ## slow down parallelization.
 ${srcdir}/info/dir: ${info_dir_deps}
 	$(AM_V_GEN)${MKDIR_P} ${srcdir}/info
-	$(AM_V_at)(cd ${srcdir}/doc && \
+	$(AM_V_at)(cd ${srcdir}/docs && \
 	 AWK='${AWK}' ../build-aux/make-info-dir ${info_dir_inputs} \
 	) >$@.tmp && mv $@.tmp $@
 
@@ -1123,7 +1123,7 @@ INSTALL_DOC = $(INSTALL_DVI) $(INSTALL_HTML) $(INSTALL_PDF) $(INSTALL_PS)
 ## Install non .info forms of the documentation.
 ## TODO add etc/refcards.
 $(INSTALL_DOC):
-	$(MAKE) -C doc/$(subst -, install-,$(subst install-,,$@))
+	$(MAKE) -C docs/$(subst -, install-,$(subst install-,,$@))
 
 .PHONY: $(INSTALL_DOC) install-doc
 .PHONY: install-dvi install-html install-pdf install-ps
@@ -1146,7 +1146,7 @@ UNINSTALL_PS = uninstall-emacs-ps uninstall-lispref-ps \
 UNINSTALL_DOC = $(UNINSTALL_DVI) $(UNINSTALL_HTML) $(UNINSTALL_PDF) $(UNINSTALL_PS)
 
 $(UNINSTALL_DOC):
-	$(MAKE) -C doc/$(subst -, uninstall-,$(subst uninstall-,,$@))
+	$(MAKE) -C docs/$(subst -, uninstall-,$(subst uninstall-,,$@))
 
 .PHONY: $(UNINSTALL_DOC) uninstall-doc
 .PHONY: uninstall-dvi uninstall-html uninstall-pdf uninstall-ps

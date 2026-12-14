@@ -50,10 +50,10 @@
         (functions-in-manual
          (with-temp-buffer
            (insert-file-contents (expand-file-name
-                                  "doc/lispref/parsing.texi"
+                                  "docs/lispref/parsing.texi"
                                   source-directory))
            (insert-file-contents (expand-file-name
-                                  "doc/lispref/modes.texi"
+                                  "docs/lispref/modes.texi"
                                   source-directory))
            (cl-sort
             (save-excursion

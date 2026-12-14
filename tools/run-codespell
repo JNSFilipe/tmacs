@@ -42,9 +42,9 @@ emacs_run_codespell ()
     git ls-files |\
         grep --line-buffered -v -E -e "^(lib|m4)/.*|\
 ^tools/(charsets|codespell|unidata)/.*|\
-^doc/lispref/spellfile$|\
-^doc/misc/texinfo.tex$|\
-^doc/translations/.*|\
+^docs/lispref/spellfile$|\
+^docs/misc/texinfo.tex$|\
+^docs/translations/.*|\
 ^etc/(AUTHORS|HELLO|publicsuffix.txt)$|\
 ^etc/refcards/(cs|de|fr|pl|pt|sk)-.+.tex$|\
 ^etc/tutorials/TUTORIAL\..+|\
