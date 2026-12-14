@@ -30,9 +30,7 @@ terminal and the screen.
 * Terminal Input::      Accessing and recording terminal input.
 * Terminal Output::     Controlling and recording terminal output.
 * Sound Output::        Playing sounds on the computer's speaker.
-* X11 Keysyms::         Operating on key symbols for X Windows.
 * Batch Mode::          Running Emacs without terminal interaction.
-* Session Management::  Saving and restoring state with X Session Management.
 * Desktop Notifications:: Desktop notifications.
 * System Taskbar::      Controlling system GUI taskbar features.
 * System Sleep::        Block system sleep and process sleep events.
@@ -274,11 +272,6 @@ If a daemon was requested, it calls @code{server-start}.
 (On POSIX systems, if a background daemon was requested, it then
 detaches from the controlling terminal.)  @xref{Emacs
 Server,,, emacs, The GNU Emacs Manual}.
-
-@item
-If started by the X session manager, it calls
-@code{emacs-session-restore} passing it as argument the ID of the
-previous session.  @xref{Session Management}.
 
 @c End of command-line.
 
@@ -2797,61 +2790,6 @@ A list of functions to be called before playing a sound.  Each function
 is called with one argument, a property list that describes the sound.
 @end defvar
 
-@node X11 Keysyms
-@section Operating on X11 Keysyms
-@cindex X11 keysyms
-
-To define system-specific X11 keysyms, set the variable
-@code{system-key-alist}.
-
-@defvar system-key-alist
-This variable's value should be an alist with one element for each
-system-specific keysym.  Each element has the form @code{(@var{code}
-. @var{symbol})}, where @var{code} is the numeric keysym code (not
-including the vendor-specific bit,
-@ifnottex
-@minus{}2**28),
-@end ifnottex
-@tex
-$-2^{28}$),
-@end tex
-and @var{symbol} is the name for the function key.
-
-For example @code{(168 . mute-acute)} defines a system-specific key (used
-by HP X servers) whose numeric code is
-@ifnottex
-@minus{}2**28
-@end ifnottex
-@tex
-$-2^{28}$
-@end tex
-+ 168.
-
-It is not crucial to exclude from the alist the keysyms of other X
-servers; those do no harm, as long as they don't conflict with the ones
-used by the X server actually in use.
-
-The variable is always local to the current terminal, and cannot be
-buffer-local.  @xref{Multiple Terminals}.
-@end defvar
-
-You can specify which keysyms Emacs should use for the Control, Meta,
-Alt, Hyper, and Super modifiers by setting these variables:
-
-@defvar x-ctrl-keysym
-@defvarx x-alt-keysym
-@defvarx x-meta-keysym
-@defvarx x-hyper-keysym
-@defvarx x-super-keysym
-The name of the keysym that should stand for the Control modifier
-(respectively, for Alt, Meta, Hyper, and Super).  For example, here is
-how to swap the Meta and Alt modifiers within Emacs:
-@lisp
-(setq x-alt-keysym 'meta)
-(setq x-meta-keysym 'alt)
-@end lisp
-@end defvar
-
 @node Batch Mode
 @section Batch Mode
 @cindex batch mode
@@ -2918,62 +2856,6 @@ In batch mode, Emacs will enlarge the value of the
 should adjust the limit back down again, because this means that less
 garbage collection will be performed by default (and more memory
 consumed).
-
-@node Session Management
-@section Session Management
-@cindex session manager
-
-Emacs supports the X Session Management Protocol, which is used to
-suspend and restart applications.  In the X Window System, a program
-called the @dfn{session manager} is responsible for keeping track of
-the applications that are running.  When the X server shuts down, the
-session manager asks applications to save their state, and delays the
-actual shutdown until they respond.  An application can also cancel
-the shutdown.
-
-When the session manager restarts a suspended session, it directs
-these applications to individually reload their saved state.  It does
-this by specifying a special command-line argument that says what
-saved session to restore.  For Emacs, this argument is @samp{--smid
-@var{session}}.
-
-@defvar emacs-save-session-functions
-@cindex session file
-Emacs supports saving state via a hook called
-@code{emacs-save-session-functions}.  Emacs runs this hook when the
-session manager tells it that the window system is shutting down.  The
-functions are called with no arguments, and with the current buffer
-set to a temporary buffer.  Each function can use @code{insert} to add
-Lisp code to this buffer.  At the end, Emacs saves the buffer in a
-file, called the @dfn{session file}.
-
-@findex emacs-session-restore
-Subsequently, when the session manager restarts Emacs, it loads the
-session file automatically (@pxref{Loading}).  This is performed by a
-function named @code{emacs-session-restore}, which is called during
-startup.  @xref{Startup Summary}.
-
-If a function in @code{emacs-save-session-functions} returns
-non-@code{nil}, Emacs tells the session manager to cancel the
-shutdown.
-@end defvar
-
-Here is an example that just inserts some text into @file{*scratch*} when
-Emacs is restarted by the session manager.
-
-@example
-@group
-(add-hook 'emacs-save-session-functions 'save-yourself-test)
-@end group
-
-@group
-(defun save-yourself-test ()
-  (insert
-   (format "%S" '(with-current-buffer "*scratch*"
-                   (insert "I am restored"))))
-  nil)
-@end group
-@end example
 
 @node Desktop Notifications
 @section Desktop Notifications
@@ -3397,8 +3279,7 @@ It returns a number identifying the notification, which may be
 supplied as the @code{:replaces-id} parameter to a later call to this
 function.
 
-If Emacs is not afforded the permission to display notifications
-(@pxref{Android Environment,,, emacs, The GNU Emacs Manual}) under
+If Emacs is not afforded the permission to display notifications under
 Android 13 and later, any notifications sent will be silently
 disregarded.
 @end defun

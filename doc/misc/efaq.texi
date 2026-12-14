@@ -1884,7 +1884,6 @@ is better to write ``Emacs and XEmacs.''
 * Matching parentheses::
 * Hiding #ifdef lines::
 * Repeating commands::
-* Valid X resources::
 * Evaluating Emacs Lisp code::
 * Changing the length of a Tab::
 * Inserting text at the beginning of each line::
@@ -2783,18 +2782,6 @@ type @kbd{C-x e}.  @xref{Keyboard Macros,,, emacs, The GNU Emacs Manual}.
 If you're really desperate for the @code{.} command in @code{vi} that
 redoes the last insertion/deletion, use VIPER, a @code{vi} emulation
 mode which comes with Emacs, and which appears to support it.
-
-@node Valid X resources
-@section What are the valid X resource settings (i.e., stuff in .Xdefaults)?
-@cindex Resources, X
-@cindex X resources
-@cindex Setting X resources
-
-@xref{X Resources,,, emacs, The GNU Emacs Manual}.
-
-You can also use a resource editor, such as editres (for X11R5 and
-onwards), to look at the resource names for the menu bar, assuming Emacs
-was compiled with the X toolkit.
 
 @node Evaluating Emacs Lisp code
 @section How do I execute (``evaluate'') a piece of Emacs Lisp code?
@@ -3959,12 +3946,6 @@ and any Emacs Info files that might be in @file{/usr/local/share/info/}.
 @cindex macOS, Emacs for
 Emacs supports macOS natively.  See the file @file{nextstep/INSTALL}
 in the distribution.
-
-@cindex FAQ for Emacs on MS-Windows
-@cindex Emacs for MS-Windows
-@cindex Microsoft Windows, Emacs for
-There is a separate FAQ for Emacs on MS-Windows,
-@pxref{Top,,,efaq-w32,FAQ for Emacs on MS Windows}.
 
 @cindex GNUstep, Emacs for
 Emacs supports GNUstep natively.  See the file @file{nextstep/INSTALL}
