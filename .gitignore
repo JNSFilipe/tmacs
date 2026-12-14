@@ -23,6 +23,7 @@
 !.clang-format
 !.clangd
 !.dir-locals.el
+!.github
 !.gitattributes
 !.gitignore
 !.mailmap

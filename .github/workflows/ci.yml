@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      # Tests check this to skip what cannot work in CI.
+      EMACS_EMBA_CI: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential autoconf automake texinfo pkg-config \
+            libncurses-dev libgnutls28-dev libxml2-dev zlib1g-dev \
+            libgmp-dev libpng-dev libjpeg-dev libgif-dev libtiff-dev \
+            libwebp-dev libsqlite3-dev libtree-sitter-dev
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install autoconf automake texinfo pkg-config gnutls \
+            jpeg libpng giflib libtiff webp tree-sitter
+          echo "CPPFLAGS=-I$(brew --prefix)/include" >> "$GITHUB_ENV"
+          echo "LDFLAGS=-L$(brew --prefix)/lib" >> "$GITHUB_ENV"
+          echo "$(brew --prefix texinfo)/bin" >> "$GITHUB_PATH"
+
+      - name: Configure
+        run: |
+          ./autogen.sh
+          ./configure --with-gnutls=ifavailable
+
+      - name: Build
+        run: make -j"$(getconf _NPROCESSORS_ONLN)"
+
+      - name: Smoke test
+        run: |
+          src/emacs --batch --eval '(princ (format "%s\n" (emacs-version)))'
+          src/emacs --batch --eval '(kill-emacs (if (zlib-available-p) 0 1))'
+
+      - name: Test
+        run: make -k -j"$(getconf _NPROCESSORS_ONLN)" check
+
+      - name: Upload test logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-logs-${{ matrix.os }}
+          path: tests/**/*.log
+          if-no-files-found: ignore
