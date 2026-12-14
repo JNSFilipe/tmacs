@@ -1368,7 +1368,7 @@ extern bool face_change;
    3 bits for it, so we cannot use there values larger than 7.
 
    The order of members must be in sync with the 8th element of the
-   member of unidata-prop-alist (in admin/unidata/unidata-gen.el) for
+   member of unidata-prop-alist (in tools/unidata/unidata-gen.el) for
    Unicode character property `bidi-class'.  */
 typedef enum {
   UNKNOWN_BT = 0,
@@ -1400,7 +1400,7 @@ typedef enum {
 /* Data type for describing the Bidi Paired Bracket Type of a character.
 
    The order of members must be in sync with the 8th element of the
-   member of unidata-prop-alist (in admin/unidata/unidata-gen.el) for
+   member of unidata-prop-alist (in tools/unidata/unidata-gen.el) for
    Unicode character property `bracket-type'.  */
 typedef enum {
   BIDI_BRACKET_NONE = 1,

@@ -325,13 +325,13 @@ LIBES = $(LIBS) $(LIBSOUND) $(LIBIMAGE) \
    $(NOTIFY_LIBS) $(LIB_MATH) $(LIBZ) $(LIBMODULES) $(LIBSYSTEMD_LIBS) \
    $(LIBGMP) $(LIBGCCJIT_LIBS) $(TREE_SITTER_LIBS) $(SQLITE3_LIBS)
 
-## FORCE it so that admin/unidata can decide whether this file is
+## FORCE it so that tools/unidata can decide whether this file is
 ## up-to-date.  Although since charprop depends on bootstrap-emacs,
 ## and emacs depends on charprop, in practice this rule was always run
 ## anyway.
 $(lispsource)/international/charprop.el: \
   FORCE | bootstrap-emacs$(EXEEXT) $(bootstrap_pdmp)
-	$(MAKE) -C ../admin/unidata all EMACS="../$(bootstrap_exe)"
+	$(MAKE) -C ../tools/unidata all EMACS="../$(bootstrap_exe)"
 
 ## We require charprop.el to exist before ucs-normalize.el is
 ## byte-compiled, because ucs-normalize.el needs to load 2 uni-*.el files.
@@ -340,19 +340,19 @@ $(lispsource)/international/ucs-normalize.elc: | \
 
 lispintdir = ${lispsource}/international
 ${lispintdir}/cp51932.el ${lispintdir}/eucjp-ms.el: FORCE
-	${MAKE} -C ../admin/charsets $(notdir $@)
+	${MAKE} -C ../tools/charsets $(notdir $@)
 
-charsets = ${top_srcdir}/admin/charsets/charsets.stamp
+charsets = ${top_srcdir}/tools/charsets/charsets.stamp
 ${charsets}: FORCE
-	$(MAKE) -C ../admin/charsets all
+	$(MAKE) -C ../tools/charsets all
 
 charscript = ${lispintdir}/charscript.el
 ${charscript}: FORCE
-	$(MAKE) -C ../admin/unidata $(notdir $@)
+	$(MAKE) -C ../tools/unidata $(notdir $@)
 
 emoji-zwj = ${lispintdir}/emoji-zwj.el
 ${emoji-zwj}: FORCE
-	$(MAKE) -C ../admin/unidata $(notdir $@)
+	$(MAKE) -C ../tools/unidata $(notdir $@)
 
 ${lispintdir}/characters.elc: ${charscript:.el=.elc} ${emoji-zwj:.el=.elc}
 

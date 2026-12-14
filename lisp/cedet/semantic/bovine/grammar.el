@@ -508,9 +508,9 @@ Menu items are appended to the common grammar menu.")
 ;;; Commentary:
 ;;
 ;; This file was generated from "
-		(if (string-match "\\(admin/grammars/.*\\.by\\)\\'" infile)
+		(if (string-match "\\(tools/grammars/.*\\.by\\)\\'" infile)
 		    (match-string 1 infile)
-		  (concat "admin/grammars/"
+		  (concat "tools/grammars/"
 			  (if (string-equal lang "scm") "scheme" lang) ".by"))
 ".
 

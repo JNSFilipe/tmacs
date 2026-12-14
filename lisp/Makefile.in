@@ -183,7 +183,7 @@ org-manuals: main-first
 #
 # FIXME: Is the following true any more?
 #
-# We'd really like to add "make -C ../admin/unidata all" to gen-lisp,
+# We'd really like to add "make -C ../tools/unidata all" to gen-lisp,
 # but it causes a race condition in parallel builds because ../src
 # also runs that rule.  Given the limitations of recursive make, the
 # only way to fix that would be to remove unidata from ../src rules,
@@ -399,7 +399,7 @@ compile-clean:
 
 .PHONY: gen-lisp leim semantic
 
-## make -C ../admin/unidata all should be here, but that would race
+## make -C ../tools/unidata all should be here, but that would race
 ## with ../src.  See comments above for loaddefs.
 gen-lisp: leim semantic
 
@@ -409,7 +409,7 @@ leim: $(lisp)/international/titdic-cnv.elc
 	$(MAKE) -C ../leim all EMACS="$(EMACS)"
 
 semantic:
-	$(MAKE) -C ../admin/grammars all EMACS="$(EMACS:.%=../.%)"
+	$(MAKE) -C ../tools/grammars all EMACS="$(EMACS:.%=../.%)"
 
 # Compile all Lisp files, but don't recompile those that are up to
 # date.  Some .el files don't get compiled because they set the

@@ -38,10 +38,10 @@ InfoPlist.strings
 Makefile
 makefile
 !etc/refcards/Makefile
-!test/lisp/progmodes/flymake-resources/Makefile
-!test/manual/etags/Makefile
-!test/manual/etags/make-src/Makefile
-!test/manual/indent/Makefile
+!tests/lisp/progmodes/flymake-resources/Makefile
+!tests/manual/etags/Makefile
+!tests/manual/etags/make-src/Makefile
+!tests/manual/indent/Makefile
 /*.cache
 /confdefs.h
 /config.status
@@ -160,15 +160,15 @@ src/*.map
 vgcore.*[0-9]
 
 # Tests.
-test/manual/biditest.txt
-test/manual/etags/srclist
-test/manual/etags/regexfile
-test/manual/etags/ETAGS
-test/manual/etags/CTAGS
-test/manual/etags/CTAGS*.sorted
-test/manual/indent/*.new
-test/lisp/gnus/mml-sec-resources/random_seed
-test/lisp/play/fortune-resources/fortunes.dat
+tests/manual/biditest.txt
+tests/manual/etags/srclist
+tests/manual/etags/regexfile
+tests/manual/etags/ETAGS
+tests/manual/etags/CTAGS
+tests/manual/etags/CTAGS*.sorted
+tests/manual/indent/*.new
+tests/lisp/gnus/mml-sec-resources/random_seed
+tests/lisp/play/fortune-resources/fortunes.dat
 test/**/*.xml
 
 # etags.
@@ -216,8 +216,8 @@ src/dmpstruct.h
 src/*.pdmp
 
 # Character-set info.
-admin/charsets/jisx2131-filter
-admin/unidata/unidata.txt
+tools/charsets/jisx2131-filter
+tools/unidata/unidata.txt
 etc/charsets/*.map
 lisp/international/charprop.el
 lisp/international/charscript.el
@@ -325,7 +325,5 @@ lib-src/seccomp-filter-exec.bpf
 lib-src/seccomp-filter-exec.pfc
 
 
-# Ignore directory made by admin/make-manuals.
-/manual/
 
-/test/gmp.h
+/tests/gmp.h

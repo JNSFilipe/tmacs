@@ -40,4 +40,4 @@ Examples:
 (2) Source of mapping files
 
 All mapping files are generated automatically from files in the
-admin/charsets directory in the Emacs source.
+tools/charsets directory in the Emacs source.

@@ -244,7 +244,7 @@ Please report any problems with this script to bug-gnu-emacs@gnu.org .'
 
   # In build-aux save config.guess, config.sub and install-sh
   # in case autoreconf overwrites them, as we rely on the copies
-  # in Git, which are updated by admin/merge-gnulib.
+  # in Git, which are updated by tools/merge-gnulib.
   for file in config.guess config.sub install-sh; do
     cp -p build-aux/$file build-aux/$file.tmp || exit
   done

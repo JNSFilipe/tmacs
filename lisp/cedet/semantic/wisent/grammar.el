@@ -503,7 +503,7 @@ Menu items are appended to the common grammar menu.")
 	  (insert wisent-make-parsers--emacs-license)
 	  (insert "\n\n;;; Commentary:
 ;;
-;; This file was generated from admin/grammars/"
+;; This file was generated from tools/grammars/"
 		  (file-name-nondirectory infile) ".")
 	  (when additional-license
 	    (insert "\n" additional-license))

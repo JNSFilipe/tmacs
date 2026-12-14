@@ -523,7 +523,7 @@ char_surrogate_p (int c)
 /* Data type for Unicode general category.
 
    The order of members must be in sync with the 8th element of the
-   member of unidata-prop-alist (in admin/unidata/unidata-gen.el) for
+   member of unidata-prop-alist (in tools/unidata/unidata-gen.el) for
    Unicode character property `general-category'.  */
 
 typedef enum {

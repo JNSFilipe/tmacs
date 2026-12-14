@@ -67,8 +67,8 @@ To add a new module function, proceed as follows:
 4. Assign the new field in the initialize_environment function.
 
 5. Add a test function that calls your new function to
-   test/data/emacs-module/mod-test.c.  Add a unit test that invokes
-   your new test function to test/src/emacs-module-tests.el.
+   tests/data/emacs-module/mod-test.c.  Add a unit test that invokes
+   your new test function to tests/src/emacs-module-tests.el.
 
 6. Document your new function in the manual and in etc/NEWS.
 */

@@ -839,7 +839,7 @@ The result should not exceed the screen width."
     (string-to-number str (cadr (assq calculator-input-radix
                                       '((bin 2) (oct 8) (hex 16)))))
     ;; parse numbers similarly to calculators
-    ;; (see tests in test/lisp/calculator-tests.el)
+    ;; (see tests in tests/lisp/calculator-tests.el)
     (let ((str (replace-regexp-in-string "\\.\\([^0-9].*\\)?$" ".0\\1" str)))
       (float (string-to-number str)))))
 

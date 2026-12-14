@@ -1,0 +1,51 @@
+Tools for building and maintaining tmacs
+========================================
+
+Some of these are run by the build; the rest are run by hand while
+developing.
+
+Used by the build
+-----------------
+
+charsets/   Generates the charset maps in etc/charsets from the
+            mapping tables in charsets/mapfiles.
+
+unidata/    Generates the Unicode property tables in lisp/international
+            (uni-*.el, charscript.el, emoji data, IDNA mapping) from the
+            Unicode Character Database files kept here.
+
+grammars/   Wisent and Bovine grammars from which the CEDET parsers in
+            lisp/cedet are generated.
+
+Updating generated and imported files
+-------------------------------------
+
+update_autogen     Regenerates the versioned loaddefs-like files in lisp/
+                   (and optionally ldefs-boot.el).  Uses emacs-shell-lib.
+
+merge-gnulib       Imports the gnulib modules listed in the script into
+                   lib/ and m4/.
+
+merge-pkg-config   Updates m4/pkg.m4 from pkg-config.
+
+syncdoc-type-hierarchy.el
+                   Regenerates the Lisp type hierarchy tables in the
+                   Elisp manual.
+
+tree-sitter/       Scripts for building tree-sitter grammars and checking
+                   which grammar versions the tree-sitter modes work with.
+
+Checking the sources
+--------------------
+
+run-codespell      Runs codespell over the sources, with the word lists
+                   and exclusions in codespell/.
+
+check-doc-strings  Compares doc strings with the Elisp manual.
+
+cus-test.el        Checks defcustom declarations; used by the tests in
+                   tests/misc.
+
+last-chance.el     Finds symbols that are defined but no longer used.
+
+coccinelle/        Semantic patches for the C sources (spatch).

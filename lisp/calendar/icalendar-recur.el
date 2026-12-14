@@ -64,7 +64,7 @@
 ;; cases to worry about.  Much of it is tedious and repetitive but
 ;; doesn't lend itself to further simplification or abstraction.  If you
 ;; need to make changes, make them slowly, and use the tests in
-;; test/lisp/calendar/icalendar-recur-tests.el to make sure they don't
+;; tests/lisp/calendar/icalendar-recur-tests.el to make sure they don't
 ;; break anything.
 ;;
 ;; Notation: `date/time' with a slash in symbol names means "`date' or

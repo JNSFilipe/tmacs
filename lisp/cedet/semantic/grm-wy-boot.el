@@ -19,7 +19,7 @@
 
 ;;; Commentary:
 ;;
-;; This file was generated from admin/grammars/grammar.wy.
+;; This file was generated from tools/grammars/grammar.wy.
 
 ;;; Code:
 

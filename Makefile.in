@@ -878,7 +878,7 @@ endef
 ###      target for GCC does not delete 'libgcc.a', because recompiling it
 ###      is rarely necessary and takes a lot of time.
 mostlyclean_dirs = src lib lib-src doc/emacs doc/misc \
-  doc/lispref doc/lispintro test
+  doc/lispref doc/lispintro tests
 
 $(foreach dir,$(mostlyclean_dirs),$(eval $(call submake_template,$(dir),mostlyclean)))
 
@@ -892,8 +892,8 @@ mostlyclean: $(mostlyclean_dirs:=_mostlyclean)
 ###      with them.
 ###
 ###      Delete '.dvi' files here if they are not part of the distribution.
-clean_dirs = $(mostlyclean_dirs) admin/charsets \
-  admin/unidata
+clean_dirs = $(mostlyclean_dirs) tools/charsets \
+  tools/unidata
 
 $(foreach dir,$(clean_dirs),$(eval $(call submake_template,$(dir),clean)))
 
@@ -918,7 +918,7 @@ top_distclean=\
 	rm -f config.cache config.status config.log~ \
 	  Makefile makefile lib/gnulib.mk ${SUBDIR_MAKEFILES}
 
-distclean_dirs = $(clean_dirs) leim lisp admin/grammars
+distclean_dirs = $(clean_dirs) leim lisp tools/grammars
 
 $(foreach dir,$(distclean_dirs),$(eval $(call submake_template,$(dir),distclean)))
 
@@ -991,10 +991,10 @@ TAGS tags: lib lib-src # src
 CHECK_TARGETS = check check-maybe check-expensive check-all check-byte-compile
 .PHONY: $(CHECK_TARGETS)
 $(CHECK_TARGETS): all
-	$(MAKE) -C test $@
+	$(MAKE) -C tests $@
 
-test/%:
-	$(MAKE) -C test $*
+tests/%:
+	$(MAKE) -C tests $*
 
 
 
@@ -1218,4 +1218,4 @@ check-declare:
 	  exit 1; \
 	fi
 	$(MAKE) -C lisp $@
-	$(MAKE) -C test $@
+	$(MAKE) -C tests $@

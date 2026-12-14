@@ -357,7 +357,7 @@ the name is not known."
 (defun emoji--parse-emoji-test ()
   (setq emoji--labels nil)
   (with-temp-buffer
-    (insert-file-contents (expand-file-name "../admin/unidata/emoji-test.txt"
+    (insert-file-contents (expand-file-name "../tools/unidata/emoji-test.txt"
                                             data-directory))
     (unless (re-search-forward "^# +group:" nil t)
       (error "Can't find start of data"))
@@ -469,7 +469,7 @@ the name is not known."
     (generate-lisp-file-heading file 'emoji--generate-file)
     (insert ";; Copyright © 1991-2021 Unicode, Inc.
 ;; Generated from Unicode data files by emoji.el.
-;; The source for this file is found in the admin/unidata/emoji-test.txt
+;; The source for this file is found in the tools/unidata/emoji-test.txt
 ;; file in the Emacs sources.  The Unicode data files are used under the
 ;; Unicode Terms of Use, as contained in the file copyright.html in that
 ;; same directory.\n\n")

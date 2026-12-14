@@ -3541,22 +3541,21 @@ AC_CONFIG_FILES([doc/emacs/Makefile doc/misc/Makefile
 
 SUBDIR_MAKEFILES="lib/Makefile lib-src/Makefile src/Makefile doc/emacs/Makefile doc/misc/Makefile doc/lispintro/Makefile doc/lispref/Makefile lisp/Makefile leim/Makefile"
 
-opt_makefile=test/Makefile
+opt_makefile=tests/Makefile
 if test -f "$srcdir/$opt_makefile.in"; then
   SUBDIR_MAKEFILES="$SUBDIR_MAKEFILES $opt_makefile"
   dnl Again, it's best not to use a variable.  Though you can add
   dnl ", [], [opt_makefile='$opt_makefile']" and it should work.
-  AC_CONFIG_FILES([test/Makefile])
-  AC_CONFIG_FILES([test/manual/noverlay/Makefile])
+  AC_CONFIG_FILES([tests/Makefile])
+  AC_CONFIG_FILES([tests/manual/noverlay/Makefile])
 fi
 
-dnl The admin/ directory used to be excluded from tarfiles.
-if test -d $srcdir/admin; then
-  SUBDIR_MAKEFILES="$SUBDIR_MAKEFILES admin/charsets/Makefile admin/unidata/Makefile admin/grammars/Makefile"
-  AC_CONFIG_FILES([admin/charsets/Makefile])
-  AC_CONFIG_FILES([admin/unidata/Makefile])
-  AC_CONFIG_FILES([admin/grammars/Makefile])
-fi                              dnl -d admin
+if test -d $srcdir/tools; then
+  SUBDIR_MAKEFILES="$SUBDIR_MAKEFILES tools/charsets/Makefile tools/unidata/Makefile tools/grammars/Makefile"
+  AC_CONFIG_FILES([tools/charsets/Makefile])
+  AC_CONFIG_FILES([tools/unidata/Makefile])
+  AC_CONFIG_FILES([tools/grammars/Makefile])
+fi                              dnl -d tools
 
 
 SUBDIR_MAKEFILES_IN=`echo " ${SUBDIR_MAKEFILES}" | sed -e 's| | $(srcdir)/|g' -e 's|Makefile|Makefile.in|g'`
