@@ -548,11 +548,12 @@ Message buffer where you can explain more about the patch."
             "If this is the first time you're submitting an Emacs patch, please\n"
             "read the ")
     (insert-text-button
-     "CONTRIBUTE"
+     "CONTRIBUTING.md"
      'action (lambda (_)
                (view-buffer
                 (find-file-noselect
-                 (expand-file-name "CONTRIBUTE" installation-directory)))))
+                 (expand-file-name "CONTRIBUTING.md"
+                                   installation-directory)))))
     (insert " file first.\n")
     (goto-char (point-min))
     (view-mode 1)

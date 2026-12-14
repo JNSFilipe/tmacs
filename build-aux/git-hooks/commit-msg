@@ -182,7 +182,7 @@ exec $awk \
       }
     }
     if (status != 0) {
-      print "Commit aborted; please see the file 'CONTRIBUTE'"
+      print "Commit aborted; please see the file 'CONTRIBUTING.md'"
     }
     exit status
   }

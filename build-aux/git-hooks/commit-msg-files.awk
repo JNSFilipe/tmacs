@@ -122,7 +122,7 @@ END {
       error_msg = "Push aborted"
     else
       error_msg = "Bad commit message"
-    printf("%s; please see the file 'CONTRIBUTE'\n", error_msg)
+    printf("%s; please see the file 'CONTRIBUTING.md'\n", error_msg)
   }
   exit status
 }

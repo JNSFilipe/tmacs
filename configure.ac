@@ -915,7 +915,7 @@ edit_cflags="
 AC_ARG_ENABLE([link-time-optimization],
 [AS_HELP_STRING([--enable-link-time-optimization],
                 [build with link-time optimization
-		 (experimental; see INSTALL)])],
+		 (experimental; see INSTALL.md)])],
 if test "${enableval}" != "no"; then
    ac_lto_supported=no
    if test "$emacs_cv_clang" = yes; then
@@ -948,7 +948,7 @@ if test "${enableval}" != "no"; then
    if test "$ac_lto_supported" = "yes"; then
       CFLAGS="$CFLAGS $LTO"
       if test "$emacs_cv_clang" = yes; then
-	 AC_MSG_WARN([Please read INSTALL before using link-time optimization with clang])
+	 AC_MSG_WARN([Please read INSTALL.md before using link-time optimization with clang])
 	 # WARNING: 'ar --plugin ...' doesn't work without
 	 # command, so plugin name is appended to ARFLAGS.
 	 ARFLAGS="cru --plugin $GOLD_PLUGIN"
