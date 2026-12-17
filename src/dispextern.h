@@ -571,12 +571,12 @@ struct glyph_matrix
   int matrix_w, matrix_h;
 
   /* If this structure describes a window matrix of window W,
-     window_pixel_left is the value of W->pixel_left, window_pixel_top
-     the value of W->pixel_top, window_height and window_width are width
+     window_left_col is the value of W->left_col, window_top_line
+     the value of W->top_line, window_height and window_width are width
      and height of W, as returned by window_box, and window_vscroll is
      the value of W->vscroll at the time the matrix was last adjusted.
      Only set for window-based redisplay.  */
-  int window_pixel_left, window_pixel_top;
+  int window_left_col, window_top_line;
   int window_height, window_width;
   int window_vscroll;
 

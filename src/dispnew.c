@@ -378,8 +378,8 @@ adjust_glyph_matrix (struct window *w, struct glyph_matrix *matrix, int x, int y
 	  && !XFRAME (w->frame)->fonts_changed
 	  && !tab_line_changed_p
 	  && !header_line_changed_p
-	  && matrix->window_pixel_left == WINDOW_LEFT_PIXEL_EDGE (w)
-	  && matrix->window_pixel_top == WINDOW_TOP_PIXEL_EDGE (w)
+	  && matrix->window_left_col == WINDOW_LEFT_EDGE_COL (w)
+	  && matrix->window_top_line == WINDOW_TOP_EDGE_LINE (w)
 	  && matrix->window_height == window_height
 	  && matrix->window_vscroll == w->vscroll
 	  && matrix->window_width == window_width)
@@ -552,8 +552,8 @@ adjust_glyph_matrix (struct window *w, struct glyph_matrix *matrix, int x, int y
 	      && !header_line_changed_p
 	      && new_rows == 0
 	      && dim.width == matrix->matrix_w
-	      && matrix->window_pixel_left == WINDOW_LEFT_PIXEL_EDGE (w)
-	      && matrix->window_pixel_top == WINDOW_TOP_PIXEL_EDGE (w)
+	      && matrix->window_left_col == WINDOW_LEFT_EDGE_COL (w)
+	      && matrix->window_top_line == WINDOW_TOP_EDGE_LINE (w)
 	      && matrix->window_width == window_width)
 	    {
 	      /* Find the last row in the window.  */
@@ -606,8 +606,8 @@ adjust_glyph_matrix (struct window *w, struct glyph_matrix *matrix, int x, int y
      was last adjusted.  This is used to optimize redisplay above.  */
   if (w)
     {
-      matrix->window_pixel_left = WINDOW_LEFT_PIXEL_EDGE (w);
-      matrix->window_pixel_top = WINDOW_TOP_PIXEL_EDGE (w);
+      matrix->window_left_col = WINDOW_LEFT_EDGE_COL (w);
+      matrix->window_top_line = WINDOW_TOP_EDGE_LINE (w);
       matrix->window_height = window_height;
       matrix->window_width = window_width;
       matrix->window_vscroll = w->vscroll;

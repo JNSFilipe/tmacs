@@ -748,11 +748,11 @@ adjust_frame_size (struct frame *f, int new_width, int new_text_height,
      FRAME_INNER_HEIGHT here since the top margin may have been already
      set to a new value.  */
   struct window *r = XWINDOW (FRAME_ROOT_WINDOW (f));
-  int old_inner_width = WINDOW_PIXEL_WIDTH (r);
+  int old_inner_width = WINDOW_TOTAL_COLS (r);
   int old_inner_height
-    = (WINDOW_PIXEL_HEIGHT (r)
+    = (WINDOW_TOTAL_LINES (r)
        + ((FRAME_HAS_MINIBUF_P (f) && !FRAME_MINIBUF_ONLY_P (f))
-	  ? WINDOW_PIXEL_HEIGHT (XWINDOW (FRAME_MINIBUF_WINDOW (f)))
+	  ? WINDOW_TOTAL_LINES (XWINDOW (FRAME_MINIBUF_WINDOW (f)))
 	  : 0));
   bool inhibit_horizontal, inhibit_vertical;
 
@@ -826,7 +826,7 @@ adjust_frame_size (struct frame *f, int new_width, int new_text_height,
 			       min_inner_width, min_inner_height,
 			       inhibit_horizontal, inhibit_vertical);
 
-  if ((XWINDOW (FRAME_ROOT_WINDOW (f))->pixel_top
+  if ((XWINDOW (FRAME_ROOT_WINDOW (f))->top_line
        == FRAME_TOP_MARGIN (f))
       && new_width == old_width
       && new_width == old_inner_width
@@ -852,7 +852,7 @@ adjust_frame_size (struct frame *f, int new_width, int new_text_height,
       /* When the top margin has changed we have to recalculate the top
 	 edges of all windows.  No such calculation is necessary for the
 	 left edges.  */
-      || WINDOW_TOP_PIXEL_EDGE (r) != FRAME_TOP_MARGIN (f))
+      || WINDOW_TOP_EDGE_LINE (r) != FRAME_TOP_MARGIN (f))
     {
       resize_frame_windows (f, new_text_height, false);
 
@@ -969,11 +969,10 @@ make_frame (bool mini_p)
 
   /* 80/25 is arbitrary, just so that there is "something there."
      Correct size will be set up later with adjust_frame_size.  */
-  FRAME_COLS (f) = rw->total_cols = rw->pixel_width = 80;
+  FRAME_COLS (f) = rw->total_cols = 80;
   FRAME_LINES (f) = FRAME_TOTAL_LINES (f) = 25;
 
   rw->total_lines = FRAME_LINES (f) - (mini_p ? 1 : 0);
-  rw->pixel_height = rw->total_lines;
 
   fset_face_hash_table
     (f, make_hash_table (&hashtest_eq, DEFAULT_HASH_SIZE, Weak_None));
@@ -981,11 +980,8 @@ make_frame (bool mini_p)
   if (mini_p)
     {
       mw->top_line = rw->total_lines;
-      mw->pixel_top = rw->pixel_height;
       mw->total_cols = rw->total_cols;
-      mw->pixel_width = rw->pixel_width;
       mw->total_lines = 1;
-      mw->pixel_height = 1;
     }
 
   /* Choose a buffer for the frame's root window.  */

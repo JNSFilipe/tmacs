@@ -216,19 +216,16 @@ struct window
        windows.  */
     int change_stamp;
 
-    /* The upper left corner pixel coordinates of this window, as
-       integers relative to upper left corner of frame = 0, 0.  */
-    int pixel_left;
-    int pixel_top;
-
     /* The upper left corner coordinates of this window,
-       relative to upper left corner of frame = 0, 0.  */
+       relative to upper left corner of frame = 0, 0.  On a text
+       terminal a pixel is a character cell, so these are also the
+       window's pixel edges.  */
     int left_col;
     int top_line;
 
-    /* The pixel size of the window.  */
-    int pixel_width;
-    int pixel_height;
+    /* The size of the window, in columns and lines (and pixels).  */
+    int total_cols;
+    int total_lines;
 
     /* The pixel and pixel body sizes of the window at the last time
        run_window_change_functions was run with this window live.  Not
@@ -237,10 +234,6 @@ struct window
     int old_pixel_height;
     int old_body_pixel_width;
     int old_body_pixel_height;
-
-    /* The size of the window.  */
-    int total_cols;
-    int total_lines;
 
     /* Number of columns display within the window is scrolled to the left.  */
     ptrdiff_t hscroll;
@@ -523,24 +516,14 @@ wset_next_buffers (struct window *w, Lisp_Object val)
    : Qnil)
 
 
-/* Return the pixel width of window W.  This includes dividers, scroll
-   bars, fringes and margins, if any.  */
-#define WINDOW_PIXEL_WIDTH(W) (W)->pixel_width
-
-/* Return the pixel height of window W.  This includes dividers, scroll
-   bars, header and mode lines, if any.  */
-#define WINDOW_PIXEL_HEIGHT(W) (W)->pixel_height
-
-/* Return the width of window W in canonical column units.  This
-   includes dividers, scroll bars, fringes and margins, if any.  The
-   value is adjusted such that the sum of the widths of all child
-   windows equals the width of their parent window.  */
+/* Return the width of window W in columns.  This includes dividers
+   and margins, if any.  The sum of the widths of all child windows
+   equals the width of their parent window.  */
 #define WINDOW_TOTAL_COLS(W) (W)->total_cols
 
-/* Return the height of window W in canonical line units.  This includes
-   dividers, scroll bars, header and mode lines, if any.  The value is
-   adjusted such that the sum of the heights of all child windows equals
-   the height of their parent window.  */
+/* Return the height of window W in lines.  This includes dividers,
+   header and mode lines, if any.  The sum of the heights of all child
+   windows equals the height of their parent window.  */
 #define WINDOW_TOTAL_LINES(W) (W)->total_lines
 
 /* The smallest acceptable dimensions for a window.  Anything smaller
@@ -551,46 +534,31 @@ wset_next_buffers (struct window *w, Lisp_Object val)
 
 /* True if window W has no other windows to its right on its frame.  */
 #define WINDOW_RIGHTMOST_P(W)					\
-  (WINDOW_RIGHT_PIXEL_EDGE (W)					\
-   == (WINDOW_RIGHT_PIXEL_EDGE					\
+  (WINDOW_RIGHT_EDGE_COL (W)					\
+   == (WINDOW_RIGHT_EDGE_COL					\
        (XWINDOW (FRAME_ROOT_WINDOW (WINDOW_XFRAME (W))))))
 
 /* True if window W takes up the full width of its frame.  */
 #define WINDOW_FULL_WIDTH_P(W)					\
-  (WINDOW_PIXEL_WIDTH (W)					\
-   == (WINDOW_PIXEL_WIDTH					\
+  (WINDOW_TOTAL_COLS (W)					\
+   == (WINDOW_TOTAL_COLS					\
        (XWINDOW (FRAME_ROOT_WINDOW (WINDOW_XFRAME (W))))))
 
-/* Return the canonical frame column at which window W starts.
-   This includes a left-hand scroll bar, if any.  */
+/* Return the frame column at which window W starts.  */
 #define WINDOW_LEFT_EDGE_COL(W) (W)->left_col
 
-/* Return the canonical frame line at which window W starts.
+/* Return the frame line at which window W starts.
    This includes a header/tab line, if any.  */
 #define WINDOW_TOP_EDGE_LINE(W) (W)->top_line
 
-/* Return the canonical frame line before which window W ends.
+/* Return the frame line before which window W ends.
    This includes a mode line, if any.  */
 #define WINDOW_BOTTOM_EDGE_LINE(W) \
   (WINDOW_TOP_EDGE_LINE (W) + WINDOW_TOTAL_LINES (W))
 
-/* Return the left pixel edge at which window W starts.
-   This includes a left-hand scroll bar, if any.  */
-#define WINDOW_LEFT_PIXEL_EDGE(W) (W)->pixel_left
-
-/* Return the right pixel edge before which window W ends.
-   This includes a right-hand scroll bar, if any.  */
-#define WINDOW_RIGHT_PIXEL_EDGE(W) \
-  (WINDOW_LEFT_PIXEL_EDGE (W) + WINDOW_PIXEL_WIDTH (W))
-
-/* Return the top pixel edge at which window W starts.
-   This includes a header/tab line, if any.  */
-#define WINDOW_TOP_PIXEL_EDGE(W) (W)->pixel_top
-
-/* Return the bottom pixel edge before which window W ends.
-   This includes a mode line, if any.  */
-#define WINDOW_BOTTOM_PIXEL_EDGE(W) \
-  (WINDOW_TOP_PIXEL_EDGE (W) + WINDOW_PIXEL_HEIGHT (W))
+/* Return the frame column before which window W ends.  */
+#define WINDOW_RIGHT_EDGE_COL(W) \
+  (WINDOW_LEFT_EDGE_COL (W) + WINDOW_TOTAL_COLS (W))
 
 /* Widths of marginal areas.  */
 #define WINDOW_LEFT_MARGIN_WIDTH(W) ((W)->left_margin_cols)
@@ -624,22 +592,22 @@ wset_next_buffers (struct window *w, Lisp_Object val)
 
 /* Pixel height of window W without mode line.  */
 #define WINDOW_BOX_HEIGHT_NO_MODE_LINE(W)	\
-  (WINDOW_PIXEL_HEIGHT (W) - WINDOW_MODE_LINE_HEIGHT (W))
+  (WINDOW_TOTAL_LINES (W) - WINDOW_MODE_LINE_HEIGHT (W))
 
 /* Pixel height of window W without mode and header/tab line.  */
 #define WINDOW_BOX_TEXT_HEIGHT(W)	\
-  (WINDOW_PIXEL_HEIGHT (W)		\
+  (WINDOW_TOTAL_LINES (W)		\
    - WINDOW_MODE_LINE_HEIGHT (W)	\
    - WINDOW_HEADER_LINE_HEIGHT (W)	\
    - WINDOW_TAB_LINE_HEIGHT (W))
 
 /* Convert window W relative pixel Y to frame pixel coordinates.  */
 #define WINDOW_TO_FRAME_PIXEL_Y(W, Y)		\
-  ((Y) + WINDOW_TOP_PIXEL_EDGE (W))
+  ((Y) + WINDOW_TOP_EDGE_LINE (W))
 
 /* Convert frame relative pixel Y to window relative pixel Y.  */
 #define FRAME_TO_WINDOW_PIXEL_Y(W, Y)		\
-  ((Y) - WINDOW_TOP_PIXEL_EDGE (W))
+  ((Y) - WINDOW_TOP_EDGE_LINE (W))
 
 /* This is the window in which the terminal's cursor should be left when
    nothing is being done with it.  This must always be a leaf window, and its

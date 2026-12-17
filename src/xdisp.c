@@ -1176,7 +1176,7 @@ static bool coords_in_mouse_face_p (struct window *, int, int);
 int
 window_text_bottom_y (struct window *w)
 {
-  int height = WINDOW_PIXEL_HEIGHT (w);
+  int height = WINDOW_TOTAL_LINES (w);
 
 
   if (window_wants_mode_line (w))
@@ -1192,7 +1192,7 @@ window_text_bottom_y (struct window *w)
 int
 window_box_width (struct window *w, enum glyph_row_area area)
 {
-  int width = w->pixel_width;
+  int width = w->total_cols;
 
   if (!w->pseudo_window_p)
     {
@@ -1218,7 +1218,7 @@ int
 window_box_height (struct window *w)
 {
   struct frame *f = XFRAME (w->frame);
-  int height = WINDOW_PIXEL_HEIGHT (w);
+  int height = WINDOW_TOTAL_LINES (w);
 
   eassert (height >= 0);
 
@@ -1307,7 +1307,7 @@ window_box_left_offset (struct window *w, enum glyph_row_area area)
 	  + window_box_width (w, TEXT_AREA));
 
   /* Don't return more than the window's pixel width.  */
-  return min (x, w->pixel_width);
+  return min (x, w->total_cols);
 }
 
 
@@ -1320,7 +1320,7 @@ window_box_right_offset (struct window *w, enum glyph_row_area area)
 {
   /* Don't return more than the window's pixel width.  */
   return min (window_box_left_offset (w, area) + window_box_width (w, area),
-	      w->pixel_width);
+	      w->total_cols);
 }
 
 /* Return the frame-relative coordinate of the left edge of display
@@ -1333,7 +1333,7 @@ window_box_left (struct window *w, enum glyph_row_area area)
   if (w->pseudo_window_p)
     return 0;
 
-  return WINDOW_LEFT_PIXEL_EDGE (w) + window_box_left_offset (w, area);
+  return WINDOW_LEFT_EDGE_COL (w) + window_box_left_offset (w, area);
 }
 
 
@@ -1356,7 +1356,7 @@ window_box (struct window *w, enum glyph_row_area area, int *box_x,
     *box_x = window_box_left (w, area);
   if (box_y)
     {
-      *box_y = WINDOW_TOP_PIXEL_EDGE (w);
+      *box_y = WINDOW_TOP_EDGE_LINE (w);
       if (window_wants_tab_line (w))
 	*box_y += CURRENT_TAB_LINE_HEIGHT (w);
       if (window_wants_header_line (w))
@@ -2224,7 +2224,7 @@ frame_to_window_pixel_xy (struct window *w, int *x, int *y)
     }
   else
     {
-      *x -= WINDOW_LEFT_PIXEL_EDGE (w);
+      *x -= WINDOW_LEFT_EDGE_COL (w);
       *y = FRAME_TO_WINDOW_PIXEL_Y (w, *y);
     }
 }
@@ -2595,7 +2595,7 @@ init_iterator (struct it *it, struct window *w,
     {
       /* Mode lines, menu bar in terminal frames.  */
       it->first_visible_x = 0;
-      it->last_visible_x = WINDOW_PIXEL_WIDTH (w);
+      it->last_visible_x = WINDOW_TOTAL_COLS (w);
     }
   else
     {
@@ -27838,18 +27838,12 @@ init_xdisp (void)
       int i;
 
       r->top_line = FRAME_TOP_MARGIN (f);
-      r->pixel_top = r->top_line;
       r->total_cols = FRAME_COLS (f);
-      r->pixel_width = r->total_cols;
       r->total_lines = FRAME_TOTAL_LINES (f) - 1 - FRAME_TOP_MARGIN (f);
-      r->pixel_height = r->total_lines;
 
       m->top_line = FRAME_TOTAL_LINES (f) - 1;
-      m->pixel_top = m->top_line;
       m->total_cols = FRAME_COLS (f);
-      m->pixel_width = m->total_cols;
       m->total_lines = 1;
-      m->pixel_height = m->total_lines;
 
       scratch_glyph_row.glyphs[TEXT_AREA] = scratch_glyphs;
       scratch_glyph_row.glyphs[TEXT_AREA + 1]

@@ -4816,8 +4816,8 @@ make_lispy_position (struct frame *f, Lisp_Object x, Lisp_Object y,
       Lisp_Object object = Qnil;
 
       /* Pixel coordinates relative to the window corner.  */
-      int wx = mx - WINDOW_LEFT_PIXEL_EDGE (w);
-      int wy = my - WINDOW_TOP_PIXEL_EDGE (w);
+      int wx = mx - WINDOW_LEFT_EDGE_COL (w);
+      int wy = my - WINDOW_TOP_EDGE_LINE (w);
 
       /* For text area clicks, return X, Y relative to the corner of
 	 this text area.  Note that dX, dY etc are set below, by
@@ -11019,7 +11019,7 @@ The `posn-' functions access elements of such lists.  */)
       struct window *w = decode_live_window (frame_or_window);
 
       XSETINT (x, (XFIXNUM (x)
-		   + WINDOW_LEFT_PIXEL_EDGE (w)
+		   + WINDOW_LEFT_EDGE_COL (w)
 		   + (NILP (whole)
 		      ? window_box_left_offset (w, TEXT_AREA)
 		      : 0)));

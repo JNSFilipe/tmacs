@@ -2853,9 +2853,9 @@ tty_draw_row_with_mouse_face (struct window *w, struct glyph_row *window_row,
   window_end_x += window_row->used[LEFT_MARGIN_AREA];
 
   /* Translate from window to window's frame.  */
-  int frame_start_x = WINDOW_LEFT_PIXEL_EDGE (w) + window_start_x;
-  int frame_end_x = WINDOW_LEFT_PIXEL_EDGE (w) + window_end_x;
-  int frame_y = window_row->y + WINDOW_TOP_PIXEL_EDGE (w);
+  int frame_start_x = WINDOW_LEFT_EDGE_COL (w) + window_start_x;
+  int frame_end_x = WINDOW_LEFT_EDGE_COL (w) + window_end_x;
+  int frame_y = window_row->y + WINDOW_TOP_EDGE_LINE (w);
 
   /* Translate from (possible) child frame to root frame.  */
   int root_start_x, root_end_x, root_y;
