@@ -3933,9 +3933,9 @@ currently selected frame will be set to this height.  */)
   struct frame *f = decode_live_frame (frame);
   int text_height = check_frame_pixels (height);
 
-  if (is_tty_frame (f)
-      && (FRAME_PARENT_FRAME (f)
-	  || (!NILP (pretend) && text_height <= FRAME_LINES (f))))
+  if (FRAME_INITIAL_P (f)
+      || FRAME_PARENT_FRAME (f)
+      || (!NILP (pretend) && text_height <= FRAME_LINES (f)))
     adjust_frame_size
       (f, FRAME_COLS (f), text_height, 1, !NILP (pretend), Qheight);
   else
@@ -3965,9 +3965,9 @@ currently selected frame will be set to this width.  */)
   struct frame *f = decode_live_frame (frame);
   int text_width = check_frame_pixels (width);
 
-  if (is_tty_frame (f)
-      && (FRAME_PARENT_FRAME (f)
-	  || (!NILP (pretend) && text_width <= FRAME_COLS (f))))
+  if (FRAME_INITIAL_P (f)
+      || FRAME_PARENT_FRAME (f)
+      || (!NILP (pretend) && text_width <= FRAME_COLS (f)))
     adjust_frame_size
       (f, text_width, FRAME_LINES (f), 1, !NILP (pretend), Qwidth);
   else
@@ -3989,12 +3989,11 @@ font height.  */)
 {
   struct frame *f = decode_live_frame (frame);
 
-  if (is_tty_child_frame (f))
+  if (FRAME_INITIAL_P (f) || FRAME_PARENT_FRAME (f))
     {
       int text_width = check_frame_pixels (width);
       int text_height = check_frame_pixels (height);
 
-      /* PRETEND is always false here.  */
       adjust_frame_size (f, text_width, text_height, 1, false, Qsize);
     }
   else
