@@ -187,7 +187,11 @@ wdired-get-filename before and after editing."
                 (while (and (dired-previous-line 1)
                             (setq dir (dired-get-filename 'no-dir t)))
                   (should (equal dir (pop names)))))))
-        (kill-buffer (get-buffer test-dir))
+        ;; Don't let a failed edit ask whether to discard changes.
+        (when-let* ((buf (get-buffer (file-name-nondirectory
+                                      (directory-file-name test-dir)))))
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf))
         (ignore-errors (delete-process proc))))))
 
 (ert-deftest wdired-test-bug39280 ()

@@ -261,6 +261,9 @@ See bug#80803 and bug#80967."
   (vc-test--with-author-identity 'Git
     (let ((vc-handled-backends '(Git)))
       (ert-with-temp-directory tempdir
+        ;; The temporary directory may itself be reached through a
+        ;; symlink, as /var is on macOS.
+        (setq tempdir (file-truename tempdir))
         (let* ((default-directory tempdir)
                (src (expand-file-name "src/" tempdir))
                (dest (expand-file-name "dest/" tempdir))

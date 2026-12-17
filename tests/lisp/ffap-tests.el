@@ -226,6 +226,9 @@ left alone when opening a URL in an external browser."
       (should (equal (ffap-file-at-point) nil)))))
 
 (ert-deftest ffap-tests--c-path ()
+  ;; macOS keeps the system headers in the SDK, not in /usr/include.
+  (skip-unless (or (memq system-type '(windows-nt ms-dos))
+                   (file-directory-p "/usr/include")))
   (should (seq-every-p #'stringp (ffap--c-path)))
   (should (locate-file "stdio.h" (ffap--c-path)))
   (or (memq system-type '(windows-nt ms-dos))
@@ -242,6 +245,7 @@ left alone when opening a URL in an external browser."
                    (delete-dups (ffap--c-path))))))
 
 (ert-deftest ffap-tests--c-path/gcc-mocked ()
+  (skip-unless (file-directory-p "/usr/include"))
   ;; Handle empty values of "gcc -print-multiarch".
   (cl-letf (((symbol-function 'call-process)
              (lambda (_program &optional _infile _destination _display &rest args)

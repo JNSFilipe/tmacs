@@ -301,6 +301,17 @@ directory hierarchy."
   (define-derived-mode zig-ts-mode prog-mode "ZigTS")
   (add-to-list 'auto-mode-alist '("\\.zig\\'" . zig-ts-mode)))
 
+(defun eglot-tests--rust-analyzer-p ()
+  "Return non-nil if rust-analyzer and cargo are installed.
+rustup installs a rust-analyzer proxy even when the component itself
+is missing, so ask rustup, when it is there, whether it has one."
+  (and (executable-find "cargo")
+       (executable-find "rust-analyzer")
+       (or (not (executable-find "rustup"))
+           (eql 0 (ignore-errors
+                    (call-process "rustup" nil nil nil
+                                  "which" "rust-analyzer"))))))
+
 (cl-defun eglot--tests-connect (&key timeout server)
   (let* ((timeout (or timeout 10))
          (eglot-sync-connect t)
@@ -559,8 +570,7 @@ directory hierarchy."
 
 (ert-deftest eglot-test-rust-analyzer-watches-files ()
   "Start rust-analyzer.  Notify it when a critical file changes."
-  (skip-unless (executable-find "rust-analyzer"))
-  (skip-unless (executable-find "cargo"))
+  (skip-unless (eglot-tests--rust-analyzer-p))
   (let ((eglot-autoreconnect 1))
     (eglot--with-fixture
         '(("watch-project" . (("coiso.rs" . "bla")
@@ -763,8 +773,7 @@ directory hierarchy."
 
 (ert-deftest eglot-test-rust-analyzer-hover-after-edit ()
   "Hover and highlightChanges."
-  (skip-unless (executable-find "rust-analyzer"))
-  (skip-unless (executable-find "cargo"))
+  (skip-unless (eglot-tests--rust-analyzer-p))
   (eglot--with-fixture
       '(("hover-project" .
          (("main.rs" .
@@ -936,8 +945,7 @@ directory hierarchy."
   "Ensure rust-analyzer exit function creates the expected contents."
   :tags '(:expensive-test)
   ;; This originally appeared in github#1339
-  (skip-unless (executable-find "rust-analyzer"))
-  (skip-unless (executable-find "cargo"))
+  (skip-unless (eglot-tests--rust-analyzer-p))
   (eglot--with-fixture
       '(("cmpl-project" .
          (("main.rs" .
@@ -1097,8 +1105,7 @@ int main() {
 
 (ert-deftest eglot-test-rust-on-type-formatting ()
   "Test textDocument/onTypeFormatting against rust-analyzer."
-  (skip-unless (executable-find "rust-analyzer"))
-  (skip-unless (executable-find "cargo"))
+  (skip-unless (eglot-tests--rust-analyzer-p))
   (eglot--with-fixture
       '(("on-type-formatting-project" .
          (("main.rs" .
@@ -1177,8 +1184,7 @@ int main() {
 
 (ert-deftest eglot-test-project-wide-diagnostics-rust-analyzer ()
   "Test diagnostics through multiple files in rust-analyzer."
-  (skip-unless (executable-find "rust-analyzer"))
-  (skip-unless (executable-find "cargo"))
+  (skip-unless (eglot-tests--rust-analyzer-p))
   (skip-unless (executable-find "git"))
   (eglot--with-fixture
       '(("project" .

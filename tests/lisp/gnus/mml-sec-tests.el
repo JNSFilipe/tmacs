@@ -143,8 +143,13 @@ Pass optional INTERACTIVE to mml-secure-test-fixture."
 	 ;; Someone with more knowledge on how to decrypt messages and verify
 	 ;; signatures might know more appropriate functions to invoke
 	 ;; instead.
-	 (let* ((handles (or (mm-dissect-buffer)
-			     (mm-uu-dissect)))
+	 (let* ((handles (let ((handles (mm-dissect-buffer)))
+			   ;; Inline OpenPGP arrives as a text/plain part.
+			   (if (or (null handles)
+				   (equal (mm-handle-media-type handles)
+					  "text/plain"))
+			       (or (mm-uu-dissect) handles)
+			     handles)))
 		(isplain (bufferp (car handles)))
 		(ismultipart (equal (car handles) "multipart/mixed"))
 		(plainbuf (if isplain
