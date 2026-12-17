@@ -362,7 +362,7 @@ adjust_glyph_matrix (struct window *w, struct glyph_matrix *matrix, int x, int y
   matrix->header_line_p = header_line_p;
 
   /* If POOL is null, MATRIX is a window matrix for window-based redisplay.
-     Do nothing if MATRIX' size, position, vscroll, and marginal areas
+     Do nothing if MATRIX' size, position, and marginal areas
      haven't changed.  This optimization is important because preserving
      the matrix means preventing redisplay.  */
   eassume (w != NULL || matrix->pool != NULL);
@@ -381,7 +381,6 @@ adjust_glyph_matrix (struct window *w, struct glyph_matrix *matrix, int x, int y
 	  && matrix->window_left_col == WINDOW_LEFT_EDGE_COL (w)
 	  && matrix->window_top_line == WINDOW_TOP_EDGE_LINE (w)
 	  && matrix->window_height == window_height
-	  && matrix->window_vscroll == w->vscroll
 	  && matrix->window_width == window_width)
 	return;
     }
@@ -610,7 +609,6 @@ adjust_glyph_matrix (struct window *w, struct glyph_matrix *matrix, int x, int y
       matrix->window_top_line = WINDOW_TOP_EDGE_LINE (w);
       matrix->window_height = window_height;
       matrix->window_width = window_width;
-      matrix->window_vscroll = w->vscroll;
     }
 }
 
@@ -725,34 +723,18 @@ clear_glyph_matrix (struct glyph_matrix *matrix)
 }
 
 
-/* Shift part of the glyph matrix MATRIX of window W up or down.
-   Increment y-positions in glyph rows between START and END by DY,
-   and recompute their visible height.  */
+/* Shift part of the glyph matrix MATRIX up or down.  Increment
+   y-positions in glyph rows between START and END by DY.  */
 
 void
-shift_glyph_matrix (struct window *w, struct glyph_matrix *matrix, int start, int end, int dy)
+shift_glyph_matrix (struct glyph_matrix *matrix, int start, int end, int dy)
 {
-  int min_y, max_y;
-
   eassert (start <= end);
   eassert (start >= 0 && start < matrix->nrows);
   eassert (end >= 0 && end <= matrix->nrows);
 
-  min_y = WINDOW_TAB_LINE_HEIGHT (w) + WINDOW_HEADER_LINE_HEIGHT (w);
-  max_y = WINDOW_BOX_HEIGHT_NO_MODE_LINE (w);
-
   for (; start < end; ++start)
-    {
-      struct glyph_row *row = &matrix->rows[start];
-
-      row->y += dy;
-      row->visible_height = row->height;
-
-      if (row->y < min_y)
-	row->visible_height -= min_y - row->y;
-      if (row->y + row->height > max_y)
-	row->visible_height -= row->y + row->height - max_y;
-    }
+    matrix->rows[start].y += dy;
 }
 
 
@@ -833,27 +815,13 @@ clear_glyph_row (struct glyph_row *row)
 }
 
 
-/* Make ROW an empty, enabled row of canonical character height,
-   in window W starting at y-position Y.  */
+/* Make ROW an empty, enabled row starting at y-position Y.  */
 
 void
-blank_row (struct window *w, struct glyph_row *row, int y)
+blank_row (struct glyph_row *row, int y)
 {
-  int min_y, max_y;
-
-  min_y = WINDOW_TAB_LINE_HEIGHT (w) + WINDOW_HEADER_LINE_HEIGHT (w);
-  max_y = WINDOW_BOX_HEIGHT_NO_MODE_LINE (w);
-
   clear_glyph_row (row);
   row->y = y;
-  row->height = 1;
-  row->visible_height = row->height;
-
-  if (row->y < min_y)
-    row->visible_height -= min_y - row->y;
-  if (row->y + row->height > max_y)
-    row->visible_height -= row->y + row->height - max_y;
-
   row->enabled_p = true;
 }
 
@@ -4486,7 +4454,7 @@ buffer_posn_from_coords (struct window *w, int *x, int *y, struct display_pos *p
       else
 	{
 	  *width = 0;
-	  *height = row->height;
+	  *height = 1;
 	}
     }
   else
@@ -4550,7 +4518,7 @@ mode_line_string (struct window *w, enum window_part part,
 	  /* Add extra (default width) columns if clicked after EOL. */
 	  *x += x0;
 	  *width = 0;
-	  *height = row->height;
+	  *height = 1;
 	}
     }
   else
@@ -4622,7 +4590,7 @@ marginal_area_string (struct window *w, enum window_part part,
 	  /* Add extra (default width) columns if clicked after EOL. */
 	  *x += x0;
 	  *width = 0;
-	  *height = row->height;
+	  *height = 1;
 	}
     }
   else

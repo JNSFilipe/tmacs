@@ -481,7 +481,6 @@ struct glyph
 #define CHAR_GLYPH_PADDING_P(GLYPH) (GLYPH).padding_p
 
 
-
 
 /***********************************************************************
 			     Glyph Pools
@@ -573,12 +572,10 @@ struct glyph_matrix
   /* If this structure describes a window matrix of window W,
      window_left_col is the value of W->left_col, window_top_line
      the value of W->top_line, window_height and window_width are width
-     and height of W, as returned by window_box, and window_vscroll is
-     the value of W->vscroll at the time the matrix was last adjusted.
-     Only set for window-based redisplay.  */
+     and height of W, as returned by window_box.  Only set for
+     window-based redisplay.  */
   int window_left_col, window_top_line;
   int window_height, window_width;
-  int window_vscroll;
 
   /* Number of glyphs reserved for left and right marginal areas when
      the matrix was last adjusted.  */
@@ -706,13 +703,7 @@ struct glyph_row
      and continuation glyphs at the end of a row on ttys.  */
   int pixel_width;
 
-  /* Height of this line.  This is 1 on terminal frames.  */
-  int height;
-
-  /* Portion of row that is visible.  Partially visible rows may be
-     found at the top and bottom of a window.  This is 1 for tty
-     frames.  It may be < 0 in case of completely invisible rows.  */
-  int visible_height;
+  /* Every row is one line high.  */
 
   /* First position in this row.  This is the text position, including
      overlay position information etc, where the display of this row
@@ -906,35 +897,17 @@ struct glyph_row *matrix_row (struct glyph_matrix *, int);
 #define MATRIX_ROW_DISPLAYS_TEXT_P(ROW) ((ROW)->displays_text_p)
 
 
-/* Helper macros */
+/* Non-zero if ROW is not completely visible in window W.  Rows are
+   one line high, so this means ROW lies outside the text area, which
+   can happen to rows shifted by scrolling.  */
 
-#define MR_PARTIALLY_VISIBLE(ROW)	\
-  ((ROW)->height != (ROW)->visible_height)
-
-#define MR_PARTIALLY_VISIBLE_AT_TOP(W, ROW)  \
-  ((ROW)->y < WINDOW_TAB_LINE_HEIGHT (W) + WINDOW_HEADER_LINE_HEIGHT (W))
-
-#define MR_PARTIALLY_VISIBLE_AT_BOTTOM(W, ROW)  \
-  ((ROW)->y + (ROW)->height > WINDOW_BOX_HEIGHT_NO_MODE_LINE (W))
-
-/* Non-zero if ROW is not completely visible in window W.  */
-
-#define MATRIX_ROW_PARTIALLY_VISIBLE_P(W, ROW)		\
-  (MR_PARTIALLY_VISIBLE (ROW)				\
-   && (MR_PARTIALLY_VISIBLE_AT_TOP (W, ROW)		\
-       || MR_PARTIALLY_VISIBLE_AT_BOTTOM (W, ROW)))
-
-
-
-/* Non-zero if ROW is partially visible at the top of window W.  */
-
-#define MATRIX_ROW_PARTIALLY_VISIBLE_AT_TOP_P(W, ROW)		\
-  (MR_PARTIALLY_VISIBLE (ROW)					\
-   && MR_PARTIALLY_VISIBLE_AT_TOP (W, ROW))
+#define MATRIX_ROW_PARTIALLY_VISIBLE_P(W, ROW)				\
+  ((ROW)->y < WINDOW_TAB_LINE_HEIGHT (W) + WINDOW_HEADER_LINE_HEIGHT (W) \
+   || MATRIX_ROW_BOTTOM_Y (ROW) > WINDOW_BOX_HEIGHT_NO_MODE_LINE (W))
 
 /* Return the bottom Y + 1 of ROW.   */
 
-#define MATRIX_ROW_BOTTOM_Y(ROW) ((ROW)->y + (ROW)->height)
+#define MATRIX_ROW_BOTTOM_Y(ROW) ((ROW)->y + 1)
 
 /* Non-zero if ROW displays a continuation line.  */
 
@@ -984,32 +957,6 @@ enum draw_glyphs_face
 			  Display Dimensions
  ************************************************************************/
 
-/* Return the height of the mode line in glyph matrix MATRIX, or zero
-   if not known.  This macro is called under circumstances where
-   MATRIX might not have been allocated yet.  */
-
-#define MATRIX_MODE_LINE_HEIGHT(MATRIX)		\
-     ((MATRIX) && (MATRIX)->rows		\
-      ? MATRIX_MODE_LINE_ROW (MATRIX)->height	\
-      : 0)
-
-/* Return the height of the header line in glyph matrix MATRIX, or zero
-   if not known.  This macro is called under circumstances where
-   MATRIX might not have been allocated yet.  */
-
-#define MATRIX_HEADER_LINE_HEIGHT(MATRIX)	\
-     ((MATRIX) && (MATRIX)->rows		\
-      ? MATRIX_HEADER_LINE_ROW (MATRIX)->height	\
-      : 0)
-
-/* Return the height of the tab line in glyph matrix MATRIX, or zero
-   if not known.  This macro is called under circumstances where
-   MATRIX might not have been allocated yet.  */
-
-#define MATRIX_TAB_LINE_HEIGHT(MATRIX)	\
-     ((MATRIX) && (MATRIX)->rows		\
-      ? MATRIX_TAB_LINE_ROW (MATRIX)->height	\
-      : 0)
 
 /* Return the desired face id for the mode line of a window, depending
    on whether the window is selected or not, or if the window is the
@@ -1039,18 +986,6 @@ enum draw_glyphs_face
 					    XWINDOW (selected_window), \
 					    W)
 
-/* Return the current height of the mode line of window W.  If not known
-   from W->mode_line_height, look at W's current glyph matrix, or return
-   a default based on the height of the font of the face `mode-line'.  */
-
-#define CURRENT_MODE_LINE_HEIGHT(W)					\
-  ((W)->mode_line_height >= 0						\
-   ? (W)->mode_line_height						\
-   : ((W)->mode_line_height						\
-      = (MATRIX_MODE_LINE_HEIGHT ((W)->current_matrix)			\
-	 ? MATRIX_MODE_LINE_HEIGHT ((W)->current_matrix)		\
-	 : estimate_mode_line_height					\
-	 (XFRAME ((W)->frame), CURRENT_MODE_LINE_ACTIVE_FACE_ID (W)))))
 
 /* Return the desired face id for the header line of a window, depending
    on whether the window is selected or not, or if the window is the
@@ -1080,18 +1015,6 @@ enum draw_glyphs_face
 					    XWINDOW (selected_window), \
 					    W)
 
-/* Return the current height of the header line of window W.  If not known
-   from W->header_line_height, look at W's current glyph matrix, or return
-   an estimation based on the height of the font of the face `header-line'.  */
-
-#define CURRENT_HEADER_LINE_HEIGHT(W)				\
-  ((W)->header_line_height >= 0					\
-   ? (W)->header_line_height					\
-   : ((W)->header_line_height					\
-      = (MATRIX_HEADER_LINE_HEIGHT ((W)->current_matrix)	\
-	 ? MATRIX_HEADER_LINE_HEIGHT ((W)->current_matrix)	\
-	 : estimate_mode_line_height				\
-	 (XFRAME ((W)->frame), CURRENT_HEADER_LINE_ACTIVE_FACE_ID (W)))))
 
 /* Return the desired face id for the tab line of a window, depending
    on whether the window is selected or not, or if the window is the
@@ -1114,33 +1037,6 @@ enum draw_glyphs_face
 					   XWINDOW (selected_window), \
 					   W)
 
-/* Return the current height of the tab line of window W.  If not known
-   from W->tab_line_height, look at W's current glyph matrix, or return
-   an estimation based on the height of the font of the face `tab-line'.  */
-
-#define CURRENT_TAB_LINE_HEIGHT(W)				\
-  ((W)->tab_line_height >= 0					\
-   ? (W)->tab_line_height					\
-   : ((W)->tab_line_height					\
-      = (MATRIX_TAB_LINE_HEIGHT ((W)->current_matrix)		\
-	 ? MATRIX_TAB_LINE_HEIGHT ((W)->current_matrix)		\
-	 : estimate_mode_line_height				\
-	 (XFRAME ((W)->frame), CURRENT_TAB_LINE_ACTIVE_FACE_ID (W)))))
-
-/* Return the height of the desired mode line of window W.  */
-
-#define DESIRED_MODE_LINE_HEIGHT(W) \
-     MATRIX_MODE_LINE_HEIGHT ((W)->desired_matrix)
-
-/* Return the height of the desired header line of window W.  */
-
-#define DESIRED_HEADER_LINE_HEIGHT(W) \
-     MATRIX_HEADER_LINE_HEIGHT ((W)->desired_matrix)
-
-/* Return the height of the desired tab line of window W.  */
-
-#define DESIRED_TAB_LINE_HEIGHT(W) \
-     MATRIX_TAB_LINE_HEIGHT ((W)->desired_matrix)
 
 
 /***********************************************************************
@@ -1262,7 +1158,6 @@ face_tty_specified_color (unsigned long color)
 {
   return color < FACE_TTY_DEFAULT_BG_COLOR;
 }
-
 
 
 /* IDs of important faces known by the C face code.  These are the IDs
@@ -2527,7 +2422,6 @@ int window_text_bottom_y (struct window *);
 int window_box_width (struct window *, enum glyph_row_area);
 int window_box_left (struct window *, enum glyph_row_area);
 int window_box_left_offset (struct window *, enum glyph_row_area);
-int estimate_mode_line_height (struct frame *, enum face_id);
 int move_it_to (struct it *, ptrdiff_t, int, int, int, int);
 void pixel_to_glyph_coords (struct frame *, int, int, int *, int *,
                             NativeRectangle *, bool);
@@ -2582,10 +2476,7 @@ extern void display_tty_menu_item (const char *, int, int, int, int, bool);
 #define TRY_WINDOW_IGNORE_FONTS_CHANGE	(1 << 1)
 
 
-
-
 extern unsigned row_hash (struct glyph_row *);
-
 
 
 extern void update_redisplay_ticks (int, struct window *);
@@ -2721,12 +2612,11 @@ void mirrored_line_dance (struct frame *f, int, int, int *, char *);
 void clear_glyph_matrix (struct glyph_matrix *);
 void clear_current_matrices (struct frame *f);
 void clear_desired_matrices (struct frame *);
-void shift_glyph_matrix (struct window *, struct glyph_matrix *,
-                         int, int, int);
+void shift_glyph_matrix (struct glyph_matrix *, int, int, int);
 void rotate_matrix (struct glyph_matrix *, int, int, int);
 void increment_matrix_positions (struct glyph_matrix *,
                                  int, int, ptrdiff_t, ptrdiff_t);
-void blank_row (struct window *, struct glyph_row *, int);
+void blank_row (struct glyph_row *, int);
 void clear_glyph_matrix_rows (struct glyph_matrix *, int, int);
 void clear_glyph_row (struct glyph_row *);
 void prepare_desired_row (struct window *, struct glyph_row *, bool);

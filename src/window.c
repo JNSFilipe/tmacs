@@ -1252,17 +1252,14 @@ coordinates_in_window (register struct window *w, int x, int y)
 
   /* On the mode or header/tab line?   */
   if ((window_wants_mode_line (w)
-       && y >= bottom_y - CURRENT_MODE_LINE_HEIGHT (w)
+       && y >= bottom_y - 1
        && y <= bottom_y
        && (part = ON_MODE_LINE))
 	   || (window_wants_tab_line (w)
-	       && y < top_y + CURRENT_TAB_LINE_HEIGHT (w)
+	       && y < top_y + 1
 	       && (part = ON_TAB_LINE))
 	   || (window_wants_header_line (w)
-	       && y < top_y + CURRENT_HEADER_LINE_HEIGHT (w)
-	       + (window_wants_tab_line (w)
-		  ? CURRENT_TAB_LINE_HEIGHT (w)
-		  : 0)
+	       && y < top_y + 1 + WINDOW_TAB_LINE_HEIGHT (w)
 	       && (part = ON_HEADER_LINE)))
     {
       /* If it's at the right end of the mode/header line, say it's on
@@ -1824,7 +1821,7 @@ Return nil if window display is not up-to-date.  In that case, use
       if (!window_wants_tab_line (w))
 	return Qnil;
       row = MATRIX_TAB_LINE_ROW (w->current_matrix);
-      return row->enabled_p ? list4i (row->height, 0, 0, 0) : Qnil;
+      return row->enabled_p ? list4i (1, 0, 0, 0) : Qnil;
     }
 
   if (EQ (line, Qheader_line))
@@ -1832,14 +1829,14 @@ Return nil if window display is not up-to-date.  In that case, use
       if (!window_wants_header_line (w))
 	return Qnil;
       row = MATRIX_HEADER_LINE_ROW (w->current_matrix);
-      return row->enabled_p ? list4i (row->height, 0, 0, 0) : Qnil;
+      return row->enabled_p ? list4i (1, 0, 0, 0) : Qnil;
     }
 
   if (EQ (line, Qmode_line))
     {
       row = MATRIX_MODE_LINE_ROW (w->current_matrix);
       return (row->enabled_p ?
-	      list4i (row->height,
+	      list4i (1,
 		      0, /* not accurate */
 		      (WINDOW_TAB_LINE_HEIGHT (w)
 		       + WINDOW_HEADER_LINE_HEIGHT (w)
@@ -1858,7 +1855,7 @@ Return nil if window display is not up-to-date.  In that case, use
 
   while ((n < 0 || i < n)
 	 && row <= end_row && row->enabled_p
-	 && row->y + row->height < max_y)
+	 && row->y + 1 < max_y)
     row++, i++;
 
   if (row > end_row || !row->enabled_p)
@@ -1873,8 +1870,8 @@ Return nil if window display is not up-to-date.  In that case, use
     }
 
  found_row:
-  crop = max (0, (row->y + row->height) - max_y);
-  return list4i (row->height + min (0, row->y) - crop, i, row->y, crop);
+  crop = max (0, row->y + 1 - max_y);
+  return list4i (1 + min (0, row->y) - crop, i, row->y, crop);
 }
 
 DEFUN ("window-lines-pixel-dimensions", Fwindow_lines_pixel_dimensions, Swindow_lines_pixel_dimensions, 0, 6, 0,
@@ -1965,7 +1962,7 @@ though when run from an idle timer with a delay of zero seconds.  */)
 	     : MATRIX_BOTTOM_TEXT_ROW (w->current_matrix, w));
 
   while (row <= end_row && row->enabled_p
-	 && row->y + row->height < max_y)
+	 && row->y + 1 < max_y)
     {
 
       if (left_flag)
@@ -1976,7 +1973,7 @@ though when run from an idle timer with a delay of zero seconds.  */)
 			       (invert
 				? glyph->pixel_width
 				: window_width - glyph->pixel_width),
-			       make_fixnum (row->y + row->height - subtract)),
+			       make_fixnum (row->y + 1 - subtract)),
 			rows);
 	}
       else
@@ -1984,7 +1981,7 @@ though when run from an idle timer with a delay of zero seconds.  */)
 			     (invert
 			      ? window_width - row->pixel_width
 			      : row->pixel_width),
-			     make_fixnum (row->y + row->height - subtract)),
+			     make_fixnum (row->y + 1 - subtract)),
 		      rows);
       row++;
     }
@@ -2258,7 +2255,6 @@ replace_window (Lisp_Object old, Lisp_Object new, bool setflag)
       wset_normal_lines (n, o->normal_lines);
       wset_normal_lines (o, make_float (1.0));
       n->desired_matrix = n->current_matrix = 0;
-      n->vscroll = 0;
       memset (&n->cursor, 0, sizeof (n->cursor));
       memset (&n->phys_cursor, 0, sizeof (n->phys_cursor));
       n->last_cursor_vpos = 0;
@@ -3369,10 +3365,6 @@ window-start value is reasonable when this function is called.  */)
 	     get called.  */
 	  w->optional_new_start = true;
 
-	  /* Reset the vscroll, as redisplay will not.  */
-	  w->vscroll = 0;
-	  w->preserve_vscroll_p = false;
-
 	  set_buffer_internal (obuf);
 	}
     }
@@ -4016,13 +4008,12 @@ set_window_buffer (Lisp_Object window, Lisp_Object buffer,
   window_discard_buffer_from_window (buffer, window, false);
 
   if (!(keep_margins_p && samebuf))
-    { /* If we're not actually changing the buffer, don't reset hscroll
-	 and vscroll.  Resetting hscroll and vscroll here is problematic
-	 for things like image-mode and doc-view-mode since it resets
-	 the image's position whenever we resize the frame.  */
+    { /* If we're not actually changing the buffer, don't reset
+	 hscroll.  Resetting hscroll here is problematic for things like
+	 image-mode and doc-view-mode since it resets the image's
+	 position whenever we resize the frame.  */
       w->hscroll = w->min_hscroll = 0;
       w->suspend_auto_hscroll = false;
-      w->vscroll = 0;
       set_marker_both (w->pointm, buffer, BUF_PT (b), BUF_PT_BYTE (b));
       set_marker_both (w->old_pointm, buffer, BUF_PT (b), BUF_PT_BYTE (b));
       set_marker_restricted (w->start,
@@ -4258,7 +4249,6 @@ make_window (void)
      non-Lisp data, so do it only for slots which should not be zero.  */
   w->nrows_scale_factor = w->ncols_scale_factor = 1;
 
-  w->mode_line_height = w->tab_line_height = w->header_line_height = -1;
   w->sequence_number = ++sequence_number;
 
   w->column_number_displayed = -1;
@@ -5856,11 +5846,6 @@ window_scroll_for_long_lines (struct window *w, int n, bool noerror)
       else if (n < 0)
 	pos = *vmotion (PT, PT_BYTE, - (ht / 2), w);
       SET_PT_BOTH (pos.bufpos, pos.bytepos);
-
-      /* Since `vmotion' computes coordinates after vscroll is applied,
-         it is taken into account in POS, and vscroll must be reset by
-         `force_start' in `redisplay_internal'.  */
-      w->preserve_vscroll_p = false;
     }
   else
     {
@@ -6524,12 +6509,6 @@ and redisplay normally--don't erase and redraw the frame.  */)
   /* Set the new window start.  */
   set_marker_both (w->start, w->contents, charpos, bytepos);
 
-  /* The window start was calculated with an iterator already adjusted
-     by the existing vscroll, so w->start must not be combined with
-     retaining the existing vscroll, which redisplay will not reset if
-     w->preserve_vscroll_p is enabled.  (bug#70386) */
-  w->vscroll = 0;
-  w->preserve_vscroll_p = false;
   w->window_end_valid = false;
   w->optional_new_start = true;
 
@@ -6610,11 +6589,6 @@ from the top of the window.  */)
       set_marker_both (w->start, w->contents, PT, PT_BYTE);
       w->start_at_line_beg = !NILP (Fbolp ());
       w->force_start = true;
-
-      /* Since `Fvertical_motion' computes coordinates after vscroll is
-         applied, it is taken into account in POS, and vscroll must be
-         reset by `force_start' in `redisplay_internal'.  */
-      w->preserve_vscroll_p = false;
     }
   else
     Fgoto_char (w->start);
@@ -6645,10 +6619,6 @@ from the top of the window.  */)
 
       arg = make_fixnum (iarg);
     }
-
-  /* Skip past a partially visible first line.  */
-  if (w->vscroll)
-    XSETINT (arg, XFIXNUM (arg) + 1);
 
   return Fvertical_motion (arg, window, Qnil);
 }
@@ -6690,7 +6660,6 @@ struct saved_window
   Lisp_Object left_col, top_line, total_cols, total_lines;
   Lisp_Object normal_cols, normal_lines;
   Lisp_Object hscroll, min_hscroll, suspend_auto_hscroll;
-  Lisp_Object vscroll;
   Lisp_Object parent, prev;
   Lisp_Object start_at_line_beg;
   Lisp_Object display_table;
@@ -6934,7 +6903,6 @@ the return value is nil.  Otherwise the value is t.  */)
 	  w->suspend_auto_hscroll = !NILP (p->suspend_auto_hscroll);
 	  w->min_hscroll = XFIXNAT (p->min_hscroll);
 
-	  w->vscroll = -XFIXNAT (p->vscroll);
 	  wset_display_table (w, p->display_table);
 	  w->left_margin_cols = XFIXNUM (p->left_margin_cols);
 	  w->right_margin_cols = XFIXNUM (p->right_margin_cols);
@@ -7300,7 +7268,6 @@ save_window_save (Lisp_Object window, struct Lisp_Vector *vector, ptrdiff_t i)
       p->suspend_auto_hscroll = w->suspend_auto_hscroll ? Qt : Qnil;
       XSETFASTINT (p->min_hscroll, w->min_hscroll);
 
-      XSETFASTINT (p->vscroll, -w->vscroll);
       p->display_table = w->display_table;
       p->left_margin_cols = make_fixnum (w->left_margin_cols);
       p->right_margin_cols = make_fixnum (w->right_margin_cols);

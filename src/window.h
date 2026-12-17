@@ -297,15 +297,6 @@ struct window
     int left_margin_cols;
     int right_margin_cols;
 
-    /* Effective height of the mode line, or -1 if not known.  */
-    int mode_line_height;
-
-    /* Effective height of the header line, or -1 if not known.  */
-    int header_line_height;
-
-    /* Effective height of the tab line, or -1 if not known.  */
-    int tab_line_height;
-
     /* Z - the buffer position of the last glyph in the current
        matrix of W.  Only valid if window_end_valid is true.  */
     ptrdiff_t window_end_pos;
@@ -375,13 +366,6 @@ struct window
        window.  */
     bool_bf suspend_auto_hscroll : 1;
 
-    /* True if vscroll should be preserved while forcing the start due
-       to a frozen window.  */
-    bool_bf preserve_vscroll_p : 1;
-
-    /* Amount by which lines of this window are scrolled in
-       y-direction (smooth scrolling).  */
-    int vscroll;
 
     /* Z_BYTE - buffer position of the last glyph in the current matrix of W.
        Should be nonnegative, and only valid if window_end_valid is true.  */
@@ -569,26 +553,11 @@ wset_next_buffers (struct window *w, Lisp_Object val)
   (WINDOW_LEFT_MARGIN_WIDTH (W)			\
    + WINDOW_RIGHT_MARGIN_WIDTH (W))
 
-/* Height in pixels of the mode line.
-   May be zero if W doesn't have a mode line.  */
-#define WINDOW_MODE_LINE_HEIGHT(W)	\
-  (window_wants_mode_line (W)		\
-   ? CURRENT_MODE_LINE_HEIGHT (W)	\
-   : 0)
-
-/* Height in pixels of the header line.
-   Zero if W doesn't have a header line.  */
-#define WINDOW_HEADER_LINE_HEIGHT(W)	\
-  (window_wants_header_line (W)		\
-   ? CURRENT_HEADER_LINE_HEIGHT (W)	\
-   : 0)
-
-/* Height in pixels of the tab line.
-   Zero if W doesn't have a tab line.  */
-#define WINDOW_TAB_LINE_HEIGHT(W)	\
-  (window_wants_tab_line (W)		\
-   ? CURRENT_TAB_LINE_HEIGHT (W)	\
-   : 0)
+/* Height of the mode, header and tab lines: one line each, or zero if
+   W doesn't have one.  */
+#define WINDOW_MODE_LINE_HEIGHT(W) ((int) window_wants_mode_line (W))
+#define WINDOW_HEADER_LINE_HEIGHT(W) ((int) window_wants_header_line (W))
+#define WINDOW_TAB_LINE_HEIGHT(W) ((int) window_wants_tab_line (W))
 
 /* Pixel height of window W without mode line.  */
 #define WINDOW_BOX_HEIGHT_NO_MODE_LINE(W)	\

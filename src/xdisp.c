@@ -649,11 +649,10 @@ static struct text_pos this_line_start_pos;
 
 static struct text_pos this_line_end_pos;
 
-/* The vertical positions and the height of this line.  */
+/* The vertical positions of this line.  */
 
 static int this_line_vpos;
 static int this_line_y;
-static int this_line_pixel_height;
 
 /* X position at which this display line starts.  Usually zero;
    negative if first character is partially visible.  */
@@ -1176,13 +1175,7 @@ static bool coords_in_mouse_face_p (struct window *, int, int);
 int
 window_text_bottom_y (struct window *w)
 {
-  int height = WINDOW_TOTAL_LINES (w);
-
-
-  if (window_wants_mode_line (w))
-    height -= CURRENT_MODE_LINE_HEIGHT (w);
-
-  return height;
+  return WINDOW_TOTAL_LINES (w) - WINDOW_MODE_LINE_HEIGHT (w);
 }
 
 /* Return the pixel width of display area AREA of window W.
@@ -1217,73 +1210,8 @@ window_box_width (struct window *w, enum glyph_row_area area)
 int
 window_box_height (struct window *w)
 {
-  struct frame *f = XFRAME (w->frame);
-  int height = WINDOW_TOTAL_LINES (w);
-
-  eassert (height >= 0);
-
-
-  /* Note: the code below that determines the mode-line/header-line/tab-line
-     height is essentially the same as that contained in the macro
-     CURRENT_{MODE,HEADER,TAB}_LINE_HEIGHT, except that it checks whether
-     the appropriate glyph row has its `mode_line_p' flag set, and if
-     it doesn't, uses estimate_mode_line_height instead.  */
-
-  if (window_wants_mode_line (w))
-    {
-      if (w->mode_line_height >= 0)
-	height -= w->mode_line_height;
-      else
-	{
-	  struct glyph_row *ml_row
-	    = (w->current_matrix && w->current_matrix->rows
-	       ? MATRIX_MODE_LINE_ROW (w->current_matrix)
-	       : 0);
-	  if (ml_row && ml_row->mode_line_p)
-	    height -= ml_row->height;
-	  else
-	    height -= estimate_mode_line_height
-	      (f, CURRENT_MODE_LINE_ACTIVE_FACE_ID (w));
-	}
-    }
-
-  if (window_wants_tab_line (w))
-    {
-      if (w->tab_line_height >= 0)
-	height -= w->tab_line_height;
-      else
-	{
-	  struct glyph_row *tl_row
-	    = (w->current_matrix && w->current_matrix->rows
-	       ? MATRIX_TAB_LINE_ROW (w->current_matrix)
-	       : 0);
-	  if (tl_row && tl_row->mode_line_p)
-	    height -= tl_row->height;
-	  else
-	    height -= estimate_mode_line_height (f, CURRENT_TAB_LINE_ACTIVE_FACE_ID (w));
-	}
-    }
-
-  if (window_wants_header_line (w))
-    {
-      if (w->header_line_height >= 0)
-	height -= w->header_line_height;
-      else
-	{
-	  struct glyph_row *hl_row
-	    = (w->current_matrix && w->current_matrix->rows
-	       ? MATRIX_HEADER_LINE_ROW (w->current_matrix)
-	       : 0);
-	  if (hl_row && hl_row->mode_line_p)
-	    height -= hl_row->height;
-	  else
-	    height -= estimate_mode_line_height (f, CURRENT_HEADER_LINE_ACTIVE_FACE_ID (w));
-	}
-    }
-
-  /* With a very small font and a mode-line that's taller than
-     default, we might end up with a negative height.  */
-  return max (0, height);
+  return max (0, (WINDOW_TOTAL_LINES (w) - WINDOW_MODE_LINE_HEIGHT (w)
+		 - WINDOW_TAB_LINE_HEIGHT (w) - WINDOW_HEADER_LINE_HEIGHT (w)));
 }
 
 /* Return the window-relative coordinate of the left edge of display
@@ -1356,11 +1284,8 @@ window_box (struct window *w, enum glyph_row_area area, int *box_x,
     *box_x = window_box_left (w, area);
   if (box_y)
     {
-      *box_y = WINDOW_TOP_EDGE_LINE (w);
-      if (window_wants_tab_line (w))
-	*box_y += CURRENT_TAB_LINE_HEIGHT (w);
-      if (window_wants_header_line (w))
-	*box_y += CURRENT_HEADER_LINE_HEIGHT (w);
+      *box_y = (WINDOW_TOP_EDGE_LINE (w) + WINDOW_TAB_LINE_HEIGHT (w)
+		+ WINDOW_HEADER_LINE_HEIGHT (w));
     }
 }
 
@@ -1558,53 +1483,6 @@ pos_visible_p (struct window *w, ptrdiff_t charpos, int *x, int *y,
      not visible.  */
   if (charpos >= 0 && CHARPOS (top) > charpos)
     return visible_p;
-
-  /* Some Lisp hook could call us in the middle of redisplaying this
-     very window.  If, by some bad luck, we are retrying redisplay
-     because we found that the mode-line height and/or tab/header-line
-     height needs to be updated, the assignment of mode_line_height
-     and header_line_height below could disrupt that, due to the
-     selected/nonselected window dance during mode-line display, and
-     we could infloop.  Avoid that.  */
-  int prev_mode_line_height = w->mode_line_height;
-  int prev_header_line_height = w->header_line_height;
-  int prev_tab_line_height = w->tab_line_height;
-  /* Compute exact mode line heights.  */
-  if (window_wants_mode_line (w))
-    {
-      Lisp_Object window_mode_line_format
-	= window_parameter (w, Qmode_line_format);
-
-      w->mode_line_height
-	= display_mode_line (w, CURRENT_MODE_LINE_ACTIVE_FACE_ID (w),
-			     NILP (window_mode_line_format)
-			     ? BVAR (current_buffer, mode_line_format)
-			     : window_mode_line_format);
-    }
-
-  if (window_wants_tab_line (w))
-    {
-      Lisp_Object window_tab_line_format
-	= window_parameter (w, Qtab_line_format);
-
-      w->tab_line_height
-	= display_mode_line (w, CURRENT_TAB_LINE_ACTIVE_FACE_ID (w),
-			     NILP (window_tab_line_format)
-			     ? BVAR (current_buffer, tab_line_format)
-			     : window_tab_line_format);
-    }
-
-  if (window_wants_header_line (w))
-    {
-      Lisp_Object window_header_line_format
-	= window_parameter (w, Qheader_line_format);
-
-      w->header_line_height
-	= display_mode_line (w, CURRENT_HEADER_LINE_ACTIVE_FACE_ID (w),
-			     NILP (window_header_line_format)
-			     ? BVAR (current_buffer, header_line_format)
-			     : window_header_line_format);
-    }
 
   start_display (&it, w, top);
   move_it_to (&it, charpos, -1, it.last_visible_y - 1, -1,
@@ -1954,16 +1832,11 @@ pos_visible_p (struct window *w, ptrdiff_t charpos, int *x, int *y,
 #if false
   /* Debugging code.  */
   if (visible_p)
-    fprintf (stderr, "+pv pt=%d vs=%d --> x=%d y=%d rt=%d rb=%d rh=%d vp=%d\n",
-	     charpos, w->vscroll, *x, *y, *rtop, *rbot, *rowh, *vpos);
+    fprintf (stderr, "+pv pt=%d --> x=%d y=%d rt=%d rb=%d rh=%d vp=%d\n",
+	     charpos, *x, *y, *rtop, *rbot, *rowh, *vpos);
   else
-    fprintf (stderr, "-pv pt=%d vs=%d\n", charpos, w->vscroll);
+    fprintf (stderr, "-pv pt=%d\n", charpos);
 #endif
-
-  /* Restore potentially overwritten values.  */
-  w->mode_line_height = prev_mode_line_height;
-  w->header_line_height = prev_header_line_height;
-  w->tab_line_height = prev_tab_line_height;
 
   return visible_p;
 }
@@ -2101,17 +1974,6 @@ compute_string_pos (struct text_pos *newpos, struct text_pos pos, Lisp_Object st
 				       CHARPOS (*newpos) - CHARPOS (pos));
   else
     BYTEPOS (*newpos) = CHARPOS (*newpos);
-}
-
-/* EXPORT:
-   Return an estimation of the pixel height of mode or header lines on
-   frame F.  FACE_ID specifies what line's height to estimate.  */
-
-int
-estimate_mode_line_height (struct frame *f, enum face_id face_id)
-{
-
-  return 1;
 }
 
 /* Given a pixel position (PIX_X, PIX_Y) on frame F, return glyph
@@ -2632,7 +2494,7 @@ init_iterator (struct it *it, struct window *w,
       it->tab_line_p = window_wants_tab_line (w);
       it->header_line_p = window_wants_header_line (w);
       body_height = WINDOW_TAB_LINE_HEIGHT (w) + WINDOW_HEADER_LINE_HEIGHT (w);
-      it->current_y =  body_height + w->vscroll;
+      it->current_y = body_height;
     }
 
   /* Leave room for a border glyph.  */
@@ -13867,7 +13729,6 @@ redisplay_internal (void)
 	     optimization.  */
 
 	  struct it it;
-	  int line_height_before = this_line_pixel_height;
 
 	  /* Note that start_display will handle the case that the
 	     line starting at tlbufpos is a continuation line.  */
@@ -13899,9 +13760,6 @@ redisplay_internal (void)
 	      && CHARPOS (this_line_start_pos)
 	      /* Line ends as before.  */
 	      && CHARPOS (this_line_end_pos) == CHARPOS (tlendpos)
-              /* Line has same height as before.  Otherwise other lines
-                 would have to be shifted up or down.  */
-	      && this_line_pixel_height == line_height_before
 	      /* Cannot use this optimization if hscrolling current
 		 line and this line is the current one, because
 		 display_line above is not informed about the
@@ -14491,7 +14349,6 @@ mark_window_display_accurate_1 (struct window *w, bool accurate_p)
 	       || MATRIX_ROW_VPOS (row, w->current_matrix) == 0)))
 	w->window_end_valid = true;
       w->update_mode_line = false;
-      w->preserve_vscroll_p = false;
     }
 
   w->redisplay = !accurate_p;
@@ -15309,7 +15166,6 @@ set_cursor_from_row (struct window *w, struct glyph_row *row,
 	    = Z_BYTE - (MATRIX_ROW_END_BYTEPOS (row) + delta_bytes);
 
 	  this_line_y = w->cursor.y;
-	  this_line_pixel_height = row->height;
 	  this_line_vpos = w->cursor.vpos;
 	  this_line_start_x = row->x;
 	}
@@ -15424,10 +15280,9 @@ cursor_row_fully_visible_p (struct window *w, bool force_p,
   /* If the row the cursor is in is taller than the window's height,
      it's not clear what to do, so do nothing.  */
   window_height = window_box_height (w);
-  if (row->height >= window_height)
+  if (window_height <= 1)
     {
-      if (!force_p || MINI_WINDOW_P (w)
-	  || w->vscroll || w->cursor.vpos == 0)
+      if (!force_p || MINI_WINDOW_P (w) || w->cursor.vpos == 0)
 	return true;
     }
   return false;
@@ -15787,13 +15642,7 @@ try_scrolling (Lisp_Object window, bool just_this_one_p,
       /* If cursor ends up on a partially visible line,
 	 treat that as being off the bottom of the screen.  */
       if (! cursor_row_fully_visible_p (w, extra_scroll_margin_lines <= 1,
-					false, false)
-	  /* It's possible that the cursor is on the first line of the
-	     buffer/window, which is partially obscured due to a vscroll
-	     (Bug#7537, Bug#78766).  If so, just return, since the code
-	     above is not prepared to deal with that case.  */
-	  && !(MATRIX_ROW_PARTIALLY_VISIBLE_AT_TOP_P
-		 (w, MATRIX_ROW (w->desired_matrix, w->cursor.vpos))))
+					false, false))
 	{
 	  clear_glyph_matrix (w->desired_matrix);
 	  ++extra_scroll_margin_lines;
@@ -16012,11 +15861,8 @@ try_cursor_movement (Lisp_Object window, struct text_pos startp,
 
       this_scroll_margin = window_scroll_margin (w, MARGIN_IN_PIXELS);
 
-      top_scroll_margin = this_scroll_margin;
-      if (window_wants_tab_line (w))
-	top_scroll_margin += CURRENT_TAB_LINE_HEIGHT (w);
-      if (window_wants_header_line (w))
-	top_scroll_margin += CURRENT_HEADER_LINE_HEIGHT (w);
+      top_scroll_margin = (this_scroll_margin + WINDOW_TAB_LINE_HEIGHT (w)
+			   + WINDOW_HEADER_LINE_HEIGHT (w));
 
       /* Start with the row the cursor was displayed during the last
 	 not paused redisplay.  Give up if that row is not valid.  */
@@ -16209,7 +16055,7 @@ try_cursor_movement (Lisp_Object window, struct text_pos startp,
 		  && !row->ends_at_zv_p
 		  && !MATRIX_ROW_ENDS_IN_MIDDLE_OF_CHAR_P (row))
 		rc = CURSOR_MOVEMENT_MUST_SCROLL;
-	      else if (row->height > window_box_height (w))
+	      else if (window_box_height (w) < 1)
 		{
 		  /* If we end up in a partially visible line, let's
 		     make it fully visible, except when it's taller
@@ -16511,8 +16357,8 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
 
 	  for (y = 0, row = w->desired_matrix->rows;
 	       y < yb;
-	       y += row->height, ++row)
-	    blank_row (w, row, y);
+	       ++y, ++row)
+	    blank_row (row, y);
 	  goto finish;
 	}
       else if (minibuf_level >= 1 && NILP (resize_mini_frames))
@@ -16707,14 +16553,6 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
       int new_vpos = -1;
 
       w->force_start = false;
-
-      /* The vscroll should be preserved in this case, since
-	 `pixel-scroll-precision-mode' must continue working normally
-	 when a mini-window is resized.  (bug#55312) */
-      if (!w->preserve_vscroll_p && !window_frozen_p (w))
-	w->vscroll = 0;
-
-      w->preserve_vscroll_p = false;
       w->window_end_valid = false;
 
       /* Redisplay the mode line.  Select the buffer properly for that.
@@ -16828,10 +16666,7 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
 	    {
 	      int window_height = window_box_height (w);
 
-	      if (tab_line)
-		window_height += CURRENT_TAB_LINE_HEIGHT (w);
-	      if (header_line)
-		window_height += CURRENT_HEADER_LINE_HEIGHT (w);
+	      window_height += tab_line + header_line;
 	      if (w->cursor.y >= window_height - pixel_margin)
 		{
 		  w->cursor.vpos = -1;
@@ -17341,14 +17176,6 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
 
   if (!cursor_row_fully_visible_p (w, false, false, false))
     {
-      /* If vscroll is enabled, disable it and try again.  */
-      if (w->vscroll)
-	{
-	  w->vscroll = 0;
-	  clear_glyph_matrix (w->desired_matrix);
-	  goto recenter;
-	}
-
       /* Users who set scroll-conservatively to a large number want
 	 point just above/below the scroll margin.  If we ended up
 	 with point's row partially visible, move the window start to
@@ -17406,39 +17233,6 @@ redisplay_window (Lisp_Object window, bool just_this_one_p)
       specbind (Qinhibit_quit, Qt);
       display_mode_lines (w);
       unbind_to (count1, Qnil);
-
-      /* If mode line height has changed, arrange for a thorough
-	 immediate redisplay using the correct mode line height.  */
-      if (window_wants_mode_line (w)
-	  && CURRENT_MODE_LINE_HEIGHT (w) != DESIRED_MODE_LINE_HEIGHT (w))
-	{
-	  f->fonts_changed = true;
-	  w->mode_line_height = -1;
-	  MATRIX_MODE_LINE_ROW (w->current_matrix)->height
-	    = DESIRED_MODE_LINE_HEIGHT (w);
-	}
-
-      /* If tab line height has changed, arrange for a thorough
-	 immediate redisplay using the correct tab line height.  */
-      if (window_wants_tab_line (w)
-	  && CURRENT_TAB_LINE_HEIGHT (w) != DESIRED_TAB_LINE_HEIGHT (w))
-	{
-	  f->fonts_changed = true;
-	  w->tab_line_height = -1;
-	  MATRIX_TAB_LINE_ROW (w->current_matrix)->height
-	    = DESIRED_TAB_LINE_HEIGHT (w);
-	}
-
-      /* If header line height has changed, arrange for a thorough
-	 immediate redisplay using the correct header line height.  */
-      if (window_wants_header_line (w)
-	  && CURRENT_HEADER_LINE_HEIGHT (w) != DESIRED_HEADER_LINE_HEIGHT (w))
-	{
-	  f->fonts_changed = true;
-	  w->header_line_height = -1;
-	  MATRIX_HEADER_LINE_ROW (w->current_matrix)->height
-	    = DESIRED_HEADER_LINE_HEIGHT (w);
-	}
 
       if (f->fonts_changed)
 	goto need_larger_matrices;
@@ -17569,19 +17363,14 @@ try_window (Lisp_Object window, struct text_pos pos, int flags)
      'start_display' again.  */
   ptrdiff_t it_charpos = IT_CHARPOS (it);
 
-  /* Don't let the cursor end in the scroll margins.  However, when
-     the window is vscrolled, we leave it to vscroll to handle the
-     margins.  */
+  /* Don't let the cursor end in the scroll margins.  */
   if ((flags & TRY_WINDOW_CHECK_MARGINS)
-      && w->vscroll == 0
       && !MINI_WINDOW_P (w))
     {
       int top_scroll_margin = window_scroll_margin (w, MARGIN_IN_PIXELS);
       int bot_scroll_margin = top_scroll_margin;
-      if (window_wants_header_line (w))
-	top_scroll_margin += CURRENT_HEADER_LINE_HEIGHT (w);
-      if (window_wants_tab_line (w))
-	top_scroll_margin += CURRENT_TAB_LINE_HEIGHT (w);
+      top_scroll_margin += (WINDOW_HEADER_LINE_HEIGHT (w)
+			    + WINDOW_TAB_LINE_HEIGHT (w));
       start_display (&it, w, pos);
 
       if ((w->cursor.y >= 0
@@ -18500,12 +18289,9 @@ try_window_id (struct window *w)
   {
     int top_scroll_margin = window_scroll_margin (w, MARGIN_IN_PIXELS);
     int bot_scroll_margin = top_scroll_margin;
-    int cursor_height = MATRIX_ROW (w->desired_matrix, w->cursor.vpos)->height;
 
-    if (window_wants_header_line (w))
-      top_scroll_margin += CURRENT_HEADER_LINE_HEIGHT (w);
-    if (window_wants_tab_line (w))
-      top_scroll_margin += CURRENT_TAB_LINE_HEIGHT (w);
+    top_scroll_margin += (WINDOW_HEADER_LINE_HEIGHT (w)
+			  + WINDOW_TAB_LINE_HEIGHT (w));
 
     if ((w->cursor.y < top_scroll_margin
 	 && CHARPOS (start) > BEGV)
@@ -18514,7 +18300,7 @@ try_window_id (struct window *w)
 	|| (w->cursor.y
 	    + (cursor_row_fully_visible_p (w, false, true, true)
 	       ? 1
-	       : cursor_height + bot_scroll_margin)) > it.last_visible_y)
+	       : 1 + bot_scroll_margin)) > it.last_visible_y)
       {
 	w->cursor.vpos = -1;
 	clear_glyph_matrix (w->desired_matrix);
@@ -18611,7 +18397,7 @@ try_window_id (struct window *w)
 
   /* Adjust Y positions.  */
   if (dy)
-    shift_glyph_matrix (w, current_matrix,
+    shift_glyph_matrix (current_matrix,
 			first_unchanged_at_end_vpos + dvpos,
 			bottom_vpos, dy);
 
@@ -18842,11 +18628,11 @@ dump_glyph_row (struct glyph_row *row, int vpos, int glyphs)
 {
   if (glyphs != 1)
     {
-      fputs (("Row     Start       End Used oE><\\CTZFesm     X    Y    W    H    V\n"
-	      "====================================================================\n"),
+      fputs (("Row     Start       End Used oE><\\CTZFesm     X    Y    W\n"
+	      "==========================================================\n"),
 	     stderr);
       fprintf (stderr, "%3d %9"pD"d %9"pD"d %4d %1.1d%1.1d%1.1d%1.1d\
-%1.1d%1.1d%1.1d%1.1d%1.1d%1.1d%1.1d%1.1d  %4d %4d %4d %4d %4d\n",
+%1.1d%1.1d%1.1d%1.1d%1.1d%1.1d%1.1d%1.1d  %4d %4d %4d\n",
 	       vpos,
 	       MATRIX_ROW_START_CHARPOS (row),
 	       MATRIX_ROW_END_CHARPOS (row),
@@ -18865,9 +18651,7 @@ dump_glyph_row (struct glyph_row *row, int vpos, int glyphs)
 	       row->mouse_face_p,
 	       row->x,
 	       row->y,
-	       row->pixel_width,
-	       row->height,
-	       row->visible_height);
+	       row->pixel_width);
       /* The next 3 lines should align to "Start" in the header.  */
       fprintf (stderr, "    %9"pD"d %9"pD"d\t%5d\n", row->start.overlay_string_index,
 	       row->end.overlay_string_index,
@@ -19261,7 +19045,6 @@ compute_line_metrics (struct it *it)
     row->pixel_width -= it->continuation_pixel_width;
   else if (row->truncated_on_right_p)
     row->pixel_width -= it->truncation_pixel_width;
-  row->height = row->visible_height = 1;
 
   /* Compute a hash code for this row.  */
   row->hash = row_hash (row);
@@ -20438,16 +20221,7 @@ maybe_produce_line_number (struct it *it)
      different dimensions there.  */
   if (!beyond_zv)
     {
-      if (it->glyph_row)
-	{
-	  struct glyph_row *row = it->glyph_row;
-
-	  it->line_height = max (row->height, tem_it.line_height);
-	}
-      else
-	{
-	  it->line_height = max (it->line_height, tem_it.line_height);
-	}
+      it->line_height = max (it->line_height, tem_it.line_height);
     }
 
   it->line_number_produced_p = true;
@@ -20526,7 +20300,6 @@ display_line (struct it *it, int cursor_vpos)
   bool may_wrap = false;
   int wrap_x UNINIT;
   int wrap_row_used = -1;
-  int wrap_row_height UNINIT;
   ptrdiff_t wrap_row_min_pos UNINIT, wrap_row_min_bpos UNINIT;
   ptrdiff_t wrap_row_max_pos UNINIT, wrap_row_max_bpos UNINIT;
   int wrap_face_id UNINIT, prev_face_id;
@@ -20661,10 +20434,6 @@ display_line (struct it *it, int cursor_vpos)
       pending_handle_line_prefix = true;
     }
 
-  /* Get the initial row height.  This is either the height of the
-     text hscrolled, if there is any, or zero.  */
-  row->height = it->line_height;
-
 /* Utility macro to record max and min buffer positions seen until now.  */
 #define RECORD_MAX_MIN_POS(IT)					\
   do								\
@@ -20770,7 +20539,6 @@ display_line (struct it *it, int cursor_vpos)
 		  SAVE_IT (wrap_it, *it, wrap_data);
 		  wrap_x = x;
 		  wrap_row_used = row->used[TEXT_AREA];
-		  wrap_row_height = row->height;
 		  wrap_row_min_pos = min_pos;
 		  wrap_row_min_bpos = min_bpos;
 		  wrap_row_max_pos = max_pos;
@@ -20796,7 +20564,6 @@ display_line (struct it *it, int cursor_vpos)
       if (it->area != TEXT_AREA)
 	{
 	  enum glyph_row_area area = it->area;
-	  row->height = max (row->height, it->line_height);
 	  set_iterator_to_next (it, true);
 	  /* TTY frames cannot clip character glyphs that extend past the
 	     end of the marginal areas, so we must do that here "by hand".  */
@@ -20854,7 +20621,6 @@ display_line (struct it *it, int cursor_vpos)
 		  && this_line_subject_to_line_prefix)))
 	{
 	  it->hpos += nglyphs;
-	  row->height = max (row->height, it->line_height);
 	  if (it->current_x - it->pixel_width < it->first_visible_x
 	      /* When line numbers are displayed, row->x should not be
 		 offset, as the first glyph after the line number can
@@ -20984,7 +20750,6 @@ display_line (struct it *it, int cursor_vpos)
 		      eassert (wrap_face_id >= 0);
 		      RESTORE_IT (it, &prev_it, prev_data);
 		      row->used[TEXT_AREA] = wrap_row_used;
-		      row->height = wrap_row_height;
 		      min_pos = wrap_row_min_pos;
 		      min_bpos = wrap_row_min_bpos;
 		      max_pos = wrap_row_max_pos;
@@ -21076,7 +20841,6 @@ display_line (struct it *it, int cursor_vpos)
 	  if (it->bidi_p && nglyphs == 0)
 	    RECORD_MAX_MIN_POS (it);
 
-	  row->height = max (row->height, it->line_height);
 
 	  /* End of this display line if row is continued.  */
 	  if (row->continued_p || row->ends_at_zv_p)
@@ -21341,7 +21105,7 @@ display_line (struct it *it, int cursor_vpos)
      convenience for the caller, IT->glyph_row is set to the next
      row to be used.  */
   it->wrap_prefix_width = it->current_x = it->hpos = 0;
-  it->current_y += row->height;
+  it->current_y += 1;
   /* Restore the first and last visible X if we adjusted them for
      current-line hscrolling.  */
   if (hscroll_this_line)
@@ -22475,7 +22239,7 @@ display_mode_lines (struct window *w)
    HEADER_LINE_ACTIVE_FACE_ID, HEADER_LINE_INACTIVE_FACE_ID,
    TAB_LINE_ACTIVE_FACE_ID or TAB_LINE_INACTIVE_FACE_ID.
    FORMAT is the mode/header/tab line format to display.
-   Value is the pixel height of the mode/header/tab line displayed.  */
+   Value is the height of the line displayed, which is always 1.  */
 
 static int
 display_mode_line (struct window *w, enum face_id face_id, Lisp_Object format)
@@ -22485,7 +22249,7 @@ display_mode_line (struct window *w, enum face_id face_id, Lisp_Object format)
 
   init_iterator (&it, w, -1, -1, NULL, face_id);
   /* Don't extend on a previously drawn mode-line.
-     This may happen if called from pos_visible_p.  */
+     This may happen if called from window_text_pixel_size.  */
   it.glyph_row->enabled_p = false;
   prepare_desired_row (w, it.glyph_row, true);
 
@@ -22641,7 +22405,7 @@ display_mode_line (struct window *w, enum face_id face_id, Lisp_Object format)
 
   unbind_to (count, Qnil);
 
-  return it.glyph_row->height;
+  return 1;
 }
 
 /* Move element ELT in LIST to the front of LIST.
@@ -24356,8 +24120,6 @@ display_string (const char *string, Lisp_Object lisp_string, Lisp_Object face_st
     move_it_in_display_line_to (it, 100000, it->first_visible_x,
 				MOVE_TO_POS | MOVE_TO_X);
 
-  row->height = it->line_height;
-
   if (STRINGP (it->string))
     it_charpos = IT_STRING_CHARPOS (*it);
   else
@@ -24422,7 +24184,6 @@ display_string (const char *string, Lisp_Object lisp_string, Lisp_Object face_st
 	      emacs_abort ();
 	    }
 
-	  row->height = max (row->height, it->line_height);
 	  x += glyph->pixel_width;
 	  ++i;
 	}
